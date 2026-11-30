@@ -1,0 +1,408 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export type ApiKeyProvider =
+  | 'gemini'
+  | 'openrouter'
+  | 'openai'
+  | 'anthropic'
+  | 'kling'
+  | 'tavily';
+
+export type ThreadMode = 'chat' | 'compare' | 'studio';
+export type MessageRole = 'user' | 'assistant' | 'system';
+export type ArtifactType =
+  | 'code'
+  | 'markdown'
+  | 'html'
+  | 'diagram'
+  | 'image'
+  | 'video';
+
+export type ProfileRow = {
+  id: string;
+  email: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  onboarding_completed: boolean;
+  default_model: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserApiKeyRow = {
+  id: string;
+  user_id: string;
+  provider: ApiKeyProvider;
+  encrypted_key: string;
+  iv: string;
+  auth_tag: string;
+  key_hint: string;
+  is_valid: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WorkspaceRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  icon: string;
+  color: string;
+  system_prompt: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ThreadRow = {
+  id: string;
+  workspace_id: string | null;
+  user_id: string;
+  title: string;
+  mode: ThreadMode;
+  active_model: string;
+  compare_models: string[];
+  handoff_summary: Json | null;
+  is_pinned: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MessageRow = {
+  id: string;
+  thread_id: string;
+  user_id: string;
+  role: MessageRole;
+  content: string;
+  model_id: string | null;
+  compare_group_id: string | null;
+  is_synthesized: boolean;
+  attachments: Json;
+  citations: Json;
+  token_usage: Json | null;
+  error_info: Json | null;
+  created_at: string;
+};
+
+export type ArtifactRow = {
+  id: string;
+  thread_id: string;
+  user_id: string;
+  title: string;
+  artifact_type: ArtifactType;
+  language: string | null;
+  current_version: number;
+  google_doc_url: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ArtifactVersionRow = {
+  id: string;
+  artifact_id: string;
+  user_id: string;
+  version_number: number;
+  content: string | null;
+  media_url: string | null;
+  prompt_note: string | null;
+  created_at: string;
+};
+
+export type DocumentChunkRow = {
+  id: string;
+  thread_id: string;
+  user_id: string;
+  file_name: string;
+  file_path: string;
+  chunk_index: number;
+  content: string;
+  embedding: number[] | null;
+  created_at: string;
+};
+
+export type PromptPresetRow = {
+  id: string;
+  user_id: string;
+  slash_command: string;
+  title: string;
+  prompt_template: string;
+  preferred_model: string | null;
+  created_at: string;
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      profiles: {
+        Row: ProfileRow;
+        Insert: {
+          id: string;
+          email: string;
+          full_name?: string | null;
+          avatar_url?: string | null;
+          onboarding_completed?: boolean;
+          default_model?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          email?: string;
+          full_name?: string | null;
+          avatar_url?: string | null;
+          onboarding_completed?: boolean;
+          default_model?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_api_keys: {
+        Row: UserApiKeyRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider: ApiKeyProvider;
+          encrypted_key: string;
+          iv: string;
+          auth_tag: string;
+          key_hint: string;
+          is_valid?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          provider?: ApiKeyProvider;
+          encrypted_key?: string;
+          iv?: string;
+          auth_tag?: string;
+          key_hint?: string;
+          is_valid?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspaces: {
+        Row: WorkspaceRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          name?: string;
+          icon?: string;
+          color?: string;
+          system_prompt?: string | null;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          icon?: string;
+          color?: string;
+          system_prompt?: string | null;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      threads: {
+        Row: ThreadRow;
+        Insert: {
+          id?: string;
+          workspace_id?: string | null;
+          user_id: string;
+          title?: string;
+          mode?: ThreadMode;
+          active_model?: string;
+          compare_models?: string[];
+          handoff_summary?: Json | null;
+          is_pinned?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string | null;
+          user_id?: string;
+          title?: string;
+          mode?: ThreadMode;
+          active_model?: string;
+          compare_models?: string[];
+          handoff_summary?: Json | null;
+          is_pinned?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      messages: {
+        Row: MessageRow;
+        Insert: {
+          id?: string;
+          thread_id: string;
+          user_id: string;
+          role: MessageRole;
+          content: string;
+          model_id?: string | null;
+          compare_group_id?: string | null;
+          is_synthesized?: boolean;
+          attachments?: Json;
+          citations?: Json;
+          token_usage?: Json | null;
+          error_info?: Json | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          thread_id?: string;
+          user_id?: string;
+          role?: MessageRole;
+          content?: string;
+          model_id?: string | null;
+          compare_group_id?: string | null;
+          is_synthesized?: boolean;
+          attachments?: Json;
+          citations?: Json;
+          token_usage?: Json | null;
+          error_info?: Json | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      artifacts: {
+        Row: ArtifactRow;
+        Insert: {
+          id?: string;
+          thread_id: string;
+          user_id: string;
+          title: string;
+          artifact_type: ArtifactType;
+          language?: string | null;
+          current_version?: number;
+          google_doc_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          thread_id?: string;
+          user_id?: string;
+          title?: string;
+          artifact_type?: ArtifactType;
+          language?: string | null;
+          current_version?: number;
+          google_doc_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      artifact_versions: {
+        Row: ArtifactVersionRow;
+        Insert: {
+          id?: string;
+          artifact_id: string;
+          user_id: string;
+          version_number: number;
+          content?: string | null;
+          media_url?: string | null;
+          prompt_note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          artifact_id?: string;
+          user_id?: string;
+          version_number?: number;
+          content?: string | null;
+          media_url?: string | null;
+          prompt_note?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      document_chunks: {
+        Row: DocumentChunkRow;
+        Insert: {
+          id?: string;
+          thread_id: string;
+          user_id: string;
+          file_name: string;
+          file_path: string;
+          chunk_index: number;
+          content: string;
+          embedding?: number[] | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          thread_id?: string;
+          user_id?: string;
+          file_name?: string;
+          file_path?: string;
+          chunk_index?: number;
+          content?: string;
+          embedding?: number[] | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      prompt_presets: {
+        Row: PromptPresetRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          slash_command: string;
+          title: string;
+          prompt_template: string;
+          preferred_model?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          slash_command?: string;
+          title?: string;
+          prompt_template?: string;
+          preferred_model?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: {
+      requesting_user_id: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
+      match_document_chunks: {
+        Args: {
+          p_thread_id: string;
+          p_query_embedding: number[];
+          p_match_count?: number;
+        };
+        Returns: Array<{
+          id: string;
+          file_name: string;
+          content: string;
+          similarity: number;
+        }>;
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};

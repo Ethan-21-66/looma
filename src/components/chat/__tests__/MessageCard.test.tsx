@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { UnifiedMessage } from '@/types/ai';
+import { MessageCard } from '../MessageCard';
+
+describe('MessageCard', () => {
+  const assistantMessage: UnifiedMessage = {
+    id: 'msg-1',
+    threadId: 'thread-1',
+    role: 'assistant',
+    content: 'Here is a resilient SSE streaming plan.',
+    modelId: 'claude-sonnet-4',
+    attachments: [],
+    citations: [],
+    tokenUsage: {
+      promptTokens: 40,
+      completionTokens: 25,
+      estimatedCostUsd: 0.0005,
+    },
+    fallbackInfo: {
+      requestedModelId: 'gemini-2.5-pro',
+      resolvedModelId: 'claude-sonnet-4',
+      reason: '429 rate limit',
+    },
+    createdAt: '2026-11-30T12:00:00.000Z',
+  };
+
+  it('renders model badge, fallback indicator, token info, and copy button', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText },
+    });
+
+    render(
+      <MessageCard
+        message={assistantMessage}
+        onRegenerate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Claude Sonnet 4')).toBeInTheDocument();
+    expect(screen.getByText(/fallback/i)).toBeInTheDocument();
+    expect(screen.getByText(/65 tok/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('Here is a resilient SSE streaming plan.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /copy message/i }));
+    expect(writeText).toHaveBeenCalledWith(
+      'Here is a resilient SSE streaming plan.'
+    );
+  });
+
+  it('renders user message bubble without assistant controls', () => {
+    render(
+      <MessageCard
+        message={{
+          ...assistantMessage,
+          id: 'msg-user',
+          role: 'user',
+          content: 'Build Looma Slice 2',
+          modelId: null,
+          tokenUsage: null,
+          fallbackInfo: null,
+        }}
+      />
+    );
+
+    expect(screen.getByText('Build Looma Slice 2')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /regenerate with/i })
+    ).not.toBeInTheDocument();
+  });
+});

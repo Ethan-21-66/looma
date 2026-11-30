@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetMockDbForTests } from '@/lib/db/queries';
+import { resetRateLimiterForTests } from '@/lib/security/rate-limit';
+
+const mockAuth = vi.fn();
+
+vi.mock('@clerk/nextjs/server', () => ({
+  auth: () => mockAuth(),
+}));
+
+import { POST } from '../route';
+
+async function readSseEvents(res: Response) {
+  const text = await res.text();
+  return text
+    .split('\n\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line) => JSON.parse(line.replace(/^data: /, '')));
+}
+
+describe('POST /api/chat', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetMockDbForTests();
+    resetRateLimiterForTests();
+    process.env.SUPABASE_MOCK_MODE = 'true';
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    mockAuth.mockResolvedValue({ userId: 'user-chat-test' });
+  });
+
+  it('streams SSE meta, delta, usage, and done events in local dev mode', async () => {
+    const req = new Request('http://localhost:3000/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'thread-sse-1',
+        modelId: 'gemini-2.5-pro',
+        messages: [{ role: 'user', content: 'Say hello to Looma' }],
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('text/event-stream');
+
+    const events = await readSseEvents(res);
+    const types = events.map((e) => e.type);
+
+    expect(types[0]).toBe('meta');
+    expect(types).toContain('delta');
+    expect(types).toContain('usage');
+    expect(types[types.length - 1]).toBe('done');
+  });
+
+  it('returns 429 when user exceeds request rate limit', async () => {
+    for (let i = 0; i < 30; i += 1) {
+      const res = await POST(
+        new Request('http://localhost:3000/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            threadId: 'thread-rate',
+            modelId: 'gemini-2.5-flash',
+            messages: [{ role: 'user', content: `Ping ${i}` }],
+          }),
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const blocked = await POST(
+      new Request('http://localhost:3000/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          threadId: 'thread-rate',
+          modelId: 'gemini-2.5-flash',
+          messages: [{ role: 'user', content: 'Ping 31' }],
+        }),
+      })
+    );
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Retry-After')).toBeTruthy();
+  });
+});

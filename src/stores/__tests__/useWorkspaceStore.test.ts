@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
+import { useWorkspaceStore } from '../useWorkspaceStore';
+
+describe('useWorkspaceStore', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useWorkspaceStore.setState({
+      activeModel: DEFAULT_MODEL_ID,
+      compareModels: ['gemini-2.5-pro', 'claude-sonnet-4'],
+      mode: 'chat',
+      isLeftRailCollapsed: false,
+      isCanvasOpen: false,
+      tavilyEnabled: false,
+      activeWorkspaceId: 'ws-general',
+      activeThreadId: null,
+      drafts: {},
+      sessionTokens: 0,
+      sessionCostUsd: 0,
+    });
+  });
+
+  it('switches active model and workspace mode', () => {
+    const store = useWorkspaceStore.getState();
+    store.setActiveModel('claude-sonnet-4');
+    store.setMode('compare');
+
+    expect(useWorkspaceStore.getState().activeModel).toBe('claude-sonnet-4');
+    expect(useWorkspaceStore.getState().mode).toBe('compare');
+  });
+
+  it('toggles left rail, living canvas drawer, and Tavily grounding', () => {
+    const store = useWorkspaceStore.getState();
+    store.toggleLeftRail();
+    store.toggleCanvas();
+    store.toggleTavily();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.isLeftRailCollapsed).toBe(true);
+    expect(state.isCanvasOpen).toBe(true);
+    expect(state.tavilyEnabled).toBe(true);
+  });
+
+  it('stores and clears drafts per thread key', () => {
+    const store = useWorkspaceStore.getState();
+    store.setDraft('new', 'Draft prompt for Looma');
+    expect(useWorkspaceStore.getState().drafts['new']).toBe(
+      'Draft prompt for Looma'
+    );
+
+    store.clearDraft('new');
+    expect(useWorkspaceStore.getState().drafts['new']).toBeUndefined();
+  });
+
+  it('keeps at least 2 and at most 3 models in compareModels when toggling', () => {
+    const store = useWorkspaceStore.getState();
+    // Adding a 3rd model succeeds
+    store.toggleCompareModel('gpt-4o');
+    expect(useWorkspaceStore.getState().compareModels).toEqual([
+      'gemini-2.5-pro',
+      'claude-sonnet-4',
+      'gpt-4o',
+    ]);
+
+    // Removing back down to 2 succeeds
+    store.toggleCompareModel('gpt-4o');
+    expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
+
+    // Attempting to drop below 2 is ignored
+    store.toggleCompareModel('claude-sonnet-4');
+    expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
+  });
+});
