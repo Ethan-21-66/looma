@@ -12,8 +12,8 @@ vi.mock('next/navigation', () => ({
 describe('UnifiedComposer', () => {
   beforeEach(() => {
     useWorkspaceStore.setState({
-      activeModel: 'gemini-2.5-pro',
-      compareModels: ['gemini-2.5-pro', 'claude-sonnet-4'],
+      activeModel: 'gemini-4-carbon',
+      compareModels: ['gemini-4-carbon', 'claude-sonnet-4'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -53,9 +53,19 @@ describe('UnifiedComposer', () => {
       content: 'Hello Looma',
       files: [],
       tavilyEnabled: true,
-      modelId: 'gemini-2.5-pro',
+      modelId: 'gemini-4-carbon',
     });
     expect(useWorkspaceStore.getState().drafts['t-1']).toBeUndefined();
+  });
+
+  it('renders interactive model selector pill inside composer', () => {
+    render(<UnifiedComposer threadKey="t-1" />);
+    const selectorBtn = screen.getByRole('button', {
+      name: /select model in composer/i,
+    });
+    expect(selectorBtn).toHaveTextContent('Gemini 4 Carbon');
+    fireEvent.click(selectorBtn);
+    expect(screen.getByText('Active Chat Model')).toBeInTheDocument();
   });
 
   it('shows Stop streaming button while active thread is streaming', () => {

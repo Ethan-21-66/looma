@@ -18,7 +18,7 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 const STARTER_CARDS = [
   {
     title: 'Split Compare Critique',
-    description: 'Benchmark Gemini 2.5 Pro vs Claude Sonnet 4 on an API design.',
+    description: 'Benchmark Gemini 4 Carbon vs Claude Sonnet 4 on an API design.',
     prompt:
       '/compare Design a rate-limiting strategy for multi-tenant SSE streams.',
     icon: Columns2,

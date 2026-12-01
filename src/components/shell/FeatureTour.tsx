@@ -33,7 +33,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     title: 'Multi-Model Routing & Smart Auto-Route',
     badge: '1 / 5 · Routing',
     description:
-      'Switch seamlessly between Auto-Route, Gemini 2.5, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while keeping a compressed context handoff ledger.',
+      'Switch seamlessly between Auto-Route, Gemini 4 Carbon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while keeping a compressed context handoff ledger.',
   },
   {
     id: 'mode-toggle',
@@ -175,17 +175,22 @@ export function FeatureTour() {
       aria-label="Looma Interactive Feature Tour"
       className="fixed inset-0 z-50"
     >
-      {/* Backdrop */}
+      {/* Backdrop: transparent click-catcher when spotlight cutout renders its own 35% scrim, soft 35% scrim otherwise */}
       <div
-        className="fixed inset-0 bg-black/55 backdrop-blur-[2px] transition-opacity"
+        data-testid="tour-scrim"
+        className={cn(
+          'fixed inset-0 transition-opacity',
+          targetRect ? 'bg-transparent' : 'bg-black/35'
+        )}
         onClick={completeFeatureTour}
       />
 
-      {/* Spotlight Ring over live DOM element */}
+      {/* Crisp Spotlight Cutout & Highlight Ring over live DOM element */}
       {targetRect && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-50 rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgba(9,11,16,0.52)] transition-all duration-300"
+          data-testid="tour-spotlight-ring"
+          className="pointer-events-none fixed z-50 rounded-xl border-2 border-primary ring-2 ring-primary/60 ring-offset-2 ring-offset-background shadow-[0_0_0_9999px_rgba(9,11,16,0.35),0_0_24px_rgba(99,102,241,0.45)] transition-all duration-300"
           style={{
             top: targetRect.top - 6,
             left: targetRect.left - 6,

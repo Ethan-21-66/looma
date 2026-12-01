@@ -43,28 +43,28 @@ describe('AI Router & Automatic Fallback', () => {
     process.env.OPENROUTER_API_KEY = 'sk-or-...';
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-2.5-pro',
+      requestedModelId: 'gemini-4-carbon',
       messages: [{ role: 'user', content: 'Explain Looma fallback' }],
     });
 
     expect(result.keySource).toBe('mock');
     expect(result.fallbackUsed).toBe(false);
-    expect(result.modelId).toBe('gemini-2.5-pro');
+    expect(result.modelId).toBe('gemini-4-carbon');
 
     let output = '';
     for await (const chunk of result.textStream) {
       output += chunk;
     }
-    expect(output).toContain('Gemini 2.5 Pro');
+    expect(output).toContain('Gemini 4 Carbon');
     expect(output).toContain('Explain Looma fallback');
   });
 
-  it('automatically falls back when primary model fails before first token', async () => {
+  it('automatically falls back across active Gemini models and Anthropic when primary fails', async () => {
     process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
     process.env.ANTHROPIC_API_KEY = 'sk-ant-live-key-12345';
 
     const mockFactory: StreamFactory = ({ modelDef }) => {
-      if (modelDef.id === 'gemini-2.5-pro' || modelDef.id === 'gemini-2.5-flash') {
+      if (modelDef.provider === 'gemini') {
         return {
           textStream: {
             async *[Symbol.asyncIterator]() {
@@ -95,13 +95,13 @@ describe('AI Router & Automatic Fallback', () => {
     };
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-2.5-pro',
+      requestedModelId: 'gemini-4-carbon',
       messages: [{ role: 'user', content: 'Hello' }],
       streamFactory: mockFactory,
     });
 
     expect(result.fallbackUsed).toBe(true);
-    expect(result.requestedModelId).toBe('gemini-2.5-pro');
+    expect(result.requestedModelId).toBe('gemini-4-carbon');
     expect(result.modelId).toBe('claude-sonnet-4');
     expect(result.fallbackReason).toContain('429 Too Many Requests');
 
@@ -130,22 +130,22 @@ describe('AI Router & Automatic Fallback', () => {
 
     await expect(
       streamWithFallback({
-        requestedModelId: 'gemini-2.5-pro',
+        requestedModelId: 'gemini-4-carbon',
         messages: [{ role: 'user', content: 'Hello' }],
         streamFactory: failingFactory,
       })
     ).rejects.toThrow(/All configured AI providers failed/i);
   });
 
-  it('triggers multi-tier fallback to gemini-2.5-flash when primary emits empty stream', async () => {
+  it('triggers multi-tier fallback to gemini-3.8-flash when primary emits empty stream', async () => {
     process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
 
     const emptyPrimaryFactory: StreamFactory = ({ modelDef }) => {
-      if (modelDef.id === 'gemini-2.5-pro') {
+      if (modelDef.id === 'gemini-4-carbon') {
         return {
           textStream: {
             async *[Symbol.asyncIterator]() {
-              // Emits nothing (simulates AI SDK NoOutputGeneratedError)
+              // Emits nothing
             },
           },
           getUsage: async () => ({
@@ -159,7 +159,7 @@ describe('AI Router & Automatic Fallback', () => {
       return {
         textStream: {
           async *[Symbol.asyncIterator]() {
-            yield 'Recovered via Flash';
+            yield 'Recovered via 3.8 Flash';
           },
         },
         getUsage: async () => ({
@@ -171,20 +171,40 @@ describe('AI Router & Automatic Fallback', () => {
     };
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-2.5-pro',
+      requestedModelId: 'gemini-4-carbon',
       messages: [{ role: 'user', content: 'Hello' }],
       streamFactory: emptyPrimaryFactory,
     });
 
     expect(result.fallbackUsed).toBe(true);
-    expect(result.modelId).toBe('gemini-2.5-flash');
+    expect(result.modelId).toBe('gemini-3.8-flash');
     expect(result.fallbackReason).toContain('without emitting');
 
     let text = '';
     for await (const chunk of result.textStream) {
       text += chunk;
     }
-    expect(text).toBe('Recovered via Flash');
+    expect(text).toBe('Recovered via 3.8 Flash');
+  });
+
+  it('remaps retired or unknown model IDs and surfaces clear fallback reason', async () => {
+    const retired = await streamWithFallback({
+      requestedModelId: 'gemini-2.5-pro',
+      messages: [{ role: 'user', content: 'Test retired fallback' }],
+    });
+
+    expect(retired.fallbackUsed).toBe(true);
+    expect(retired.modelId).toBe('gemini-4-carbon');
+    expect(retired.fallbackReason).toContain('retired');
+
+    const unknown = await streamWithFallback({
+      requestedModelId: 'nonexistent-model-xyz',
+      messages: [{ role: 'user', content: 'Test missing model' }],
+    });
+
+    expect(unknown.fallbackUsed).toBe(true);
+    expect(unknown.modelId).toBe('gemini-4-carbon');
+    expect(unknown.fallbackReason).toContain('not available');
   });
 
   it('supports Auto-Route selection for coding/architecture prompts', async () => {
@@ -200,7 +220,7 @@ describe('AI Router & Automatic Fallback', () => {
 
     expect(result.autoRouted).toBe(true);
     expect(result.keySource).toBe('mock');
-    expect(['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4o']).toContain(
+    expect(['claude-sonnet-4', 'gemini-4-carbon', 'gpt-4o']).toContain(
       result.modelId
     );
   });

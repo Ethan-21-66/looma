@@ -17,7 +17,11 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { getModelById, getModelsByMode } from '@/lib/ai/registry';
+import {
+  getModelById,
+  getModelsByMode,
+  resolveActiveModelId,
+} from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -62,8 +66,11 @@ export function MessageCard({
   }, [isSpeaking]);
 
   const isUser = message.role === 'user';
-  const modelDef = message.modelId
-    ? getModelById(message.modelId, customModels)
+  const resolvedMsgModelId = message.modelId
+    ? resolveActiveModelId(message.modelId)
+    : null;
+  const modelDef = resolvedMsgModelId
+    ? getModelById(resolvedMsgModelId, customModels)
     : undefined;
   const regenerateModels = getModelsByMode('chat', customModels).filter(
     (m) => !m.isAutoRoute

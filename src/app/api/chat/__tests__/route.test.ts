@@ -35,7 +35,7 @@ describe('POST /api/chat', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         threadId: 'thread-sse-1',
-        modelId: 'gemini-2.5-pro',
+        modelId: 'gemini-4-carbon',
         messages: [{ role: 'user', content: 'Say hello to Looma' }],
       }),
     });
@@ -61,7 +61,7 @@ describe('POST /api/chat', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             threadId: 'thread-rate',
-            modelId: 'gemini-2.5-flash',
+            modelId: 'gemini-3.8-flash',
             messages: [{ role: 'user', content: `Ping ${i}` }],
           }),
         })
@@ -75,7 +75,7 @@ describe('POST /api/chat', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           threadId: 'thread-rate',
-          modelId: 'gemini-2.5-flash',
+          modelId: 'gemini-3.8-flash',
           messages: [{ role: 'user', content: 'Ping 31' }],
         }),
       })

@@ -8,9 +8,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   ArrowUp,
+  Check,
+  ChevronDown,
   FileText,
   Globe,
   ImageIcon,
@@ -27,10 +30,23 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { getModelById } from '@/lib/ai/registry';
+import {
+  DEFAULT_MODEL_ID,
+  getModelById,
+  getModelsByMode,
+  resolveActiveModelId,
+} from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -157,6 +173,8 @@ export function UnifiedComposer({
     setTavilyEnabled,
     setMode,
     setCanvasOpen,
+    switchModelWithHandoff,
+    toggleCompareModel,
     createThread,
     sendChatMessage,
     sendCompareMessage,
@@ -180,7 +198,13 @@ export function UnifiedComposer({
   }
 
   const showSlashMenu = value.startsWith('/') && !value.includes(' ');
-  const activeModelDef = getModelById(activeModel, customModels);
+  const resolvedActiveModel = resolveActiveModelId(
+    activeModel || DEFAULT_MODEL_ID
+  );
+  const activeModelDef = getModelById(resolvedActiveModel, customModels);
+  const composerModels = getModelsByMode('chat', customModels).filter(
+    (m) => !(mode === 'compare' && m.isAutoRoute)
+  );
   const isStreaming =
     streamingThreadId !== null && streamingThreadId === threadKey;
 
@@ -671,12 +695,75 @@ export function UnifiedComposer({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1 text-[11px] text-muted-foreground sm:inline-flex">
-              <Sparkles className="size-3 text-primary" />
-              {mode === 'compare'
-                ? `${compareModels.length} Arena Models`
-                : activeModelDef?.name ?? activeModel}
-            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label="Select model in composer"
+                    className="h-7 gap-1.5 rounded-full border border-border/60 bg-background/60 px-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                  />
+                }
+              >
+                <Sparkles className="size-3 text-primary" />
+                <span className="max-w-[130px] truncate">
+                  {mode === 'compare'
+                    ? `${compareModels.length} Arena Models`
+                    : activeModelDef?.name ?? resolvedActiveModel}
+                </span>
+                <ChevronDown className="size-3 opacity-70" />
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent align="end" side="top" className="w-64">
+                <DropdownMenuLabel>
+                  {mode === 'compare'
+                    ? `Toggle Arena Models (${compareModels.length}/3)`
+                    : 'Active Chat Model'}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <div className="max-h-64 overflow-y-auto">
+                  {composerModels.map((model) => {
+                    const isSelected =
+                      mode === 'compare'
+                        ? compareModels.includes(model.id)
+                        : model.id === resolvedActiveModel;
+                    return (
+                      <DropdownMenuItem
+                        key={model.id}
+                        onClick={(e) => {
+                          if (mode === 'compare') {
+                            e.preventDefault();
+                            toggleCompareModel(model.id);
+                          } else {
+                            void switchModelWithHandoff(
+                              model.id,
+                              threadKey === 'new' ? undefined : threadKey
+                            );
+                          }
+                        }}
+                        className="flex items-center gap-2 text-xs"
+                      >
+                        <Image
+                          src={model.iconPath}
+                          alt={model.provider}
+                          width={14}
+                          height={14}
+                          className="shrink-0"
+                        />
+                        <span className="flex-1 truncate font-medium">
+                          {model.name}
+                        </span>
+                        {isSelected && (
+                          <Check className="size-3.5 text-primary" />
+                        )}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {isStreaming ? (
               <Button
                 type="button"

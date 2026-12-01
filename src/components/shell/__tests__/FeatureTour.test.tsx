@@ -16,7 +16,7 @@ describe('FeatureTour', () => {
       isTourOpen: true,
       tourStep: 0,
       hasCompletedOnboarding: false,
-      activeModel: 'gemini-2.5-pro',
+      activeModel: 'gemini-4-carbon',
       mode: 'chat',
       isCanvasOpen: false,
       tavilyEnabled: false,
@@ -55,6 +55,8 @@ describe('FeatureTour', () => {
 
   it('closes and completes onboarding when Skip Tour or Escape is triggered', () => {
     render(<FeatureTour />);
+    const scrim = screen.getByTestId('tour-scrim');
+    expect(scrim.className).not.toContain('bg-black/55');
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(useWorkspaceStore.getState().isTourOpen).toBe(false);

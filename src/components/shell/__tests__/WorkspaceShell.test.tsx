@@ -38,8 +38,8 @@ vi.mock('@clerk/nextjs', () => ({
 describe('WorkspaceShell', () => {
   beforeEach(() => {
     useWorkspaceStore.setState({
-      activeModel: 'gemini-2.5-pro',
-      compareModels: ['gemini-2.5-pro', 'claude-sonnet-4'],
+      activeModel: 'gemini-4-carbon',
+      compareModels: ['gemini-4-carbon', 'claude-sonnet-4'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -62,7 +62,7 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('Looma')).toBeInTheDocument();
     expect(screen.getByText('General')).toBeInTheDocument();
     expect(screen.getByTestId('stage-content')).toBeInTheDocument();
-    expect(screen.getAllByText('Gemini 2.5 Pro').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Gemini 4 Carbon').length).toBeGreaterThan(0);
 
     const canvasToggle = screen.getByRole('button', {
       name: /toggle living canvas/i,
@@ -89,5 +89,56 @@ describe('WorkspaceShell', () => {
     fireEvent.click(compareButton);
 
     expect(useWorkspaceStore.getState().mode).toBe('compare');
+  });
+
+  it('opens usage popover safely on token/cost pill click even with unknown model or missing stats', () => {
+    useWorkspaceStore.setState({
+      activeModel: 'unknown-custom-slug',
+      sessionTokens: undefined as unknown as number,
+      sessionInputTokens: undefined as unknown as number,
+      sessionOutputTokens: undefined as unknown as number,
+      sessionCostUsd: undefined as unknown as number,
+      sessionUsageByModel: undefined as unknown as Record<
+        string,
+        {
+          modelId: string;
+          inputTokens: number;
+          outputTokens: number;
+          costUsd: number;
+        }
+      >,
+    });
+
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    const hudTrigger = screen.getByTitle(
+      /inspect session tokens, cost & context window/i
+    );
+    fireEvent.click(hudTrigger);
+
+    expect(screen.getByText('Session Usage & Context')).toBeInTheDocument();
+    expect(screen.getByText(/Thread Context/i)).toBeInTheDocument();
+  });
+
+  it('opens TopBar Model Picker and updates activeModel cleanly', () => {
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    const pickerTrigger = screen
+      .getAllByRole('button')
+      .find((b) => b.getAttribute('data-tour') === 'model-picker');
+    expect(pickerTrigger).toBeDefined();
+    fireEvent.click(pickerTrigger!);
+
+    expect(screen.getByText('Google Gemini')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
+    expect(useWorkspaceStore.getState().activeModel).toBe('gemini-3.8-flash');
   });
 });

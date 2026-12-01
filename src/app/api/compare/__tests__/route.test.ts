@@ -35,7 +35,7 @@ describe('POST /api/compare', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         threadId: 'thread-compare-1',
-        models: ['gemini-2.5-pro', 'claude-sonnet-4'],
+        models: ['gemini-4-carbon', 'claude-sonnet-4'],
         tavilyEnabled: true,
         messages: [{ role: 'user', content: 'Compare Postgres vs SQLite' }],
       }),
@@ -78,7 +78,7 @@ describe('POST /api/compare', () => {
         compareGroupId: 'group-abc',
         synthesize: true,
         columnResponses: [
-          { modelId: 'gemini-2.5-pro', content: 'Use Postgres with pgvector.' },
+          { modelId: 'gemini-4-carbon', content: 'Use Postgres with pgvector.' },
           { modelId: 'claude-sonnet-4', content: 'Use RLS with Clerk JWT.' },
         ],
       }),

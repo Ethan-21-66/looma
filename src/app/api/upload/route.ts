@@ -1,5 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
 import {
   chunkDocumentText,
   embedTexts,
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
   await ensureThreadExists({
     threadId,
     userId: effectiveUserId,
-    activeModel: 'gemini-2.5-pro',
+    activeModel: DEFAULT_MODEL_ID,
   });
 
   const attachments: AttachmentRef[] = [];

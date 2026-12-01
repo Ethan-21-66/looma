@@ -17,7 +17,7 @@ const STEPS = [
   {
     title: 'Multi-Model Orchestration',
     description:
-      'Switch seamlessly between Gemini 2.5 Pro, Claude Sonnet 4, GPT-4o, and DeepSeek R1 mid-thread with automatic fallback and context handoff.',
+      'Switch seamlessly between Gemini 4 Carbon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, and DeepSeek R1 mid-thread with automatic fallback and context handoff.',
     icon: Sparkles,
   },
   {

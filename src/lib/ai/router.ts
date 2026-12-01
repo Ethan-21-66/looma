@@ -19,11 +19,14 @@ import type { ApiKeyProvider } from '@/types/database';
 import {
   AUTO_ROUTE_MODEL_ID,
   customModelToDefinition,
+  DEFAULT_FAST_GEMINI_MODEL_ID,
   DEFAULT_MODEL_ID,
   estimateCostUsd,
   getFallbackChain,
   getModelById,
   MODEL_CATALOG,
+  RETIRED_MODEL_REMAPS,
+  resolveActiveModelId,
   selectSmartRouteModel,
 } from './registry';
 
@@ -629,6 +632,7 @@ export async function streamWithFallback(options: {
   const customModels = await resolveCustomModels(options.userId);
   let effectiveRequestedId = options.requestedModelId;
   let autoRouted = false;
+  let modelRemapReason: string | undefined;
 
   if (options.requestedModelId === AUTO_ROUTE_MODEL_ID) {
     const availableProviders = await resolveAvailableProviders(options.userId);
@@ -642,17 +646,25 @@ export async function streamWithFallback(options: {
     });
     effectiveRequestedId = picked.modelId;
     autoRouted = true;
+  } else if (RETIRED_MODEL_REMAPS[options.requestedModelId]) {
+    const remappedId = resolveActiveModelId(options.requestedModelId);
+    const remappedDef = getModelById(remappedId, customModels);
+    modelRemapReason = `Model "${options.requestedModelId}" is retired; automatically routed to ${remappedDef?.name ?? remappedId}.`;
+    effectiveRequestedId = remappedId;
   }
 
-  const primaryModel =
-    getModelById(effectiveRequestedId, customModels) ??
-    getModelById(DEFAULT_MODEL_ID)!;
+  const exactModel = getModelById(effectiveRequestedId, customModels);
+  if (!exactModel && !modelRemapReason) {
+    modelRemapReason = `Model "${options.requestedModelId}" is not available in the active catalog; fell back to ${getModelById(DEFAULT_MODEL_ID)?.name ?? DEFAULT_MODEL_ID}.`;
+  }
 
-  // Multi-tier fallback chain always ensures gemini-2.5-flash is tried before failing over to other configured providers
+  const primaryModel = exactModel ?? getModelById(DEFAULT_MODEL_ID)!;
+
+  // Multi-tier fallback chain ensures active Gemini models are tried before failing over to other providers
   const seen = new Set<string>([primaryModel.id]);
   const fallbackModels: ModelDefinition[] = [];
   for (const candidate of [
-    getModelById('gemini-2.5-flash'),
+    getModelById(DEFAULT_FAST_GEMINI_MODEL_ID),
     ...getFallbackChain(primaryModel.id),
     ...MODEL_CATALOG.filter((m) => m.modes.includes('chat') && !m.isAutoRoute),
     ...customModels.map(customModelToDefinition),
@@ -666,6 +678,9 @@ export async function streamWithFallback(options: {
   const candidates = [primaryModel, ...fallbackModels];
   const factory = options.streamFactory ?? defaultStreamFactory;
   const errors: string[] = [];
+  if (modelRemapReason) {
+    errors.push(modelRemapReason);
+  }
   let attemptedLiveProvider = false;
 
   for (const candidate of candidates) {
@@ -698,17 +713,18 @@ export async function streamWithFallback(options: {
       });
 
       const primedStream = await primeFirstChunk(execution.textStream);
-      const fallbackUsed = candidate.id !== primaryModel.id;
+      const fallbackUsed =
+        candidate.id !== options.requestedModelId && !autoRouted;
 
       return {
         modelId: candidate.id,
-        requestedModelId: primaryModel.id,
+        requestedModelId: options.requestedModelId,
         provider: candidate.provider,
         fallbackUsed,
         autoRouted,
         fallbackReason: fallbackUsed
           ? sanitizeProviderError(errors.join('; ')) ||
-            `Primary model ${primaryModel.id} unavailable`
+            `Primary model ${options.requestedModelId} unavailable`
           : undefined,
         keySource: resolvedKey.source,
         textStream: primedStream,
@@ -726,15 +742,23 @@ export async function streamWithFallback(options: {
   }
 
   if (!attemptedLiveProvider) {
-    return createMockStream({
+    const mock = createMockStream({
       modelDef: primaryModel,
-      requestedModelId: primaryModel.id,
+      requestedModelId: options.requestedModelId,
       autoRouted,
       systemPrompt: options.systemPrompt,
       messages: options.messages,
       attachments: options.attachments,
       abortSignal: options.abortSignal,
     });
+    if (modelRemapReason) {
+      return {
+        ...mock,
+        fallbackUsed: true,
+        fallbackReason: modelRemapReason,
+      };
+    }
+    return mock;
   }
 
   throw new Error(
@@ -765,7 +789,7 @@ export async function testProviderConnection(params: {
       }
       const ai = new GoogleGenAI({ apiKey: resolved.apiKey });
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: DEFAULT_FAST_GEMINI_MODEL_ID,
         contents: 'Reply with OK',
         config: { maxOutputTokens: 8 },
       });
@@ -775,7 +799,7 @@ export async function testProviderConnection(params: {
       return {
         ok: true,
         latencyMs: Date.now() - startedAt,
-        message: 'Gemini 2.5 Flash responded cleanly.',
+        message: 'Gemini 3.8 Flash responded cleanly.',
       };
     }
 

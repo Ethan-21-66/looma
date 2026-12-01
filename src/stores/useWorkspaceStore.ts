@@ -10,6 +10,7 @@ import {
   DEFAULT_MODEL_ID,
   estimateCostUsd,
   getModelById,
+  resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { createSseEventParser } from '@/lib/ai/sse-parser';
 import type {
@@ -205,7 +206,10 @@ export interface WorkspaceState {
     title?: string;
     modelId?: string;
   }) => string;
-  switchModelWithHandoff: (nextModelId: string) => Promise<void>;
+  switchModelWithHandoff: (
+    nextModelId: string,
+    threadIdOverride?: string
+  ) => Promise<void>;
   compressThreadContextNow: (
     threadId: string,
     previousModelIdOverride?: string,
@@ -360,24 +364,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       activeArtifactId: null,
       studioItems: [],
 
-      setActiveModel: (modelId) => set({ activeModel: modelId }),
+      setActiveModel: (modelId) =>
+        set({ activeModel: resolveActiveModelId(modelId) }),
 
       toggleCompareModel: (modelId) =>
         set((state) => {
-          const exists = state.compareModels.includes(modelId);
+          const normalized = resolveActiveModelId(modelId);
+          const current = state.compareModels.map(resolveActiveModelId);
+          const exists = current.includes(normalized);
           if (exists) {
-            if (state.compareModels.length <= 2) return state;
+            if (current.length <= 2) return state;
             return {
-              compareModels: state.compareModels.filter((id) => id !== modelId),
+              compareModels: current.filter((id) => id !== normalized),
             };
           }
-          if (state.compareModels.length >= 3) {
+          if (current.length >= 3) {
             return {
-              compareModels: [...state.compareModels.slice(1), modelId],
+              compareModels: [...current.slice(1), normalized],
             };
           }
           return {
-            compareModels: [...state.compareModels, modelId],
+            compareModels: [...current, normalized],
           };
         }),
 
@@ -894,30 +901,51 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return id;
       },
 
-      switchModelWithHandoff: async (nextModelId) => {
+      switchModelWithHandoff: async (nextModelId, threadIdOverride) => {
+        const normalizedNext = resolveActiveModelId(nextModelId);
         const state = get();
-        const previousModelId = state.activeModel;
-        const threadId = state.activeThreadId;
+        const previousModelId = resolveActiveModelId(state.activeModel);
+        const threadId = threadIdOverride ?? state.activeThreadId;
         const messages = threadId ? state.messagesByThread[threadId] ?? [] : [];
 
         set((prev) => ({
-          activeModel: nextModelId,
+          activeModel: normalizedNext,
           threads: prev.threads.map((t) =>
             t.id === threadId
               ? {
                   ...t,
-                  activeModel: nextModelId,
+                  activeModel: normalizedNext,
                   updatedAt: new Date().toISOString(),
                 }
               : t
           ),
         }));
 
-        if (!threadId || previousModelId === nextModelId || messages.length === 0) {
+        if (threadId && threadId !== 'new') {
+          fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: threadId,
+              activeModel: normalizedNext,
+            }),
+          }).catch(() => {});
+        }
+
+        if (
+          !threadId ||
+          threadId === 'new' ||
+          previousModelId === normalizedNext ||
+          messages.length === 0
+        ) {
           return;
         }
 
-        await get().compressThreadContextNow(threadId, previousModelId, nextModelId);
+        await get().compressThreadContextNow(
+          threadId,
+          previousModelId,
+          normalizedNext
+        );
       },
 
       compressThreadContextNow: async (
@@ -1636,6 +1664,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       regenerateMessage: async (threadId, assistantMessageId, targetModelId) => {
+        const normalizedModelId = resolveActiveModelId(targetModelId);
         const messages = get().messagesByThread[threadId] ?? [];
         const targetIndex = messages.findIndex(
           (m) => m.id === assistantMessageId
@@ -1649,18 +1678,36 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (!lastUser) return;
 
         set((prev) => ({
-          activeModel: targetModelId,
+          activeModel: normalizedModelId,
+          threads: prev.threads.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  activeModel: normalizedModelId,
+                  updatedAt: new Date().toISOString(),
+                }
+              : t
+          ),
           messagesByThread: {
             ...prev.messagesByThread,
             [threadId]: truncated,
           },
         }));
 
+        fetch('/api/threads', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: threadId,
+            activeModel: normalizedModelId,
+          }),
+        }).catch(() => {});
+
         await get().sendChatMessage({
           threadId,
           content: lastUser.content,
           attachments: lastUser.attachments,
-          modelIdOverride: targetModelId,
+          modelIdOverride: normalizedModelId,
           historyOverride: truncated.map((m) => ({
             role: m.role,
             content: m.content,
@@ -1674,6 +1721,47 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'looma-workspace-store',
       storage: createJSONStorage(() => localStorage),
+      onRehydrateStorage: () => (rehydrated) => {
+        if (!rehydrated) return;
+        const safeNum = (v: unknown) =>
+          typeof v === 'number' && Number.isFinite(v) ? v : 0;
+
+        rehydrated.activeModel = resolveActiveModelId(
+          rehydrated.activeModel || DEFAULT_MODEL_ID
+        );
+        rehydrated.compareModels = Array.isArray(rehydrated.compareModels)
+          ? Array.from(
+              new Set(rehydrated.compareModels.map(resolveActiveModelId))
+            )
+          : [...DEFAULT_COMPARE_MODELS];
+        if (rehydrated.compareModels.length < 2) {
+          rehydrated.compareModels = [...DEFAULT_COMPARE_MODELS];
+        }
+        rehydrated.threads = Array.isArray(rehydrated.threads)
+          ? rehydrated.threads.map((t) => ({
+              ...t,
+              activeModel: resolveActiveModelId(
+                t.activeModel || DEFAULT_MODEL_ID
+              ),
+            }))
+          : [];
+        rehydrated.workspaces =
+          Array.isArray(rehydrated.workspaces) &&
+          rehydrated.workspaces.length > 0
+            ? rehydrated.workspaces
+            : DEFAULT_WORKSPACES;
+        rehydrated.sessionTokens = safeNum(rehydrated.sessionTokens);
+        rehydrated.sessionInputTokens = safeNum(rehydrated.sessionInputTokens);
+        rehydrated.sessionOutputTokens = safeNum(
+          rehydrated.sessionOutputTokens
+        );
+        rehydrated.sessionCostUsd = safeNum(rehydrated.sessionCostUsd);
+        rehydrated.sessionUsageByModel =
+          rehydrated.sessionUsageByModel &&
+          typeof rehydrated.sessionUsageByModel === 'object'
+            ? rehydrated.sessionUsageByModel
+            : {};
+      },
       partialize: (state) => {
         const sanitizedMessages: Record<string, UnifiedMessage[]> = {};
         for (const [threadId, msgs] of Object.entries(state.messagesByThread)) {

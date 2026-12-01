@@ -30,11 +30,11 @@ describe('createSseEventParser', () => {
 
   it('flushes final trailing SSE frame even without terminating double newline', () => {
     const parser = createSseEventParser<{ type: string; modelId?: string }>();
-    const partial = encoder.encode('data: {"type":"done","modelId":"gemini-2.5-flash"}');
+    const partial = encoder.encode('data: {"type":"done","modelId":"gemini-3.8-flash"}');
 
     expect(parser.push(partial)).toEqual([]);
     expect(parser.flush()).toEqual([
-      { type: 'done', modelId: 'gemini-2.5-flash' },
+      { type: 'done', modelId: 'gemini-3.8-flash' },
     ]);
   });
 

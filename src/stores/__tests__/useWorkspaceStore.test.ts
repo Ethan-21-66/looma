@@ -7,7 +7,7 @@ describe('useWorkspaceStore', () => {
     localStorage.clear();
     useWorkspaceStore.setState({
       activeModel: DEFAULT_MODEL_ID,
-      compareModels: ['gemini-2.5-pro', 'claude-sonnet-4'],
+      compareModels: ['gemini-4-carbon', 'claude-sonnet-4'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -57,7 +57,7 @@ describe('useWorkspaceStore', () => {
     // Adding a 3rd model succeeds
     store.toggleCompareModel('gpt-4o');
     expect(useWorkspaceStore.getState().compareModels).toEqual([
-      'gemini-2.5-pro',
+      'gemini-4-carbon',
       'claude-sonnet-4',
       'gpt-4o',
     ]);
@@ -74,7 +74,7 @@ describe('useWorkspaceStore', () => {
   it('tracks per-model token/cost HUD usage and enhances prompt structure cleanly', () => {
     const store = useWorkspaceStore.getState();
     store.addSessionUsage(150, 0.0025, {
-      modelId: 'gemini-2.5-flash',
+      modelId: 'gemini-3.8-flash',
       inputTokens: 100,
       outputTokens: 50,
     });
@@ -83,7 +83,7 @@ describe('useWorkspaceStore', () => {
     expect(state.sessionTokens).toBe(150);
     expect(state.sessionInputTokens).toBe(100);
     expect(state.sessionOutputTokens).toBe(50);
-    expect(state.sessionUsageByModel['gemini-2.5-flash']?.costUsd).toBe(0.0025);
+    expect(state.sessionUsageByModel['gemini-3.8-flash']?.costUsd).toBe(0.0025);
 
     store.resetSessionUsage();
     expect(useWorkspaceStore.getState().sessionTokens).toBe(0);

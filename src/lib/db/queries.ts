@@ -20,6 +20,7 @@ import type {
   ThreadRow,
   WorkspaceRow,
 } from '@/types/database';
+import { DEFAULT_COMPARE_MODELS, DEFAULT_MODEL_ID } from '@/lib/ai/registry';
 import { decryptApiKey, encryptApiKey } from '@/lib/security/encryption';
 import { isSupabaseMockMode } from './env';
 import { createAdminSupabaseClient } from './supabase-admin';
@@ -317,7 +318,7 @@ export async function ensureThreadExists(params: {
       title: params.title ?? 'New Conversation',
       mode: params.mode ?? 'chat',
       active_model: params.activeModel,
-      compare_models: ['gemini-2.5-pro', 'claude-sonnet-4'],
+      compare_models: [...DEFAULT_COMPARE_MODELS],
       handoff_summary: null,
       is_pinned: false,
       created_at: now,
@@ -600,7 +601,7 @@ export async function upsertProfileAndDefaultWorkspace(
       full_name: input.fullName,
       avatar_url: input.avatarUrl,
       onboarding_completed: existing?.onboarding_completed ?? false,
-      default_model: existing?.default_model ?? 'gemini-2.5-pro',
+      default_model: existing?.default_model ?? DEFAULT_MODEL_ID,
       created_at: existing?.created_at ?? now,
       updated_at: now,
     });
@@ -798,7 +799,7 @@ export async function ensureUserBootstrap(
         full_name: null,
         avatar_url: null,
         onboarding_completed: false,
-        default_model: 'gemini-2.5-pro',
+        default_model: DEFAULT_MODEL_ID,
         created_at: now,
         updated_at: now,
       });

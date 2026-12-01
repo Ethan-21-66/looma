@@ -7,11 +7,26 @@ import type {
 import type { ThreadMode } from '@/types/database';
 
 export const AUTO_ROUTE_MODEL_ID = 'auto';
-export const DEFAULT_MODEL_ID = 'gemini-2.5-pro';
+export const DEFAULT_MODEL_ID = 'gemini-4-carbon';
+export const DEFAULT_FAST_GEMINI_MODEL_ID = 'gemini-3.8-flash';
 export const DEFAULT_COMPARE_MODELS: [string, string] = [
-  'gemini-2.5-pro',
+  'gemini-4-carbon',
   'claude-sonnet-4',
 ];
+
+export const RETIRED_MODEL_REMAPS: Record<string, string> = {
+  'gemini-2.5-pro': 'gemini-4-carbon',
+  'gemini-2.5-flash': 'gemini-3.8-flash',
+  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-2.0-flash': 'gemini-3.8-flash',
+  'gemini-2.0-flash-001': 'gemini-3.8-flash',
+  'gemini-1.5-pro': 'gemini-4-carbon',
+  'gemini-1.5-flash': 'gemini-3.8-flash',
+};
+
+export function resolveActiveModelId(modelId: string): string {
+  return RETIRED_MODEL_REMAPS[modelId] ?? modelId;
+}
 
 export const MODEL_CATALOG: ModelDefinition[] = [
   {
@@ -31,8 +46,8 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     isAutoRoute: true,
   },
   {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
+    id: 'gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
     provider: 'gemini',
     iconPath: '/icons/gemini.svg',
     contextWindow: 1_000_000,
@@ -42,11 +57,27 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsStreaming: true,
     modes: ['chat', 'compare'],
     badge: 'Flagship',
-    description: 'Deep reasoning, 1M context window, multimodal analysis.',
+    description:
+      'Flagship deep reasoning, 1M context window, and multimodal coding.',
   },
   {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    provider: 'gemini',
+    iconPath: '/icons/gemini.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 0.6,
+    outputCostPer1M: 3.5,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Balanced',
+    description:
+      'Balanced Gemini 4 reasoning, tool calling, and multimodal analysis.',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
     provider: 'gemini',
     iconPath: '/icons/gemini.svg',
     contextWindow: 1_000_000,
@@ -57,6 +88,20 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     modes: ['chat', 'compare'],
     badge: 'Fast',
     description: 'Low-latency multimodal chat and rapid synthesis.',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    provider: 'gemini',
+    iconPath: '/icons/gemini.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 0.08,
+    outputCostPer1M: 0.3,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Lite',
+    description: 'Ultra-fast, cost-efficient high-throughput generation.',
   },
   {
     id: 'claude-sonnet-4',
@@ -158,14 +203,52 @@ export const MODEL_CATALOG: ModelDefinition[] = [
 ];
 
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
-  'gemini-2.5-pro': ['gemini-2.5-flash', 'claude-sonnet-4', 'gpt-4o'],
-  'gemini-2.5-flash': ['gemini-2.5-pro', 'gpt-4o-mini', 'gpt-4o'],
-  'claude-sonnet-4': ['gemini-2.5-flash', 'gemini-2.5-pro', 'gpt-4o'],
-  'claude-3-5-haiku-latest': ['gemini-2.5-flash', 'claude-sonnet-4', 'gpt-4o-mini'],
-  'gpt-4o': ['gemini-2.5-flash', 'gemini-2.5-pro', 'claude-sonnet-4'],
-  'gpt-4o-mini': ['gemini-2.5-flash', 'gpt-4o'],
-  'deepseek/deepseek-r1': ['gemini-2.5-flash', 'gemini-2.5-pro', 'claude-sonnet-4'],
-  'meta-llama/llama-3.3-70b-instruct': ['gemini-2.5-flash', 'gpt-4o-mini'],
+  'gemini-4-carbon': [
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'claude-sonnet-4',
+    'gpt-4o',
+  ],
+  'gemini-4-hydrogen': [
+    'gemini-3.8-flash',
+    'gemini-4-carbon',
+    'gemini-3.5-flash-lite',
+    'gpt-4o',
+  ],
+  'gemini-3.8-flash': [
+    'gemini-3.5-flash-lite',
+    'gemini-4-hydrogen',
+    'gemini-4-carbon',
+    'gpt-4o-mini',
+  ],
+  'gemini-3.5-flash-lite': [
+    'gemini-3.8-flash',
+    'gemini-4-hydrogen',
+    'gpt-4o-mini',
+  ],
+  'claude-sonnet-4': [
+    'gemini-3.8-flash',
+    'gemini-4-carbon',
+    'gpt-4o',
+  ],
+  'claude-3-5-haiku-latest': [
+    'gemini-3.8-flash',
+    'claude-sonnet-4',
+    'gpt-4o-mini',
+  ],
+  'gpt-4o': ['gemini-3.8-flash', 'gemini-4-carbon', 'claude-sonnet-4'],
+  'gpt-4o-mini': ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gpt-4o'],
+  'deepseek/deepseek-r1': [
+    'gemini-4-carbon',
+    'gemini-3.8-flash',
+    'claude-sonnet-4',
+  ],
+  'meta-llama/llama-3.3-70b-instruct': [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gpt-4o-mini',
+  ],
   'kling-v1.6': [],
 };
 
@@ -175,7 +258,7 @@ export function customModelToDefinition(item: CustomModelItem): ModelDefinition 
     name: item.displayName,
     provider: 'custom',
     iconPath: '/icons/openrouter.svg',
-    contextWindow: item.contextWindow,
+    contextWindow: item.contextWindow || 128_000,
     inputCostPer1M: 0,
     outputCostPer1M: 0,
     supportsVision: item.supportsVision,
@@ -208,22 +291,28 @@ export function getModelsByMode(
   customModels: CustomModelItem[] = []
 ): ModelDefinition[] {
   const builtin = MODEL_CATALOG.filter(
-    (model) => model.modes.includes(mode) && !(mode === 'compare' && model.isAutoRoute)
+    (model) =>
+      model.modes.includes(mode) && !(mode === 'compare' && model.isAutoRoute)
   );
   if (mode === 'studio') return builtin;
   return [...builtin, ...customModels.map(customModelToDefinition)];
 }
 
 export function getFallbackChain(modelId: string): ModelDefinition[] {
-  const fallbackIds = MODEL_FALLBACK_CHAINS[modelId] ?? [
-    'gemini-2.5-flash',
+  const resolvedId = resolveActiveModelId(modelId);
+  const fallbackIds = MODEL_FALLBACK_CHAINS[resolvedId] ?? [
+    DEFAULT_FAST_GEMINI_MODEL_ID,
     DEFAULT_MODEL_ID,
+    'gemini-4-hydrogen',
+    'gemini-3.5-flash-lite',
     'claude-sonnet-4',
     'gpt-4o',
   ];
   return fallbackIds
     .map((id) => getModelById(id))
-    .filter((model): model is ModelDefinition => Boolean(model && !model.isAutoRoute));
+    .filter((model): model is ModelDefinition =>
+      Boolean(model && !model.isAutoRoute)
+    );
 }
 
 export function selectSmartRouteModel(params: {
@@ -264,8 +353,8 @@ export function selectSmartRouteModel(params: {
   if (hasImages) {
     return {
       modelId: pickAvailable(
-        ['gemini-2.5-pro', 'gpt-4o', 'claude-sonnet-4', 'gemini-2.5-flash'],
-        'gemini-2.5-pro'
+        ['gemini-4-carbon', 'gemini-4-hydrogen', 'gpt-4o', 'claude-sonnet-4'],
+        'gemini-4-carbon'
       ),
       reason: 'Selected multimodal vision flagship for attached imagery.',
     };
@@ -274,8 +363,8 @@ export function selectSmartRouteModel(params: {
   if (isComplexCodingOrDesign) {
     return {
       modelId: pickAvailable(
-        ['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4o', 'gemini-2.5-flash'],
-        'gemini-2.5-pro'
+        ['claude-sonnet-4', 'gemini-4-carbon', 'gpt-4o', 'gemini-3.8-flash'],
+        'gemini-4-carbon'
       ),
       reason: 'Selected deep engineering model for complex code or architecture.',
     };
@@ -284,8 +373,8 @@ export function selectSmartRouteModel(params: {
   if (isComplexReasoning) {
     return {
       modelId: pickAvailable(
-        ['gemini-2.5-pro', 'deepseek/deepseek-r1', 'claude-sonnet-4', 'gpt-4o'],
-        'gemini-2.5-pro'
+        ['gemini-4-carbon', 'deepseek/deepseek-r1', 'claude-sonnet-4', 'gpt-4o'],
+        'gemini-4-carbon'
       ),
       reason: 'Selected reasoning flagship for analytical depth.',
     };
@@ -293,8 +382,14 @@ export function selectSmartRouteModel(params: {
 
   return {
     modelId: pickAvailable(
-      ['gemini-2.5-flash', 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'gemini-2.5-pro'],
-      'gemini-2.5-flash'
+      [
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gpt-4o-mini',
+        'claude-3-5-haiku-latest',
+        'gemini-4-hydrogen',
+      ],
+      'gemini-3.8-flash'
     ),
     reason: 'Selected low-latency fast model for snappy conversational turn.',
   };
@@ -305,7 +400,7 @@ export function estimateCostUsd(
   promptTokens: number,
   completionTokens: number
 ): number {
-  const model = getModelById(modelId);
+  const model = getModelById(resolveActiveModelId(modelId));
   if (!model) return 0;
   const inputCost = (promptTokens / 1_000_000) * model.inputCostPer1M;
   const outputCost = (completionTokens / 1_000_000) * model.outputCostPer1M;

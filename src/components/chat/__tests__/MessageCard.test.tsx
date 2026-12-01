@@ -18,7 +18,7 @@ describe('MessageCard', () => {
       estimatedCostUsd: 0.0005,
     },
     fallbackInfo: {
-      requestedModelId: 'gemini-2.5-pro',
+      requestedModelId: 'gemini-4-carbon',
       resolvedModelId: 'claude-sonnet-4',
       reason: '429 rate limit',
     },
@@ -49,6 +49,24 @@ describe('MessageCard', () => {
     expect(writeText).toHaveBeenCalledWith(
       'Here is a resilient SSE streaming plan.'
     );
+  });
+
+  it('opens Regenerate with dropdown and invokes onRegenerate with selected model', () => {
+    const onRegenerate = vi.fn();
+    render(
+      <MessageCard message={assistantMessage} onRegenerate={onRegenerate} />
+    );
+
+    const regenBtn = screen.getByRole('button', {
+      name: /regenerate with model/i,
+    });
+    fireEvent.click(regenBtn);
+    expect(screen.getAllByText('Regenerate with…').length).toBeGreaterThanOrEqual(
+      2
+    );
+
+    fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
+    expect(onRegenerate).toHaveBeenCalledWith('gemini-3.8-flash');
   });
 
   it('renders user message bubble without assistant controls', () => {

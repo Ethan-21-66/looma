@@ -9,7 +9,7 @@ import {
 describe('Lossless Context Handoff', () => {
   it('builds a structured handoff ledger deterministically from conversation messages', () => {
     const ledger = buildDeterministicHandoffLedger({
-      previousModelId: 'gemini-2.5-pro',
+      previousModelId: 'gemini-4-carbon',
       messages: [
         {
           role: 'user',
@@ -30,7 +30,7 @@ describe('Lossless Context Handoff', () => {
     expect(ledger.constraints[0]).toContain('strictly use TypeScript');
     expect(ledger.decisions[0]).toContain('/api/chat SSE stream');
     expect(ledger.openQuestions[0]).toContain('429 rate limits?');
-    expect(ledger.lastModelId).toBe('gemini-2.5-pro');
+    expect(ledger.lastModelId).toBe('gemini-4-carbon');
   });
 
   it('injects handoff ledger into system prompt cleanly', () => {
@@ -40,13 +40,13 @@ describe('Lossless Context Handoff', () => {
       constraints: ['TypeScript strict: true'],
       currentState: 'Slice 1 complete',
       openQuestions: ['Which fallback order for Claude?'],
-      lastModelId: 'gemini-2.5-pro',
+      lastModelId: 'gemini-4-carbon',
       updatedAt: '2026-11-30T12:00:00.000Z',
     };
 
     const prompt = formatHandoffSystemPrompt(ledger);
     expect(prompt).toContain('<context_handoff_ledger>');
-    expect(prompt).toContain('Previous Model: gemini-2.5-pro');
+    expect(prompt).toContain('Previous Model: gemini-4-carbon');
     expect(prompt).toContain('Use Clerk JWT + Supabase RLS');
     expect(prompt).toContain('TypeScript strict: true');
     expect(prompt).toContain('Which fallback order for Claude?');
@@ -58,7 +58,7 @@ describe('Lossless Context Handoff', () => {
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
 
     const ledger = await generateHandoffLedger({
-      previousModelId: 'gemini-2.5-pro',
+      previousModelId: 'gemini-4-carbon',
       nextModelId: 'claude-sonnet-4',
       messages: [
         { role: 'user', content: 'Architect the billing webhook.' },
@@ -67,6 +67,6 @@ describe('Lossless Context Handoff', () => {
     });
 
     expect(ledger.goal).toContain('Architect the billing webhook');
-    expect(ledger.lastModelId).toBe('gemini-2.5-pro');
+    expect(ledger.lastModelId).toBe('gemini-4-carbon');
   });
 });

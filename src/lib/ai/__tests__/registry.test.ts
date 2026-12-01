@@ -9,8 +9,8 @@ import {
 } from '../registry';
 
 describe('AI Model Registry', () => {
-  it('sets gemini-2.5-pro as the default flagship model', () => {
-    expect(DEFAULT_MODEL_ID).toBe('gemini-2.5-pro');
+  it('sets gemini-4-carbon as the default flagship model', () => {
+    expect(DEFAULT_MODEL_ID).toBe('gemini-4-carbon');
     const model = getModelById(DEFAULT_MODEL_ID);
     expect(model).toBeDefined();
     expect(model?.provider).toBe('gemini');
@@ -28,7 +28,10 @@ describe('AI Model Registry', () => {
     const chatModels = getModelsByMode('chat');
     const studioModels = getModelsByMode('studio');
 
-    expect(chatModels.some((m) => m.id === 'gemini-2.5-pro')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-4-carbon')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-3.8-flash')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-4-hydrogen')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-3.5-flash-lite')).toBe(true);
     expect(chatModels.some((m) => m.id === 'kling-v1.6')).toBe(false);
     expect(studioModels.map((m) => m.id)).toEqual(['kling-v1.6']);
   });

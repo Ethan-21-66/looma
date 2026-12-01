@@ -35,7 +35,7 @@ CREATE TABLE public.profiles (
   full_name TEXT,
   avatar_url TEXT,
   onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE,
-  default_model TEXT NOT NULL DEFAULT 'gemini-2.5-pro',
+  default_model TEXT NOT NULL DEFAULT 'gemini-4-carbon',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -75,8 +75,8 @@ CREATE TABLE public.threads (
   user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   title TEXT NOT NULL DEFAULT 'New Conversation',
   mode TEXT NOT NULL DEFAULT 'chat' CHECK (mode IN ('chat', 'compare', 'studio')),
-  active_model TEXT NOT NULL DEFAULT 'gemini-2.5-pro',
-  compare_models TEXT[] NOT NULL DEFAULT ARRAY['gemini-2.5-pro', 'claude-sonnet-4'],
+  active_model TEXT NOT NULL DEFAULT 'gemini-4-carbon',
+  compare_models TEXT[] NOT NULL DEFAULT ARRAY['gemini-4-carbon', 'claude-sonnet-4'],
   handoff_summary JSONB, -- Compressed state ledger when switching models mid-thread
   is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

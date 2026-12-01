@@ -34,10 +34,17 @@ import {
   DEFAULT_MODEL_ID,
   getModelById,
   getModelsByMode,
+  resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { LocalErrorBoundary } from '@/components/ui/error-boundary';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -145,9 +152,31 @@ export function TopBar() {
     [allChatModels]
   );
 
+  const normalizedActiveModel = resolveActiveModelId(
+    activeModel || DEFAULT_MODEL_ID
+  );
   const currentModel =
-    getModelById(activeModel, customModels) ??
+    getModelById(normalizedActiveModel, customModels) ??
     getModelById(DEFAULT_MODEL_ID)!;
+
+  const toFinite = (val: unknown, fallback = 0): number =>
+    typeof val === 'number' && Number.isFinite(val) ? val : fallback;
+
+  const safeSessionTokens = toFinite(sessionTokens, 0);
+  const safeInputTokens = toFinite(sessionInputTokens, 0);
+  const safeOutputTokens = toFinite(sessionOutputTokens, 0);
+  const safeCostUsd = toFinite(sessionCostUsd, 0);
+  const safeContextWindow = Math.max(
+    4096,
+    toFinite(currentModel?.contextWindow, 128_000) || 128_000
+  );
+  const safeModelUsageList =
+    sessionUsageByModel && typeof sessionUsageByModel === 'object'
+      ? Object.values(sessionUsageByModel).filter(
+          (entry): entry is NonNullable<typeof entry> =>
+            Boolean(entry && typeof entry.modelId === 'string')
+        )
+      : [];
 
   const groupedModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
@@ -175,28 +204,32 @@ export function TopBar() {
   }, [allSelectableModels, modelSearch]);
 
   const activeThreadMessages = useMemo(
-    () => (activeThreadId ? (messagesByThread[activeThreadId] ?? []) : []),
+    () =>
+      activeThreadId && messagesByThread
+        ? (messagesByThread[activeThreadId] ?? [])
+        : [],
     [activeThreadId, messagesByThread]
   );
   const activeThreadEstimatedTokens = useMemo(() => {
     const sum = activeThreadMessages.reduce((acc, m) => {
-      if (m.tokenUsage) {
+      if (m?.tokenUsage) {
+        const pt = Number(m.tokenUsage.promptTokens ?? 0);
+        const ct = Number(m.tokenUsage.completionTokens ?? 0);
         return (
-          acc + m.tokenUsage.promptTokens + m.tokenUsage.completionTokens
+          acc +
+          (Number.isFinite(pt) ? pt : 0) +
+          (Number.isFinite(ct) ? ct : 0)
         );
       }
-      return acc + Math.max(8, Math.ceil(m.content.length / 4));
+      const len = typeof m?.content === 'string' ? m.content.length : 0;
+      return acc + Math.max(8, Math.ceil(len / 4));
     }, 0);
     return sum;
   }, [activeThreadMessages]);
 
   const contextRatio = Math.min(
     100,
-    Math.round(
-      (activeThreadEstimatedTokens /
-        Math.max(4096, currentModel.contextWindow)) *
-        100
-    )
+    Math.round((activeThreadEstimatedTokens / safeContextWindow) * 100)
   );
 
   const handleModeChange = (nextMode: ThreadMode) => {
@@ -334,7 +367,7 @@ export function TopBar() {
               >
                 {currentModel.isAutoRoute
                   ? 'AUTO'
-                  : `${Math.round(currentModel.contextWindow / 1000)}K`}
+                  : `${Math.round(safeContextWindow / 1000)}K`}
               </Badge>
               <ChevronDown className="size-3.5 text-muted-foreground" />
             </DropdownMenuTrigger>
@@ -498,10 +531,11 @@ export function TopBar() {
         </Button>
 
         {/* Interactive Token, Context & Cost HUD Popover */}
-        <DropdownMenu>
-          <DropdownMenuTrigger
+        <Popover>
+          <PopoverTrigger
             render={
               <Button
+                type="button"
                 data-tour="usage-hud"
                 variant="outline"
                 size="sm"
@@ -511,108 +545,115 @@ export function TopBar() {
             }
           >
             <Cpu className="size-3 text-primary" strokeWidth={1.75} />
-            <span>{sessionTokens.toLocaleString()} tok</span>
+            <span>{safeSessionTokens.toLocaleString()} tok</span>
             <span className="opacity-40">·</span>
-            <span>${sessionCostUsd.toFixed(4)}</span>
-          </DropdownMenuTrigger>
+            <span>${safeCostUsd.toFixed(4)}</span>
+          </PopoverTrigger>
 
-          <DropdownMenuContent className="w-80 p-3" align="end">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">
-                Session Usage & Context
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetSessionUsage}
-                className="h-6 gap-1 px-2 text-[11px]"
-              >
-                <RotateCcw className="size-3" />
-                Reset
-              </Button>
-            </div>
-
-            <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/40 p-2 text-center text-[11px]">
-              <div>
-                <div className="text-muted-foreground">Input</div>
-                <div className="font-mono font-semibold">
-                  {sessionInputTokens.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Output</div>
-                <div className="font-mono font-semibold">
-                  {sessionOutputTokens.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Est. Cost</div>
-                <div className="font-mono font-semibold text-primary">
-                  ${sessionCostUsd.toFixed(4)}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-muted-foreground">
-                  Thread Context ({currentModel.name})
+          <PopoverContent className="w-80 p-3" align="end">
+            <LocalErrorBoundary title="Usage HUD Fallback">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold">
+                  Session Usage & Context
                 </span>
-                <span className="font-mono">
-                  {activeThreadEstimatedTokens.toLocaleString()} /{' '}
-                  {Math.round(currentModel.contextWindow / 1000)}K (
-                  {contextRatio}%)
-                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetSessionUsage}
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <RotateCcw className="size-3" />
+                  Reset
+                </Button>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className={cn(
-                    'h-full rounded-full transition-all',
-                    contextRatio > 80 ? 'bg-amber-500' : 'bg-primary'
-                  )}
-                  style={{ width: `${Math.max(4, contextRatio)}%` }}
-                />
-              </div>
-            </div>
 
-            {Object.values(sessionUsageByModel).length > 0 && (
-              <div className="mt-3 space-y-1 border-t border-border pt-2">
-                <div className="text-[10px] font-semibold uppercase text-muted-foreground">
-                  By Model
-                </div>
-                {Object.values(sessionUsageByModel).map((entry) => (
-                  <div
-                    key={entry.modelId}
-                    className="flex items-center justify-between text-[11px]"
-                  >
-                    <span className="truncate font-medium">
-                      {getModelById(entry.modelId, customModels)?.name ??
-                        entry.modelId}
-                    </span>
-                    <span className="font-mono text-muted-foreground">
-                      {(entry.inputTokens + entry.outputTokens).toLocaleString()}{' '}
-                      · ${entry.costUsd.toFixed(4)}
-                    </span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/40 p-2 text-center text-[11px]">
+                <div>
+                  <div className="text-muted-foreground">Input</div>
+                  <div className="font-mono font-semibold">
+                    {safeInputTokens.toLocaleString()}
                   </div>
-                ))}
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Output</div>
+                  <div className="font-mono font-semibold">
+                    {safeOutputTokens.toLocaleString()}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Est. Cost</div>
+                  <div className="font-mono font-semibold text-primary">
+                    ${safeCostUsd.toFixed(4)}
+                  </div>
+                </div>
               </div>
-            )}
 
-            {activeThreadId && activeThreadMessages.length > 0 && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => void compressThreadContextNow(activeThreadId)}
-                className="mt-3 w-full gap-1.5 text-xs"
-              >
-                <Layers className="size-3.5 text-primary" />
-                Compress Context Now
-              </Button>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <div className="mt-3 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="truncate text-muted-foreground">
+                    Thread Context ({currentModel?.name ?? normalizedActiveModel})
+                  </span>
+                  <span className="shrink-0 font-mono">
+                    {activeThreadEstimatedTokens.toLocaleString()} /{' '}
+                    {Math.round(safeContextWindow / 1000)}K ({contextRatio}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all',
+                      contextRatio > 80 ? 'bg-amber-500' : 'bg-primary'
+                    )}
+                    style={{ width: `${Math.max(4, contextRatio)}%` }}
+                  />
+                </div>
+              </div>
+
+              {safeModelUsageList.length > 0 && (
+                <div className="mt-3 space-y-1 border-t border-border pt-2">
+                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                    By Model
+                  </div>
+                  {safeModelUsageList.map((entry) => {
+                    const entryIn = toFinite(entry.inputTokens, 0);
+                    const entryOut = toFinite(entry.outputTokens, 0);
+                    const entryCost = toFinite(entry.costUsd, 0);
+                    const resolvedEntryId = resolveActiveModelId(entry.modelId);
+                    return (
+                      <div
+                        key={entry.modelId}
+                        className="flex items-center justify-between text-[11px]"
+                      >
+                        <span className="truncate font-medium">
+                          {getModelById(resolvedEntryId, customModels)?.name ??
+                            entry.modelId}
+                        </span>
+                        <span className="font-mono text-muted-foreground">
+                          {(entryIn + entryOut).toLocaleString()} · $
+                          {entryCost.toFixed(4)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeThreadId && activeThreadMessages.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void compressThreadContextNow(activeThreadId)}
+                  className="mt-3 w-full gap-1.5 text-xs"
+                >
+                  <Layers className="size-3.5 text-primary" />
+                  Compress Context Now
+                </Button>
+              )}
+            </LocalErrorBoundary>
+          </PopoverContent>
+        </Popover>
 
         <ThemeToggleButton />
 
