@@ -7,26 +7,44 @@ import type {
 import type { ThreadMode } from '@/types/database';
 
 export const AUTO_ROUTE_MODEL_ID = 'auto';
-export const DEFAULT_MODEL_ID = 'gemini-4-carbon';
+export const DEFAULT_MODEL_ID = 'gemini-4-hydrogen';
 export const DEFAULT_FAST_GEMINI_MODEL_ID = 'gemini-3.8-flash';
 export const DEFAULT_COMPARE_MODELS: [string, string] = [
-  'gemini-4-carbon',
+  'gemini-4-hydrogen',
   'claude-sonnet-4',
 ];
 
-export const RETIRED_MODEL_REMAPS: Record<string, string> = {
-  'gemini-2.5-pro': 'gemini-4-carbon',
+const RETIRED_MODEL_REMAPS: Record<string, string> = {
+  'auto-route': AUTO_ROUTE_MODEL_ID,
+  'gemini-2.5-pro': 'gemini-4-hydrogen',
   'gemini-2.5-flash': 'gemini-3.8-flash',
   'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
   'gemini-2.0-flash': 'gemini-3.8-flash',
   'gemini-2.0-flash-001': 'gemini-3.8-flash',
-  'gemini-1.5-pro': 'gemini-4-carbon',
+  'gemini-1.5-pro': 'gemini-4-hydrogen',
   'gemini-1.5-flash': 'gemini-3.8-flash',
+  'gemini-1.5-flash-latest': 'gemini-3.8-flash',
 };
 
-export function resolveActiveModelId(modelId: string): string {
-  return RETIRED_MODEL_REMAPS[modelId] ?? modelId;
+export function isRetiredModelId(id?: string | null): boolean {
+  if (!id) return false;
+  const normalized = id.trim();
+  return (
+    normalized !== 'auto-route' &&
+    Object.prototype.hasOwnProperty.call(RETIRED_MODEL_REMAPS, normalized)
+  );
 }
+
+/**
+ * Maps retired legacy Gemini IDs (or 'auto-route' aliases) to active current model IDs.
+ */
+export function normalizeModelId(id?: string | null): string {
+  if (!id || !id.trim()) return DEFAULT_MODEL_ID;
+  const trimmed = id.trim();
+  return RETIRED_MODEL_REMAPS[trimmed] ?? trimmed;
+}
+
+export const resolveActiveModelId = normalizeModelId;
 
 export const MODEL_CATALOG: ModelDefinition[] = [
   {
@@ -46,34 +64,64 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     isAutoRoute: true,
   },
   {
-    id: 'gemini-4-carbon',
-    name: 'Gemini 4 Carbon',
-    provider: 'gemini',
-    iconPath: '/icons/gemini.svg',
-    contextWindow: 1_000_000,
-    inputCostPer1M: 1.25,
-    outputCostPer1M: 10.0,
-    supportsVision: true,
-    supportsStreaming: true,
-    modes: ['chat', 'compare'],
-    badge: 'Flagship',
-    description:
-      'Flagship deep reasoning, 1M context window, and multimodal coding.',
-  },
-  {
     id: 'gemini-4-hydrogen',
     name: 'Gemini 4 Hydrogen',
     provider: 'gemini',
     iconPath: '/icons/gemini.svg',
     contextWindow: 1_000_000,
-    inputCostPer1M: 0.6,
-    outputCostPer1M: 3.5,
+    inputCostPer1M: 0.4,
+    outputCostPer1M: 2.0,
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat', 'compare'],
-    badge: 'Balanced',
+    badge: 'Default',
     description:
-      'Balanced Gemini 4 reasoning, tool calling, and multimodal analysis.',
+      'Fast, default everyday coding, tool calling, and multimodal model.',
+  },
+  {
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    provider: 'gemini',
+    iconPath: '/icons/gemini.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 1.0,
+    outputCostPer1M: 6.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Engineering',
+    description:
+      'Complex software engineering, debugging, and deep architecture reasoning.',
+  },
+  {
+    id: 'gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    provider: 'gemini',
+    iconPath: '/icons/gemini.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 1.5,
+    outputCostPer1M: 10.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Research',
+    description:
+      'Deep verification, rigorous research, and hard analytical reasoning.',
+  },
+  {
+    id: 'gemini-4-argon',
+    name: 'Gemini 4 Argon',
+    provider: 'gemini',
+    iconPath: '/icons/gemini.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 1.25,
+    outputCostPer1M: 7.5,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Frontier',
+    description:
+      'Frontier reasoning optimized for concise, lean high-precision turns.',
   },
   {
     id: 'gemini-3.8-flash',
@@ -86,8 +134,8 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat', 'compare'],
-    badge: 'Fast',
-    description: 'Low-latency multimodal chat and rapid synthesis.',
+    badge: 'Agentic',
+    description: 'High-speed agentic & coding workhorse with 1M context.',
   },
   {
     id: 'gemini-3.5-flash-lite',
@@ -101,7 +149,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsStreaming: true,
     modes: ['chat', 'compare'],
     badge: 'Lite',
-    description: 'Ultra-fast, cost-efficient high-throughput generation.',
+    description: 'Ultra-fast, lowest-cost general multimodal model.',
   },
   {
     id: 'claude-sonnet-4',
@@ -203,23 +251,35 @@ export const MODEL_CATALOG: ModelDefinition[] = [
 ];
 
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
-  'gemini-4-carbon': [
-    'gemini-4-hydrogen',
+  'gemini-4-hydrogen': [
     'gemini-3.8-flash',
+    'gemini-4-neon',
     'gemini-3.5-flash-lite',
     'claude-sonnet-4',
     'gpt-4o',
   ],
-  'gemini-4-hydrogen': [
-    'gemini-3.8-flash',
+  'gemini-4-neon': [
+    'gemini-4-hydrogen',
     'gemini-4-carbon',
-    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'claude-sonnet-4',
+  ],
+  'gemini-4-carbon': [
+    'gemini-4-argon',
+    'gemini-4-neon',
+    'gemini-4-hydrogen',
+    'claude-sonnet-4',
+  ],
+  'gemini-4-argon': [
+    'gemini-4-carbon',
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
     'gpt-4o',
   ],
   'gemini-3.8-flash': [
-    'gemini-3.5-flash-lite',
     'gemini-4-hydrogen',
-    'gemini-4-carbon',
+    'gemini-3.5-flash-lite',
+    'gemini-4-neon',
     'gpt-4o-mini',
   ],
   'gemini-3.5-flash-lite': [
@@ -227,21 +287,17 @@ export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
     'gemini-4-hydrogen',
     'gpt-4o-mini',
   ],
-  'claude-sonnet-4': [
-    'gemini-3.8-flash',
-    'gemini-4-carbon',
-    'gpt-4o',
-  ],
+  'claude-sonnet-4': ['gemini-4-neon', 'gemini-4-hydrogen', 'gpt-4o'],
   'claude-3-5-haiku-latest': [
     'gemini-3.8-flash',
     'claude-sonnet-4',
     'gpt-4o-mini',
   ],
-  'gpt-4o': ['gemini-3.8-flash', 'gemini-4-carbon', 'claude-sonnet-4'],
-  'gpt-4o-mini': ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gpt-4o'],
+  'gpt-4o': ['gemini-4-hydrogen', 'gemini-4-neon', 'claude-sonnet-4'],
+  'gpt-4o-mini': ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-4o'],
   'deepseek/deepseek-r1': [
     'gemini-4-carbon',
-    'gemini-3.8-flash',
+    'gemini-4-neon',
     'claude-sonnet-4',
   ],
   'meta-llama/llama-3.3-70b-instruct': [
@@ -299,11 +355,11 @@ export function getModelsByMode(
 }
 
 export function getFallbackChain(modelId: string): ModelDefinition[] {
-  const resolvedId = resolveActiveModelId(modelId);
+  const resolvedId = normalizeModelId(modelId);
   const fallbackIds = MODEL_FALLBACK_CHAINS[resolvedId] ?? [
-    DEFAULT_FAST_GEMINI_MODEL_ID,
     DEFAULT_MODEL_ID,
-    'gemini-4-hydrogen',
+    DEFAULT_FAST_GEMINI_MODEL_ID,
+    'gemini-4-neon',
     'gemini-3.5-flash-lite',
     'claude-sonnet-4',
     'gpt-4o',
@@ -320,21 +376,27 @@ export function selectSmartRouteModel(params: {
   attachments?: AttachmentRef[];
   availableProviders?: Set<AIProvider>;
 }): { modelId: string; reason: string } {
-  const lower = params.promptText.toLowerCase();
+  const trimmed = params.promptText.trim();
+  const lower = trimmed.toLowerCase();
   const hasImages = (params.attachments ?? []).some((att) =>
     att.type.startsWith('image/')
   );
   const available = params.availableProviders;
 
   const isComplexCodingOrDesign =
-    params.promptText.length > 320 ||
-    params.promptText.includes('```') ||
+    trimmed.length > 320 ||
+    trimmed.includes('```') ||
     /\b(architect|architecture|refactor|debug|typescript|sql|algorithm|compare|design|system diagram|optimize)\b/.test(
       lower
     );
 
-  const isComplexReasoning =
-    /\b(proof|math|theorem|step-by-step|reason|analyze|tradeoff)\b/.test(lower);
+  const isDeepResearchOrProof =
+    /\b(verify|verification|proof|math|theorem|research|deep dive|tradeoff|audit)\b/.test(
+      lower
+    );
+
+  const isShortSimplePrompt =
+    trimmed.length < 120 && !hasImages && !isComplexCodingOrDesign && !isDeepResearchOrProof;
 
   const pickAvailable = (
     preferredOrder: string[],
@@ -353,45 +415,49 @@ export function selectSmartRouteModel(params: {
   if (hasImages) {
     return {
       modelId: pickAvailable(
-        ['gemini-4-carbon', 'gemini-4-hydrogen', 'gpt-4o', 'claude-sonnet-4'],
-        'gemini-4-carbon'
+        ['gemini-4-hydrogen', 'gemini-4-neon', 'gpt-4o', 'claude-sonnet-4'],
+        'gemini-4-hydrogen'
       ),
-      reason: 'Selected multimodal vision flagship for attached imagery.',
+      reason: 'Selected Gemini 4 Hydrogen for multimodal image understanding.',
     };
   }
 
   if (isComplexCodingOrDesign) {
     return {
       modelId: pickAvailable(
-        ['claude-sonnet-4', 'gemini-4-carbon', 'gpt-4o', 'gemini-3.8-flash'],
-        'gemini-4-carbon'
+        ['gemini-4-neon', 'claude-sonnet-4', 'gemini-4-hydrogen', 'gpt-4o'],
+        'gemini-4-neon'
       ),
-      reason: 'Selected deep engineering model for complex code or architecture.',
+      reason: 'Selected Gemini 4 Neon for complex code and system design.',
     };
   }
 
-  if (isComplexReasoning) {
+  if (isDeepResearchOrProof) {
     return {
       modelId: pickAvailable(
-        ['gemini-4-carbon', 'deepseek/deepseek-r1', 'claude-sonnet-4', 'gpt-4o'],
+        ['gemini-4-carbon', 'gemini-4-argon', 'deepseek/deepseek-r1', 'claude-sonnet-4'],
         'gemini-4-carbon'
       ),
-      reason: 'Selected reasoning flagship for analytical depth.',
+      reason: 'Selected Gemini 4 Carbon for deep verification and research.',
+    };
+  }
+
+  if (isShortSimplePrompt) {
+    return {
+      modelId: pickAvailable(
+        ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-4o-mini', 'claude-3-5-haiku-latest'],
+        'gemini-3.5-flash-lite'
+      ),
+      reason: 'Selected Gemini 3.5 Flash-Lite for ultra-fast response.',
     };
   }
 
   return {
     modelId: pickAvailable(
-      [
-        'gemini-3.8-flash',
-        'gemini-3.5-flash-lite',
-        'gpt-4o-mini',
-        'claude-3-5-haiku-latest',
-        'gemini-4-hydrogen',
-      ],
-      'gemini-3.8-flash'
+      ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gpt-4o-mini', 'claude-sonnet-4'],
+      'gemini-4-hydrogen'
     ),
-    reason: 'Selected low-latency fast model for snappy conversational turn.',
+    reason: 'Selected Gemini 4 Hydrogen for balanced everyday tasks.',
   };
 }
 
@@ -400,7 +466,7 @@ export function estimateCostUsd(
   promptTokens: number,
   completionTokens: number
 ): number {
-  const model = getModelById(resolveActiveModelId(modelId));
+  const model = getModelById(normalizeModelId(modelId));
   if (!model) return 0;
   const inputCost = (promptTokens / 1_000_000) * model.inputCostPer1M;
   const outputCost = (completionTokens / 1_000_000) * model.outputCostPer1M;

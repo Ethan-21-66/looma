@@ -11,7 +11,7 @@ describe('SplitArenaView & SynthesisCard', () => {
       threadId: 't-1',
       role: 'assistant',
       content: 'Postgres handles relational integrity and pgvector.',
-      modelId: 'gemini-4-carbon',
+      modelId: 'gemini-4-hydrogen',
       compareGroupId: 'grp-1',
       attachments: [],
       citations: [
@@ -52,7 +52,7 @@ describe('SplitArenaView & SynthesisCard', () => {
       <SplitArenaView columns={columns} onSynthesize={onSynthesize} />
     );
 
-    expect(screen.getByText('Gemini 4 Carbon')).toBeInTheDocument();
+    expect(screen.getByText('Gemini 4 Hydrogen')).toBeInTheDocument();
     expect(screen.getByText('Claude Sonnet 4')).toBeInTheDocument();
     expect(screen.getByText('Supabase pgvector docs')).toBeInTheDocument();
 

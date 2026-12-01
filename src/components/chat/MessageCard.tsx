@@ -214,7 +214,9 @@ export function MessageCard({
             <Sparkles className="size-4 text-primary" />
           )}
           <span className="text-xs font-semibold">
-            {modelDef?.name ?? message.modelId ?? 'Assistant'}
+            {message.autoRouted
+              ? `Auto-Route → ${modelDef?.name ?? message.modelId ?? 'Smart'}`
+              : modelDef?.name ?? message.modelId ?? 'Assistant'}
           </span>
 
           {message.fallbackInfo && (
@@ -340,19 +342,26 @@ export function MessageCard({
 
       {/* Message Body */}
       {message.content ? (
-        <MarkdownRenderer
-          content={message.content}
-          onOpenInCanvas={({ title, artifactType, language, content }) =>
-            openOrCreateArtifact({
-              threadId: message.threadId,
-              title,
-              artifactType,
-              language,
-              content,
-              promptNote: `Extracted ${language} snippet`,
-            })
-          }
-        />
+        <div
+          className={cn(
+            message.isError &&
+              'rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-destructive'
+          )}
+        >
+          <MarkdownRenderer
+            content={message.content}
+            onOpenInCanvas={({ title, artifactType, language, content }) =>
+              openOrCreateArtifact({
+                threadId: message.threadId,
+                title,
+                artifactType,
+                language,
+                content,
+                promptNote: `Extracted ${language} snippet`,
+              })
+            }
+          />
+        </div>
       ) : (
         <div
           className={cn(

@@ -16,7 +16,7 @@ describe('FeatureTour', () => {
       isTourOpen: true,
       tourStep: 0,
       hasCompletedOnboarding: false,
-      activeModel: 'gemini-4-carbon',
+      activeModel: 'gemini-4-hydrogen',
       mode: 'chat',
       isCanvasOpen: false,
       tavilyEnabled: false,
@@ -53,10 +53,41 @@ describe('FeatureTour', () => {
     expect(useWorkspaceStore.getState().hasCompletedOnboarding).toBe(true);
   });
 
+  it('renders 4-panel unblurred cutout scrim and highlight border around target element', async () => {
+    const target = document.createElement('button');
+    target.setAttribute('data-tour', 'model-picker');
+    target.getBoundingClientRect = () =>
+      ({
+        top: 20,
+        left: 20,
+        width: 140,
+        height: 32,
+        right: 160,
+        bottom: 52,
+        x: 20,
+        y: 20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    document.body.appendChild(target);
+
+    render(<FeatureTour />);
+
+    expect(await screen.findByTestId('tour-scrim-top')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-scrim-bottom')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-scrim-left')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-scrim-right')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-spotlight-ring')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-scrim-top').className).not.toContain(
+      'backdrop-blur'
+    );
+
+    target.remove();
+  });
+
   it('closes and completes onboarding when Skip Tour or Escape is triggered', () => {
     render(<FeatureTour />);
     const scrim = screen.getByTestId('tour-scrim');
-    expect(scrim.className).not.toContain('bg-black/55');
+    expect(scrim.className).not.toContain('backdrop-blur');
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(useWorkspaceStore.getState().isTourOpen).toBe(false);

@@ -43,19 +43,19 @@ describe('AI Router & Automatic Fallback', () => {
     process.env.OPENROUTER_API_KEY = 'sk-or-...';
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-4-carbon',
+      requestedModelId: 'gemini-4-hydrogen',
       messages: [{ role: 'user', content: 'Explain Looma fallback' }],
     });
 
     expect(result.keySource).toBe('mock');
     expect(result.fallbackUsed).toBe(false);
-    expect(result.modelId).toBe('gemini-4-carbon');
+    expect(result.modelId).toBe('gemini-4-hydrogen');
 
     let output = '';
     for await (const chunk of result.textStream) {
       output += chunk;
     }
-    expect(output).toContain('Gemini 4 Carbon');
+    expect(output).toContain('Gemini 4 Hydrogen');
     expect(output).toContain('Explain Looma fallback');
   });
 
@@ -95,13 +95,13 @@ describe('AI Router & Automatic Fallback', () => {
     };
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-4-carbon',
+      requestedModelId: 'gemini-4-hydrogen',
       messages: [{ role: 'user', content: 'Hello' }],
       streamFactory: mockFactory,
     });
 
     expect(result.fallbackUsed).toBe(true);
-    expect(result.requestedModelId).toBe('gemini-4-carbon');
+    expect(result.requestedModelId).toBe('gemini-4-hydrogen');
     expect(result.modelId).toBe('claude-sonnet-4');
     expect(result.fallbackReason).toContain('429 Too Many Requests');
 
@@ -130,7 +130,7 @@ describe('AI Router & Automatic Fallback', () => {
 
     await expect(
       streamWithFallback({
-        requestedModelId: 'gemini-4-carbon',
+        requestedModelId: 'gemini-4-hydrogen',
         messages: [{ role: 'user', content: 'Hello' }],
         streamFactory: failingFactory,
       })
@@ -141,7 +141,7 @@ describe('AI Router & Automatic Fallback', () => {
     process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
 
     const emptyPrimaryFactory: StreamFactory = ({ modelDef }) => {
-      if (modelDef.id === 'gemini-4-carbon') {
+      if (modelDef.id === 'gemini-4-hydrogen') {
         return {
           textStream: {
             async *[Symbol.asyncIterator]() {
@@ -171,7 +171,7 @@ describe('AI Router & Automatic Fallback', () => {
     };
 
     const result = await streamWithFallback({
-      requestedModelId: 'gemini-4-carbon',
+      requestedModelId: 'gemini-4-hydrogen',
       messages: [{ role: 'user', content: 'Hello' }],
       streamFactory: emptyPrimaryFactory,
     });
@@ -194,7 +194,7 @@ describe('AI Router & Automatic Fallback', () => {
     });
 
     expect(retired.fallbackUsed).toBe(true);
-    expect(retired.modelId).toBe('gemini-4-carbon');
+    expect(retired.modelId).toBe('gemini-4-hydrogen');
     expect(retired.fallbackReason).toContain('retired');
 
     const unknown = await streamWithFallback({
@@ -203,12 +203,31 @@ describe('AI Router & Automatic Fallback', () => {
     });
 
     expect(unknown.fallbackUsed).toBe(true);
-    expect(unknown.modelId).toBe('gemini-4-carbon');
+    expect(unknown.modelId).toBe('gemini-4-hydrogen');
     expect(unknown.fallbackReason).toContain('not available');
   });
 
-  it('supports Auto-Route selection for coding/architecture prompts', async () => {
-    const result = await streamWithFallback({
+  it('never sends literal auto/auto-route to providers and resolves smart concrete models', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
+    const seenIds: string[] = [];
+
+    const spyFactory: StreamFactory = ({ modelDef }) => {
+      seenIds.push(modelDef.id);
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'Routed OK';
+          },
+        },
+        getUsage: async () => ({
+          promptTokens: 10,
+          completionTokens: 2,
+          estimatedCostUsd: 0.00001,
+        }),
+      };
+    };
+
+    const complex = await streamWithFallback({
       requestedModelId: 'auto',
       messages: [
         {
@@ -216,12 +235,20 @@ describe('AI Router & Automatic Fallback', () => {
           content: 'Architect a distributed TypeScript SQL rate limiter',
         },
       ],
+      streamFactory: spyFactory,
     });
+    expect(complex.autoRouted).toBe(true);
+    expect(complex.modelId).toBe('gemini-4-neon');
+    expect(seenIds[0]).toBe('gemini-4-neon');
 
-    expect(result.autoRouted).toBe(true);
-    expect(result.keySource).toBe('mock');
-    expect(['claude-sonnet-4', 'gemini-4-carbon', 'gpt-4o']).toContain(
-      result.modelId
-    );
+    const simple = await streamWithFallback({
+      requestedModelId: 'auto-route',
+      messages: [{ role: 'user', content: 'Hi there!' }],
+      streamFactory: spyFactory,
+    });
+    expect(simple.autoRouted).toBe(true);
+    expect(simple.modelId).toBe('gemini-3.5-flash-lite');
+    expect(seenIds).not.toContain('auto');
+    expect(seenIds).not.toContain('auto-route');
   });
 });

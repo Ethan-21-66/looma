@@ -33,7 +33,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     title: 'Multi-Model Routing & Smart Auto-Route',
     badge: '1 / 5 · Routing',
     description:
-      'Switch seamlessly between Auto-Route, Gemini 4 Carbon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while keeping a compressed context handoff ledger.',
+      'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while preserving context.',
   },
   {
     id: 'mode-toggle',
@@ -41,7 +41,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     title: 'Split Compare Arena & Synthesis',
     badge: '2 / 5 · Compare',
     description:
-      'Benchmark 2–3 models side-by-side in parallel columns and merge the strongest insights into one unified answer with 1-click Synthesis.',
+      'Benchmark 2–3 models side by side in parallel columns and merge the strongest insights into one unified answer with 1-click Synthesis.',
   },
   {
     id: 'canvas-toggle',
@@ -91,7 +91,8 @@ export function FeatureTour() {
 
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
 
-  const slide = TOUR_SLIDES[Math.min(Math.max(0, tourStep), TOUR_SLIDES.length - 1)];
+  const slide =
+    TOUR_SLIDES[Math.min(Math.max(0, tourStep), TOUR_SLIDES.length - 1)];
 
   const measureTarget = useCallback(() => {
     if (!isTourOpen || typeof document === 'undefined') {
@@ -152,17 +153,26 @@ export function FeatureTour() {
   const isFirst = tourStep === 0;
   const isLast = tourStep === TOUR_SLIDES.length - 1;
 
-  // Compute safe tooltip coordinates near spotlight or centered fallback
+  const pad = 6;
+  const cutout = targetRect
+    ? {
+        top: Math.max(0, targetRect.top - pad),
+        left: Math.max(0, targetRect.left - pad),
+        width: targetRect.width + pad * 2,
+        height: targetRect.height + pad * 2,
+      }
+    : null;
+
   let cardStyle: React.CSSProperties | undefined;
-  if (targetRect && typeof window !== 'undefined') {
+  if (cutout && typeof window !== 'undefined') {
     const viewportHeight = window.innerHeight;
     const viewportWidth = window.innerWidth;
-    const placeAbove = targetRect.top > viewportHeight * 0.55;
+    const placeAbove = cutout.top > viewportHeight * 0.55;
     const top = placeAbove
-      ? Math.max(16, targetRect.top - 245)
-      : Math.min(viewportHeight - 250, targetRect.top + targetRect.height + 14);
+      ? Math.max(16, cutout.top - 245)
+      : Math.min(viewportHeight - 250, cutout.top + cutout.height + 14);
     const left = Math.min(
-      Math.max(16, targetRect.left + targetRect.width / 2 - 190),
+      Math.max(16, cutout.left + cutout.width / 2 - 190),
       Math.max(16, viewportWidth - 396)
     );
     cardStyle = { top, left };
@@ -173,30 +183,62 @@ export function FeatureTour() {
       role="dialog"
       aria-modal="true"
       aria-label="Looma Interactive Feature Tour"
-      className="fixed inset-0 z-50"
+      className="pointer-events-none fixed inset-0 z-50"
     >
-      {/* Backdrop: transparent click-catcher when spotlight cutout renders its own 35% scrim, soft 35% scrim otherwise */}
-      <div
-        data-testid="tour-scrim"
-        className={cn(
-          'fixed inset-0 transition-opacity',
-          targetRect ? 'bg-transparent' : 'bg-black/35'
-        )}
-        onClick={completeFeatureTour}
-      />
+      {/* 4-Panel Surrounding Overlay: 35% dim outside targetRect, ZERO tint & ZERO blur inside targetRect */}
+      {cutout ? (
+        <>
+          <div
+            data-testid="tour-scrim-top"
+            className="pointer-events-auto fixed top-0 right-0 left-0 bg-[#090B10]/35 transition-all duration-200"
+            style={{ height: cutout.top }}
+            onClick={completeFeatureTour}
+          />
+          <div
+            data-testid="tour-scrim-bottom"
+            className="pointer-events-auto fixed right-0 bottom-0 left-0 bg-[#090B10]/35 transition-all duration-200"
+            style={{ top: cutout.top + cutout.height }}
+            onClick={completeFeatureTour}
+          />
+          <div
+            data-testid="tour-scrim-left"
+            className="pointer-events-auto fixed left-0 bg-[#090B10]/35 transition-all duration-200"
+            style={{
+              top: cutout.top,
+              width: cutout.left,
+              height: cutout.height,
+            }}
+            onClick={completeFeatureTour}
+          />
+          <div
+            data-testid="tour-scrim-right"
+            className="pointer-events-auto fixed right-0 bg-[#090B10]/35 transition-all duration-200"
+            style={{
+              top: cutout.top,
+              left: cutout.left + cutout.width,
+              height: cutout.height,
+            }}
+            onClick={completeFeatureTour}
+          />
 
-      {/* Crisp Spotlight Cutout & Highlight Ring over live DOM element */}
-      {targetRect && (
+          {/* Crisp Animated Highlight Border tightly framing unblurred target */}
+          <div
+            aria-hidden="true"
+            data-testid="tour-spotlight-ring"
+            className="pointer-events-none fixed z-50 rounded-xl border-2 border-primary shadow-[0_0_0_2px_rgba(99,102,241,0.35),0_0_24px_rgba(99,102,241,0.45)] transition-all duration-200"
+            style={{
+              top: cutout.top,
+              left: cutout.left,
+              width: cutout.width,
+              height: cutout.height,
+            }}
+          />
+        </>
+      ) : (
         <div
-          aria-hidden="true"
-          data-testid="tour-spotlight-ring"
-          className="pointer-events-none fixed z-50 rounded-xl border-2 border-primary ring-2 ring-primary/60 ring-offset-2 ring-offset-background shadow-[0_0_0_9999px_rgba(9,11,16,0.35),0_0_24px_rgba(99,102,241,0.45)] transition-all duration-300"
-          style={{
-            top: targetRect.top - 6,
-            left: targetRect.left - 6,
-            width: targetRect.width + 12,
-            height: targetRect.height + 12,
-          }}
+          data-testid="tour-scrim"
+          className="pointer-events-auto fixed inset-0 bg-[#090B10]/35 transition-opacity"
+          onClick={completeFeatureTour}
         />
       )}
 
@@ -204,7 +246,7 @@ export function FeatureTour() {
       <div
         style={cardStyle}
         className={cn(
-          'fixed z-50 w-[min(380px,calc(100vw-2rem))] rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur-xl transition-all duration-300',
+          'pointer-events-auto fixed z-[55] w-[min(380px,calc(100vw-2rem))] rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur-xl transition-all duration-200',
           !cardStyle && 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
         )}
       >

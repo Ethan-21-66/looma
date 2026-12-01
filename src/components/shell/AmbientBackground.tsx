@@ -1,79 +1,80 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useSyncExternalStore } from 'react';
+import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { AppearanceAccent } from '@/types/ai';
 
-const ACCENT_ORB_COLORS: Record<
-  AppearanceAccent,
-  { orbA: string; orbB: string; orbC: string }
-> = {
-  'indigo-nebula': {
-    orbA: 'bg-indigo-500/18 dark:bg-indigo-500/20',
-    orbB: 'bg-emerald-500/12 dark:bg-emerald-500/15',
-    orbC: 'bg-sky-500/10 dark:bg-sky-500/12',
-  },
-  'emerald-matrix': {
-    orbA: 'bg-emerald-500/18 dark:bg-emerald-500/20',
-    orbB: 'bg-teal-500/14 dark:bg-teal-500/15',
-    orbC: 'bg-lime-500/10 dark:bg-lime-500/10',
-  },
-  'sunset-amber': {
-    orbA: 'bg-amber-500/18 dark:bg-amber-500/20',
-    orbB: 'bg-rose-500/14 dark:bg-rose-500/14',
-    orbC: 'bg-orange-500/10 dark:bg-orange-500/12',
-  },
-  'monochrome-pro': {
-    orbA: 'bg-slate-400/12 dark:bg-slate-400/10',
-    orbB: 'bg-zinc-500/10 dark:bg-zinc-500/10',
-    orbC: 'bg-slate-600/8 dark:bg-slate-600/8',
-  },
-};
+const emptySubscribe = () => () => {};
 
 export function AmbientBackground() {
-  const { ambientMotion, accentPreset } = useWorkspaceStore();
-  const palette =
-    ACCENT_ORB_COLORS[accentPreset] ?? ACCENT_ORB_COLORS['indigo-nebula'];
+  const { ambientMotion } = useWorkspaceStore();
+  const { resolvedTheme } = useTheme();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
-  useEffect(() => {
-    if (accentPreset === 'indigo-nebula') {
-      document.documentElement.removeAttribute('data-accent');
-    } else {
-      document.documentElement.setAttribute('data-accent', accentPreset);
-    }
-  }, [accentPreset]);
+  const isDark = mounted ? resolvedTheme !== 'light' : true;
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      data-testid="ambient-mesh"
+      data-theme-mesh={isDark ? 'dark' : 'light'}
+      className={cn(
+        'pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-colors duration-300',
+        isDark ? 'bg-[#090B10]' : 'bg-[#F8FAFC]'
+      )}
     >
-      {/* Subtle architectural dot grid */}
-      <div className="looma-dot-grid absolute inset-0 opacity-25 dark:opacity-20" />
-
-      {/* GPU-accelerated radial ambient orbs */}
-      <div
-        className={cn(
-          'absolute -top-32 -left-24 h-[440px] w-[440px] rounded-full blur-[110px]',
-          ambientMotion && 'looma-orb-a',
-          palette.orbA
-        )}
-      />
-      <div
-        className={cn(
-          'absolute top-1/3 -right-28 h-[420px] w-[420px] rounded-full blur-[120px]',
-          ambientMotion && 'looma-orb-b',
-          palette.orbB
-        )}
-      />
-      <div
-        className={cn(
-          'absolute -bottom-36 left-1/3 h-[380px] w-[380px] rounded-full blur-[120px]',
-          ambientMotion && 'looma-orb-c',
-          palette.orbC
-        )}
-      />
+      {isDark ? (
+        <>
+          {/* Dark Mode: Deep obsidian + subtle architectural grid + luminous indigo/violet/cyan orbs */}
+          <div className="looma-mesh-grid-dark absolute inset-0 opacity-70" />
+          <div
+            className={cn(
+              'absolute -top-36 -left-24 h-[460px] w-[460px] rounded-full bg-indigo-500/22 blur-[120px]',
+              ambientMotion && 'looma-orb-a'
+            )}
+          />
+          <div
+            className={cn(
+              'absolute top-1/4 -right-28 h-[440px] w-[440px] rounded-full bg-violet-500/18 blur-[125px]',
+              ambientMotion && 'looma-orb-b'
+            )}
+          />
+          <div
+            className={cn(
+              'absolute -bottom-36 left-1/3 h-[400px] w-[400px] rounded-full bg-cyan-500/16 blur-[120px]',
+              ambientMotion && 'looma-orb-c'
+            )}
+          />
+        </>
+      ) : (
+        <>
+          {/* Light Mode: Crisp alabaster + subtle dot-grid + pastel sky-blue/lavender/mint orbs */}
+          <div className="looma-mesh-grid-light absolute inset-0 opacity-80" />
+          <div
+            className={cn(
+              'absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full bg-sky-300/35 blur-[110px]',
+              ambientMotion && 'looma-orb-a'
+            )}
+          />
+          <div
+            className={cn(
+              'absolute top-1/4 -right-28 h-[440px] w-[440px] rounded-full bg-violet-300/30 blur-[115px]',
+              ambientMotion && 'looma-orb-b'
+            )}
+          />
+          <div
+            className={cn(
+              'absolute -bottom-36 left-1/3 h-[400px] w-[400px] rounded-full bg-emerald-300/28 blur-[115px]',
+              ambientMotion && 'looma-orb-c'
+            )}
+          />
+        </>
+      )}
     </div>
   );
 }

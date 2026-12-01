@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTheme } from 'next-themes';
 import {
   Activity,
   CheckCircle2,
   Compass,
+  ExternalLink,
   KeyRound,
   Loader2,
+  Moon,
   Palette,
   Plug,
   Plus,
@@ -15,6 +18,7 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -25,7 +29,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { AppearanceAccent } from '@/types/ai';
 import type { ApiKeyProvider } from '@/types/database';
 
 interface HealthResponse {
@@ -54,43 +57,81 @@ const PROVIDERS: Array<{
   id: ApiKeyProvider;
   label: string;
   placeholder: string;
+  guide: string;
+  keyUrl: string;
 }> = [
-  { id: 'gemini', label: 'Google Gemini', placeholder: 'AIzaSy...' },
-  { id: 'anthropic', label: 'Anthropic Claude', placeholder: 'sk-ant-...' },
-  { id: 'openai', label: 'OpenAI', placeholder: 'sk-...' },
-  { id: 'openrouter', label: 'OpenRouter', placeholder: 'sk-or-...' },
-  { id: 'kling', label: 'Kling AI', placeholder: 'accessKey:secretKey' },
-  { id: 'tavily', label: 'Tavily Search', placeholder: 'tvly-...' },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    placeholder: 'AIzaSy...',
+    guide: 'Create a free or pay-as-you-go Gemini API key in Google AI Studio',
+    keyUrl: 'https://aistudio.google.com/apikey',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    placeholder: 'sk-...',
+    guide: 'Generate a secret API key from OpenAI Platform',
+    keyUrl: 'https://platform.openai.com/api-keys',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic Claude',
+    placeholder: 'sk-ant-...',
+    guide: 'Create an API key in Anthropic Console',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter (100+ Models)',
+    placeholder: 'sk-or-...',
+    guide: 'Get one unified key for DeepSeek, Llama, Qwen, Mistral & more',
+    keyUrl: 'https://openrouter.ai/keys',
+  },
+  {
+    id: 'kling',
+    label: 'Kling AI (Image & Video)',
+    placeholder: 'accessKey:secretKey',
+    guide: 'Copy your Access Key & Secret Key as accessKey:secretKey',
+    keyUrl: 'https://app.klingai.com/global/dev/api-key',
+  },
+  {
+    id: 'tavily',
+    label: 'Tavily Web Search',
+    placeholder: 'tvly-...',
+    guide: 'Get a free API key for real-time web grounding',
+    keyUrl: 'https://app.tavily.com/home',
+  },
 ];
 
-const ACCENT_OPTIONS: Array<{
-  id: AppearanceAccent;
-  label: string;
-  swatch: string;
-}> = [
-  { id: 'indigo-nebula', label: 'Indigo Nebula', swatch: '#6366f1' },
-  { id: 'emerald-matrix', label: 'Emerald Matrix', swatch: '#10b981' },
-  { id: 'sunset-amber', label: 'Sunset Amber', swatch: '#f59e0b' },
-  { id: 'monochrome-pro', label: 'Monochrome Pro', swatch: '#64748b' },
-];
+const emptySubscribe = () => () => {};
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const isDark = mounted ? resolvedTheme !== 'light' : true;
+
   const {
     activeModel,
     setActiveModel,
     ambientMotion,
     setAmbientMotion,
-    accentPreset,
-    setAccentPreset,
     customProviders,
     customModels,
+    liveFetchedModels,
     refreshModelsAndProviders,
+    fetchLiveModels,
     startFeatureTour,
   } = useWorkspaceStore();
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(false);
+  const [fetchingLive, setFetchingLive] = useState(false);
   const [savedKeys, setSavedKeys] = useState<Record<string, KeySummary>>({});
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
   const [savingProvider, setSavingProvider] = useState<string | null>(null);
@@ -132,6 +173,16 @@ export default function SettingsPage() {
     }
   };
 
+  const handleFetchLiveModels = async () => {
+    setFetchingLive(true);
+    try {
+      await fetchLiveModels();
+      toast.success('Fetched live available models for your configured keys');
+    } finally {
+      setFetchingLive(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     fetch('/api/health')
@@ -154,11 +205,12 @@ export default function SettingsPage() {
       .catch(() => {});
 
     void refreshModelsAndProviders();
+    void fetchLiveModels();
 
     return () => {
       active = false;
     };
-  }, [refreshModelsAndProviders]);
+  }, [fetchLiveModels, refreshModelsAndProviders]);
 
   const handleSaveKey = async (provider: ApiKeyProvider) => {
     const rawKey = (keyInputs[provider] ?? '').trim();
@@ -178,6 +230,9 @@ export default function SettingsPage() {
       setSavedKeys((prev) => ({ ...prev, [provider]: data.key! }));
       setKeyInputs((prev) => ({ ...prev, [provider]: '' }));
       await refreshModelsAndProviders();
+      if (provider === 'gemini' || provider === 'openrouter') {
+        await fetchLiveModels();
+      }
       toast.success(`Encrypted and saved ${provider} BYOK key`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save key');
@@ -206,6 +261,7 @@ export default function SettingsPage() {
         return next;
       });
       await refreshModelsAndProviders();
+      await fetchLiveModels();
       toast.success(`Removed ${provider} BYOK key`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Delete failed');
@@ -374,8 +430,8 @@ export default function SettingsPage() {
             Workspace Settings & BYOK
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage default models, custom endpoints, appearance, and AES-256-GCM
-            encrypted BYOK keys.
+            Manage default models, live model discovery, theme mode, and
+            AES-256-GCM encrypted BYOK keys.
           </p>
         </div>
 
@@ -436,34 +492,43 @@ export default function SettingsPage() {
         )}
       </section>
 
-      {/* Appearance & Ambient Motion */}
+      {/* Strict Light Mode & Dark Mode + Animated Mesh */}
       <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
         <div className="mb-3 flex items-center gap-2">
           <Palette className="size-4 text-primary" />
-          <h2 className="text-sm font-semibold">Appearance & Ambient Motion</h2>
+          <h2 className="text-sm font-semibold">
+            Theme Mode & Animated Mesh Background
+          </h2>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {ACCENT_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setAccentPreset(option.id)}
-                className={cn(
-                  'inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all',
-                  accentPreset === option.id
-                    ? 'border-primary bg-primary/10 text-foreground'
-                    : 'border-border bg-background/50 text-muted-foreground hover:text-foreground'
-                )}
-              >
-                <span
-                  className="size-3 rounded-full"
-                  style={{ backgroundColor: option.swatch }}
-                />
-                <span>{option.label}</span>
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                isDark
+                  ? 'border-primary bg-primary/10 text-foreground'
+                  : 'border-border bg-background/50 text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Moon className="size-3.5 text-primary" />
+              <span>Dark Mode (Obsidian Mesh)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                !isDark
+                  ? 'border-primary bg-primary/10 text-foreground'
+                  : 'border-border bg-background/50 text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Sun className="size-3.5 text-primary" />
+              <span>Light Mode (Alabaster Mesh)</span>
+            </button>
           </div>
 
           <Button
@@ -474,17 +539,35 @@ export default function SettingsPage() {
             className="gap-1.5 text-xs"
           >
             <Sparkles className="size-3.5 text-primary" />
-            Ambient Motion: {ambientMotion ? 'On' : 'Off'}
+            Animated Mesh: {ambientMotion ? 'On' : 'Off'}
           </Button>
         </div>
       </section>
 
-      {/* Default Model Selector */}
+      {/* Default Model Selector + Live Model Fetch */}
       <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
-        <div className="mb-3 flex items-center gap-2">
-          <ShieldCheck className="size-4 text-primary" />
-          <h2 className="text-sm font-semibold">Default Active Model</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-4 text-primary" />
+            <h2 className="text-sm font-semibold">
+              Default Active Model & Live Catalog
+            </h2>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={fetchingLive}
+            onClick={() => void handleFetchLiveModels()}
+            className="h-7 gap-1.5 text-xs"
+          >
+            <RefreshCw
+              className={cn('size-3', fetchingLive && 'animate-spin')}
+            />
+            Fetch Live Models
+          </Button>
         </div>
+
         <div className="grid gap-2 sm:grid-cols-2">
           {chatSelectableModels.map((model) => (
             <button
@@ -500,7 +583,7 @@ export default function SettingsPage() {
               <div>
                 <div className="font-medium">{model.name}</div>
                 <div className="text-xs text-muted-foreground">
-                  {model.provider}
+                  {model.provider} · <code>{model.id}</code>
                 </div>
               </div>
               {activeModel === model.id && (
@@ -511,9 +594,28 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
+
+        {liveFetchedModels.length > 0 && (
+          <div className="mt-4 rounded-xl border border-border bg-background/50 p-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Available Live Models ({liveFetchedModels.length})
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {liveFetchedModels.slice(0, 18).map((lm) => (
+                <Badge
+                  key={`${lm.provider}:${lm.id}`}
+                  variant="outline"
+                  className="font-mono text-[10px]"
+                >
+                  {lm.id}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* BYOK Provider Vault with 1-Click Test Connection */}
+      {/* BYOK Provider Vault with Direct Get API Key Links & Test Connection */}
       <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
         <div className="mb-3 flex items-center gap-2">
           <KeyRound className="size-4 text-primary" />
@@ -531,22 +633,37 @@ export default function SettingsPage() {
             return (
               <div
                 key={provider.id}
-                className="flex flex-col gap-2.5 rounded-xl border border-border bg-background/50 p-3.5"
+                className="flex flex-col gap-2 rounded-xl border border-border bg-background/50 p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium">{provider.label}</span>
-                  {saved ? (
-                    <Badge
-                      variant="secondary"
-                      className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400"
-                    >
-                      BYOK {saved.keyHint}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-[10px]">
-                      Platform Fallback
-                    </Badge>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {saved ? (
+                      <Badge
+                        variant="secondary"
+                        className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400"
+                      >
+                        BYOK {saved.keyHint}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px]">
+                        Platform Fallback
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span className="leading-snug">{provider.guide}</span>
+                  <a
+                    href={provider.keyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    <span>Get API Key</span>
+                    <ExternalLink className="size-3" />
+                  </a>
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -751,7 +868,10 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold">{cp.name}</span>
                       {cp.keyHint && (
-                        <Badge variant="secondary" className="font-mono text-[10px]">
+                        <Badge
+                          variant="secondary"
+                          className="font-mono text-[10px]"
+                        >
                           {cp.keyHint}
                         </Badge>
                       )}

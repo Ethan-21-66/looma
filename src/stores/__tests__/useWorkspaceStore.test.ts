@@ -7,7 +7,7 @@ describe('useWorkspaceStore', () => {
     localStorage.clear();
     useWorkspaceStore.setState({
       activeModel: DEFAULT_MODEL_ID,
-      compareModels: ['gemini-4-carbon', 'claude-sonnet-4'],
+      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-4'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -57,7 +57,7 @@ describe('useWorkspaceStore', () => {
     // Adding a 3rd model succeeds
     store.toggleCompareModel('gpt-4o');
     expect(useWorkspaceStore.getState().compareModels).toEqual([
-      'gemini-4-carbon',
+      'gemini-4-hydrogen',
       'claude-sonnet-4',
       'gpt-4o',
     ]);

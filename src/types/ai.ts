@@ -8,11 +8,12 @@ export type AIProvider =
   | 'kling'
   | 'custom';
 
-export type AppearanceAccent =
-  | 'indigo-nebula'
-  | 'emerald-matrix'
-  | 'sunset-amber'
-  | 'monochrome-pro';
+export interface LiveFetchedModel {
+  id: string;
+  name: string;
+  provider: 'gemini' | 'openrouter';
+  contextWindow: number;
+}
 
 export interface WorkspaceItem {
   id: string;
@@ -109,6 +110,8 @@ export interface UnifiedMessage {
   role: MessageRole;
   content: string;
   modelId: string | null;
+  autoRouted?: boolean;
+  isError?: boolean;
   compareGroupId?: string | null;
   isSynthesized?: boolean;
   attachments: AttachmentRef[];

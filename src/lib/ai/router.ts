@@ -24,9 +24,9 @@ import {
   estimateCostUsd,
   getFallbackChain,
   getModelById,
+  isRetiredModelId,
   MODEL_CATALOG,
-  RETIRED_MODEL_REMAPS,
-  resolveActiveModelId,
+  normalizeModelId,
   selectSmartRouteModel,
 } from './registry';
 
@@ -376,7 +376,18 @@ function createGeminiStream({
         }
       }
 
-      const delta = chunk.text ?? '';
+      let delta = '';
+      try {
+        delta = chunk.text ?? '';
+      } catch {
+        delta = '';
+      }
+      if (!delta && Array.isArray(chunk.candidates)) {
+        delta = chunk.candidates
+          .flatMap((c) => c.content?.parts ?? [])
+          .map((p) => (typeof p.text === 'string' ? p.text : ''))
+          .join('');
+      }
       if (delta.length > 0) {
         emittedChars += delta.length;
         yield delta;
@@ -630,11 +641,12 @@ export async function streamWithFallback(options: {
   streamFactory?: StreamFactory;
 }): Promise<StreamExecutionResult> {
   const customModels = await resolveCustomModels(options.userId);
-  let effectiveRequestedId = options.requestedModelId;
+  const rawRequested = options.requestedModelId.trim();
+  let effectiveRequestedId = rawRequested;
   let autoRouted = false;
   let modelRemapReason: string | undefined;
 
-  if (options.requestedModelId === AUTO_ROUTE_MODEL_ID) {
+  if (rawRequested === AUTO_ROUTE_MODEL_ID || rawRequested === 'auto-route') {
     const availableProviders = await resolveAvailableProviders(options.userId);
     const lastPrompt =
       [...options.messages].reverse().find((m) => m.role === 'user')?.content ??
@@ -646,19 +658,23 @@ export async function streamWithFallback(options: {
     });
     effectiveRequestedId = picked.modelId;
     autoRouted = true;
-  } else if (RETIRED_MODEL_REMAPS[options.requestedModelId]) {
-    const remappedId = resolveActiveModelId(options.requestedModelId);
+  } else if (isRetiredModelId(rawRequested)) {
+    const remappedId = normalizeModelId(rawRequested);
     const remappedDef = getModelById(remappedId, customModels);
-    modelRemapReason = `Model "${options.requestedModelId}" is retired; automatically routed to ${remappedDef?.name ?? remappedId}.`;
+    modelRemapReason = `Model "${rawRequested}" is retired; automatically routed to ${remappedDef?.name ?? remappedId}.`;
     effectiveRequestedId = remappedId;
   }
 
   const exactModel = getModelById(effectiveRequestedId, customModels);
   if (!exactModel && !modelRemapReason) {
-    modelRemapReason = `Model "${options.requestedModelId}" is not available in the active catalog; fell back to ${getModelById(DEFAULT_MODEL_ID)?.name ?? DEFAULT_MODEL_ID}.`;
+    modelRemapReason = `Model "${rawRequested}" is not available in the active catalog; fell back to ${getModelById(DEFAULT_MODEL_ID)?.name ?? DEFAULT_MODEL_ID}.`;
   }
 
-  const primaryModel = exactModel ?? getModelById(DEFAULT_MODEL_ID)!;
+  const candidatePrimary =
+    exactModel && !exactModel.isAutoRoute
+      ? exactModel
+      : getModelById(DEFAULT_MODEL_ID)!;
+  const primaryModel = candidatePrimary;
 
   // Multi-tier fallback chain ensures active Gemini models are tried before failing over to other providers
   const seen = new Set<string>([primaryModel.id]);

@@ -38,8 +38,8 @@ vi.mock('@clerk/nextjs', () => ({
 describe('WorkspaceShell', () => {
   beforeEach(() => {
     useWorkspaceStore.setState({
-      activeModel: 'gemini-4-carbon',
-      compareModels: ['gemini-4-carbon', 'claude-sonnet-4'],
+      activeModel: 'gemini-4-hydrogen',
+      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-4'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -62,7 +62,11 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('Looma')).toBeInTheDocument();
     expect(screen.getByText('General')).toBeInTheDocument();
     expect(screen.getByTestId('stage-content')).toBeInTheDocument();
-    expect(screen.getAllByText('Gemini 4 Carbon').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Gemini 4 Hydrogen').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('ambient-mesh')).toHaveAttribute(
+      'data-theme-mesh',
+      'dark'
+    );
 
     const canvasToggle = screen.getByRole('button', {
       name: /toggle living canvas/i,

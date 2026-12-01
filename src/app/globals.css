@@ -52,9 +52,9 @@
 }
 
 :root {
-  --background: #ffffff;
+  --background: #f8fafc;
   --foreground: #0f172a;
-  --surface: #f8fafc;
+  --surface: #ffffff;
   --surface-elevated: #ffffff;
   --card: #ffffff;
   --card-foreground: #0f172a;
@@ -89,10 +89,10 @@
 }
 
 .dark {
-  --background: #0e1015;
+  --background: #090b10;
   --foreground: #f1f5f9;
-  --surface: #171a21;
-  --surface-elevated: #1c2029;
+  --surface: #13161f;
+  --surface-elevated: #191d28;
   --card: #171a21;
   --card-foreground: #f1f5f9;
   --popover: #171a21;
@@ -122,28 +122,6 @@
   --sidebar-accent-foreground: #e0e7ff;
   --sidebar-border: #252936;
   --sidebar-ring: #6366f1;
-}
-
-/* User-Selectable Accent Presets */
-[data-accent='emerald-matrix'] {
-  --primary: #10b981;
-  --ring: #10b981;
-  --sidebar-primary: #10b981;
-  --sidebar-ring: #10b981;
-}
-
-[data-accent='sunset-amber'] {
-  --primary: #f59e0b;
-  --ring: #f59e0b;
-  --sidebar-primary: #f59e0b;
-  --sidebar-ring: #f59e0b;
-}
-
-[data-accent='monochrome-pro'] {
-  --primary: #64748b;
-  --ring: #64748b;
-  --sidebar-primary: #64748b;
-  --sidebar-ring: #64748b;
 }
 
 @keyframes looma-orb-drift-a {
@@ -191,12 +169,19 @@
   will-change: transform;
 }
 
-.looma-dot-grid {
+.looma-mesh-grid-light {
   background-image: radial-gradient(
-    color-mix(in oklab, var(--foreground) 12%, transparent) 1px,
+    rgba(15, 23, 42, 0.08) 1px,
     transparent 1px
   );
   background-size: 24px 24px;
+}
+
+.looma-mesh-grid-dark {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 @media (prefers-reduced-motion: reduce) {

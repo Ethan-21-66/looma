@@ -20,7 +20,11 @@ import type {
   ThreadRow,
   WorkspaceRow,
 } from '@/types/database';
-import { DEFAULT_COMPARE_MODELS, DEFAULT_MODEL_ID } from '@/lib/ai/registry';
+import {
+  DEFAULT_COMPARE_MODELS,
+  DEFAULT_MODEL_ID,
+  normalizeModelId,
+} from '@/lib/ai/registry';
 import { decryptApiKey, encryptApiKey } from '@/lib/security/encryption';
 import { isSupabaseMockMode } from './env';
 import { createAdminSupabaseClient } from './supabase-admin';
@@ -309,7 +313,12 @@ export async function ensureThreadExists(params: {
 
   if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(threadId)) {
     const existing = mockThreads.get(threadId);
-    if (existing) return existing;
+    if (existing) {
+      return {
+        ...existing,
+        active_model: normalizeModelId(existing.active_model),
+      };
+    }
 
     const created: ThreadRow = {
       id: threadId,
@@ -317,7 +326,7 @@ export async function ensureThreadExists(params: {
       user_id: params.userId,
       title: params.title ?? 'New Conversation',
       mode: params.mode ?? 'chat',
-      active_model: params.activeModel,
+      active_model: normalizeModelId(params.activeModel),
       compare_models: [...DEFAULT_COMPARE_MODELS],
       handoff_summary: null,
       is_pinned: false,
@@ -335,7 +344,13 @@ export async function ensureThreadExists(params: {
     .eq('user_id', params.userId)
     .maybeSingle();
 
-  if (existing) return existing;
+  if (existing) {
+    return {
+      ...existing,
+      active_model: normalizeModelId(existing.active_model),
+      compare_models: (existing.compare_models ?? []).map(normalizeModelId),
+    };
+  }
 
   const { data: inserted, error } = await admin
     .from('threads')
@@ -348,7 +363,7 @@ export async function ensureThreadExists(params: {
           : null,
       title: params.title ?? 'New Conversation',
       mode: params.mode ?? 'chat',
-      active_model: params.activeModel,
+      active_model: normalizeModelId(params.activeModel),
     })
     .select('*')
     .single();
@@ -1011,10 +1026,17 @@ export async function deleteUserWorkspace(
 }
 
 export async function listUserThreads(userId: string): Promise<ThreadRow[]> {
+  const normalizeRow = (row: ThreadRow): ThreadRow => ({
+    ...row,
+    active_model: normalizeModelId(row.active_model),
+    compare_models: (row.compare_models ?? []).map(normalizeModelId),
+  });
+
   const admin = createAdminSupabaseClient();
   if (!admin || isSupabaseMockMode()) {
     return Array.from(mockThreads.values())
       .filter((t) => t.user_id === userId)
+      .map(normalizeRow)
       .sort((a, b) => {
         if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
         return b.updated_at.localeCompare(a.updated_at);
@@ -1029,7 +1051,7 @@ export async function listUserThreads(userId: string): Promise<ThreadRow[]> {
     .order('updated_at', { ascending: false });
 
   if (error || !data) return [];
-  return data;
+  return data.map(normalizeRow);
 }
 
 export async function updateUserThread(params: {

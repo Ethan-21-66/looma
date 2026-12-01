@@ -35,7 +35,7 @@ describe('POST /api/chat', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         threadId: 'thread-sse-1',
-        modelId: 'gemini-4-carbon',
+        modelId: 'gemini-4-hydrogen',
         messages: [{ role: 'user', content: 'Say hello to Looma' }],
       }),
     });
@@ -51,6 +51,27 @@ describe('POST /api/chat', () => {
     expect(types).toContain('delta');
     expect(types).toContain('usage');
     expect(types[types.length - 1]).toBe('done');
+  });
+
+  it('resolves auto-route to a concrete active model and streams non-empty deltas', async () => {
+    const req = new Request('http://localhost:3000/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'thread-auto-1',
+        modelId: 'auto-route',
+        messages: [{ role: 'user', content: 'Hi' }],
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    const meta = events.find((e) => e.type === 'meta');
+    expect(meta?.autoRouted).toBe(true);
+    expect(meta?.modelId).not.toBe('auto');
+    expect(meta?.modelId).not.toBe('auto-route');
+    expect(events.filter((e) => e.type === 'delta').length).toBeGreaterThan(0);
   });
 
   it('returns 429 when user exceeds request rate limit', async () => {

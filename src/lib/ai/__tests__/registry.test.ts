@@ -6,15 +6,44 @@ import {
   getFallbackChain,
   getModelById,
   getModelsByMode,
+  normalizeModelId,
 } from '../registry';
 
 describe('AI Model Registry', () => {
-  it('sets gemini-4-carbon as the default flagship model', () => {
-    expect(DEFAULT_MODEL_ID).toBe('gemini-4-carbon');
+  it('sets gemini-4-hydrogen as the default everyday model', () => {
+    expect(DEFAULT_MODEL_ID).toBe('gemini-4-hydrogen');
     const model = getModelById(DEFAULT_MODEL_ID);
     expect(model).toBeDefined();
     expect(model?.provider).toBe('gemini');
     expect(model?.contextWindow).toBe(1_000_000);
+  });
+
+  it('includes all active official Gemini models and excludes retired 1.5/2.0/2.5 IDs', () => {
+    const activeGeminiIds = [
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-4-argon',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+    ];
+    for (const id of activeGeminiIds) {
+      expect(getModelById(id)).toBeDefined();
+    }
+
+    const catalogIds = MODEL_CATALOG.map((m) => m.id);
+    expect(catalogIds).not.toContain('gemini-2.5-pro');
+    expect(catalogIds).not.toContain('gemini-2.5-flash');
+    expect(catalogIds).not.toContain('gemini-2.5-flash-lite');
+    expect(catalogIds).not.toContain('gemini-2.0-flash');
+    expect(catalogIds).not.toContain('gemini-1.5-pro');
+  });
+
+  it('normalizes retired database model IDs cleanly', () => {
+    expect(normalizeModelId('gemini-2.5-pro')).toBe('gemini-4-hydrogen');
+    expect(normalizeModelId('gemini-2.5-flash')).toBe('gemini-3.8-flash');
+    expect(normalizeModelId('auto-route')).toBe('auto');
+    expect(normalizeModelId(undefined)).toBe('gemini-4-hydrogen');
   });
 
   it('provides valid default compare models', () => {
@@ -28,9 +57,11 @@ describe('AI Model Registry', () => {
     const chatModels = getModelsByMode('chat');
     const studioModels = getModelsByMode('studio');
 
-    expect(chatModels.some((m) => m.id === 'gemini-4-carbon')).toBe(true);
-    expect(chatModels.some((m) => m.id === 'gemini-3.8-flash')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-4-hydrogen')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-4-neon')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-4-carbon')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-4-argon')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'gemini-3.8-flash')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-3.5-flash-lite')).toBe(true);
     expect(chatModels.some((m) => m.id === 'kling-v1.6')).toBe(false);
     expect(studioModels.map((m) => m.id)).toEqual(['kling-v1.6']);
