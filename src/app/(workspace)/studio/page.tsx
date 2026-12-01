@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { MediaGallery } from '@/components/studio/MediaGallery';
 import { MediaGeneratorForm } from '@/components/studio/MediaGeneratorForm';
 import { Badge } from '@/components/ui/badge';
+import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 
 export default function StudioPage() {
   return (
@@ -32,8 +33,12 @@ export default function StudioPage() {
         </div>
       </div>
 
-      <MediaGeneratorForm />
-      <MediaGallery />
+      <LocalErrorBoundary title="Studio Form Fallback">
+        <MediaGeneratorForm />
+      </LocalErrorBoundary>
+      <LocalErrorBoundary title="Media Gallery Fallback">
+        <MediaGallery />
+      </LocalErrorBoundary>
     </div>
   );
 }

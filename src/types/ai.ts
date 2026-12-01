@@ -5,7 +5,45 @@ export type AIProvider =
   | 'anthropic'
   | 'openai'
   | 'openrouter'
-  | 'kling';
+  | 'kling'
+  | 'custom';
+
+export type AppearanceAccent =
+  | 'indigo-nebula'
+  | 'emerald-matrix'
+  | 'sunset-amber'
+  | 'monochrome-pro';
+
+export interface WorkspaceItem {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  systemPrompt: string | null;
+  sortOrder: number;
+}
+
+export interface CustomModelItem {
+  id: string;
+  providerId: string;
+  providerName: string;
+  baseUrl: string;
+  modelSlug: string;
+  displayName: string;
+  contextWindow: number;
+  supportsVision: boolean;
+  isEnabled: boolean;
+  hasApiKey: boolean;
+}
+
+export interface CustomProviderItem {
+  id: string;
+  name: string;
+  baseUrl: string;
+  keyHint: string | null;
+  hasApiKey: boolean;
+  models: CustomModelItem[];
+}
 
 export interface ModelDefinition {
   id: string;
@@ -20,6 +58,11 @@ export interface ModelDefinition {
   modes: ThreadMode[];
   badge?: string;
   description: string;
+  isAutoRoute?: boolean;
+  customProviderId?: string;
+  customBaseUrl?: string;
+  customModelSlug?: string;
+  customProviderName?: string;
 }
 
 export interface AttachmentRef {
@@ -106,6 +149,7 @@ export type ChatSSEEvent =
       requestedModelId: string;
       fallbackUsed: boolean;
       fallbackReason?: string;
+      autoRouted?: boolean;
       keySource: 'byok' | 'env' | 'mock';
     }
   | {

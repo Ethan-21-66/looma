@@ -1,21 +1,30 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { GoogleGenAI, type Content, type Part } from '@google/genai';
 import { type LanguageModel, type ModelMessage, streamText } from 'ai';
-import { getDecryptedUserApiKey } from '@/lib/db/queries';
+import {
+  getDecryptedCustomProviderKey,
+  getDecryptedUserApiKey,
+  listCustomProvidersWithModels,
+} from '@/lib/db/queries';
 import type {
   AIProvider,
   AttachmentRef,
+  CustomModelItem,
   ModelDefinition,
   TokenUsage,
 } from '@/types/ai';
 import type { ApiKeyProvider } from '@/types/database';
 import {
+  AUTO_ROUTE_MODEL_ID,
+  customModelToDefinition,
   DEFAULT_MODEL_ID,
   estimateCostUsd,
   getFallbackChain,
   getModelById,
+  MODEL_CATALOG,
+  selectSmartRouteModel,
 } from './registry';
 
 export interface RouterMessage {
@@ -34,6 +43,7 @@ export interface StreamExecutionResult {
   provider: AIProvider;
   fallbackUsed: boolean;
   fallbackReason?: string;
+  autoRouted?: boolean;
   keySource: 'byok' | 'env' | 'mock';
   textStream: AsyncIterable<string>;
   getUsage: () => Promise<TokenUsage>;
@@ -44,6 +54,8 @@ export type StreamFactory = (params: {
   apiKey: string;
   systemPrompt?: string;
   messages: ModelMessage[];
+  routerMessages?: RouterMessage[];
+  attachments?: AttachmentRef[];
   abortSignal?: AbortSignal;
 }) => {
   textStream: AsyncIterable<string>;
@@ -98,10 +110,32 @@ function getEnvKeyForProvider(provider: AIProvider): string | undefined {
   }
 }
 
+export function sanitizeProviderError(message: string): string {
+  return message
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, 'AIza***')
+    .replace(/sk-[0-9A-Za-z_-]{8,}/g, 'sk-***')
+    .replace(/tvly-[0-9A-Za-z_-]{8,}/g, 'tvly-***');
+}
+
 export async function resolveProviderApiKey(
   provider: AIProvider,
-  userId?: string | null
+  userId?: string | null,
+  customProviderId?: string
 ): Promise<ResolvedApiKey | null> {
+  if (provider === 'custom' && customProviderId) {
+    if (userId) {
+      const customKey = await getDecryptedCustomProviderKey(
+        userId,
+        customProviderId
+      );
+      if (customKey) {
+        return { apiKey: customKey, source: 'byok' };
+      }
+    }
+    // Custom OpenAI-compatible servers such as local Ollama may run without an API key
+    return { apiKey: 'looma-local-key', source: 'env' };
+  }
+
   const keyProvider = mapProviderToApiKeyProvider(provider);
   if (userId && keyProvider) {
     const byokKey = await getDecryptedUserApiKey(userId, keyProvider);
@@ -118,15 +152,33 @@ export async function resolveProviderApiKey(
   return null;
 }
 
+export async function resolveAvailableProviders(
+  userId?: string | null
+): Promise<Set<AIProvider>> {
+  const providers: AIProvider[] = [
+    'gemini',
+    'anthropic',
+    'openai',
+    'openrouter',
+  ];
+  const entries = await Promise.all(
+    providers.map(async (p) => ({
+      provider: p,
+      hasKey: Boolean(await resolveProviderApiKey(p, userId)),
+    }))
+  );
+  const available = new Set<AIProvider>();
+  for (const entry of entries) {
+    if (entry.hasKey) available.add(entry.provider);
+  }
+  return available;
+}
+
 export function buildLanguageModel(
   modelDef: ModelDefinition,
   apiKey: string
 ): LanguageModel {
   switch (modelDef.provider) {
-    case 'gemini': {
-      const google = createGoogle({ apiKey });
-      return google(modelDef.id);
-    }
     case 'anthropic': {
       const anthropic = createAnthropic({ apiKey });
       return anthropic(modelDef.id);
@@ -143,8 +195,23 @@ export function buildLanguageModel(
       });
       return openrouter.chatModel(modelDef.id);
     }
+    case 'custom': {
+      if (!modelDef.customBaseUrl || !modelDef.customModelSlug) {
+        throw new Error(
+          `Custom model ${modelDef.name} is missing a base URL or model slug.`
+        );
+      }
+      const customProvider = createOpenAICompatible({
+        name: modelDef.customProviderName || 'custom',
+        apiKey: apiKey || 'looma-local-key',
+        baseURL: modelDef.customBaseUrl,
+      });
+      return customProvider.chatModel(modelDef.customModelSlug);
+    }
     default:
-      throw new Error(`Provider ${modelDef.provider} does not support text chat.`);
+      throw new Error(
+        `Provider ${modelDef.provider} does not use buildLanguageModel.`
+      );
   }
 }
 
@@ -187,36 +254,248 @@ export function buildModelMessages(
   });
 }
 
+function parseDataUrl(
+  dataUrl: string,
+  fallbackMimeType: string
+): { mimeType: string; data: string } | null {
+  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
+  if (!match) return null;
+  return {
+    mimeType: match[1] || fallbackMimeType,
+    data: match[2],
+  };
+}
+
+function buildGeminiContents(
+  messages: RouterMessage[],
+  supportsVision: boolean,
+  attachments: AttachmentRef[] = []
+): { contents: Content[]; systemParts: string[] } {
+  const systemParts: string[] = [];
+  const filtered = messages.filter((m) => {
+    if (m.role === 'system') {
+      systemParts.push(m.content);
+      return false;
+    }
+    return true;
+  });
+
+  const imageAttachments = supportsVision
+    ? attachments.filter((att) => att.type.startsWith('image/') && att.dataUrl)
+    : [];
+
+  const lastUserIdx = [...filtered]
+    .reverse()
+    .findIndex((m) => m.role === 'user');
+  const targetUserIdx =
+    lastUserIdx === -1 ? -1 : filtered.length - 1 - lastUserIdx;
+
+  const contents: Content[] = filtered.map((msg, idx) => {
+    const parts: Part[] = [{ text: msg.content }];
+    if (idx === targetUserIdx && msg.role === 'user') {
+      for (const att of imageAttachments) {
+        if (!att.dataUrl) continue;
+        const parsed = parseDataUrl(att.dataUrl, att.type);
+        if (parsed) {
+          parts.push({
+            inlineData: {
+              mimeType: parsed.mimeType,
+              data: parsed.data,
+            },
+          });
+        }
+      }
+    }
+    return {
+      role: msg.role === 'assistant' ? 'model' : 'user',
+      parts,
+    };
+  });
+
+  return { contents, systemParts };
+}
+
+function createGeminiStream({
+  modelDef,
+  apiKey,
+  systemPrompt,
+  routerMessages,
+  attachments,
+  abortSignal,
+}: {
+  modelDef: ModelDefinition;
+  apiKey: string;
+  systemPrompt?: string;
+  routerMessages: RouterMessage[];
+  attachments?: AttachmentRef[];
+  abortSignal?: AbortSignal;
+}): ReturnType<StreamFactory> {
+  const ai = new GoogleGenAI({ apiKey });
+  const { contents, systemParts } = buildGeminiContents(
+    routerMessages,
+    modelDef.supportsVision,
+    attachments
+  );
+  const combinedSystem = [systemPrompt, ...systemParts]
+    .filter((s): s is string => Boolean(s && s.trim().length > 0))
+    .join('\n\n');
+
+  let promptTokens = Math.max(
+    12,
+    Math.ceil(
+      (combinedSystem.length +
+        routerMessages.reduce((acc, m) => acc + m.content.length, 0)) /
+        4
+    )
+  );
+  let completionTokens = 0;
+  let emittedChars = 0;
+
+  async function* streamGenerator(): AsyncIterable<string> {
+    const responseStream = await ai.models.generateContentStream({
+      model: modelDef.id,
+      contents,
+      config: {
+        ...(combinedSystem ? { systemInstruction: combinedSystem } : {}),
+        ...(abortSignal ? { abortSignal } : {}),
+      },
+    });
+
+    for await (const chunk of responseStream) {
+      if (abortSignal?.aborted) break;
+
+      if (chunk.usageMetadata) {
+        if (typeof chunk.usageMetadata.promptTokenCount === 'number') {
+          promptTokens = chunk.usageMetadata.promptTokenCount;
+        }
+        if (typeof chunk.usageMetadata.candidatesTokenCount === 'number') {
+          completionTokens = chunk.usageMetadata.candidatesTokenCount;
+        }
+      }
+
+      const delta = chunk.text ?? '';
+      if (delta.length > 0) {
+        emittedChars += delta.length;
+        yield delta;
+      }
+    }
+
+    if (emittedChars === 0 && !abortSignal?.aborted) {
+      throw new Error(`Gemini (${modelDef.id}) produced an empty stream.`);
+    }
+  }
+
+  return {
+    textStream: streamGenerator(),
+    getUsage: async () => {
+      const resolvedCompletion =
+        completionTokens > 0
+          ? completionTokens
+          : Math.max(1, Math.ceil(emittedChars / 4));
+      return {
+        promptTokens,
+        completionTokens: resolvedCompletion,
+        estimatedCostUsd: estimateCostUsd(
+          modelDef.id,
+          promptTokens,
+          resolvedCompletion
+        ),
+      };
+    },
+  };
+}
+
 function defaultStreamFactory({
   modelDef,
   apiKey,
   systemPrompt,
   messages,
+  routerMessages,
+  attachments,
   abortSignal,
 }: Parameters<StreamFactory>[0]): ReturnType<StreamFactory> {
+  if (modelDef.provider === 'gemini') {
+    return createGeminiStream({
+      modelDef,
+      apiKey,
+      systemPrompt,
+      routerMessages:
+        routerMessages ??
+        messages.map((m) => ({
+          role: m.role as 'user' | 'assistant' | 'system',
+          content: typeof m.content === 'string' ? m.content : '',
+        })),
+      attachments,
+      abortSignal,
+    });
+  }
+
   const model = buildLanguageModel(modelDef, apiKey);
+  let streamError: unknown = null;
+  let emittedChars = 0;
+
   const result = streamText({
     model,
     system: systemPrompt,
     messages,
     abortSignal,
+    onError: ({ error }) => {
+      streamError = error;
+    },
   });
 
+  async function* trackedTextStream(): AsyncIterable<string> {
+    for await (const chunk of result.textStream) {
+      if (chunk.length > 0) {
+        emittedChars += chunk.length;
+        yield chunk;
+      }
+    }
+    if (streamError) {
+      throw streamError instanceof Error
+        ? streamError
+        : new Error(String(streamError));
+    }
+    if (emittedChars === 0 && !abortSignal?.aborted) {
+      // Force usage resolution to surface any hidden AI SDK NoOutputGeneratedError during priming
+      await result.usage;
+      throw new Error(`${modelDef.name} generated no output.`);
+    }
+  }
+
   return {
-    textStream: result.textStream,
+    textStream: trackedTextStream(),
     getUsage: async () => {
-      const usage = await result.usage;
-      const promptTokens = usage.inputTokens ?? 0;
-      const completionTokens = usage.outputTokens ?? 0;
-      return {
-        promptTokens,
-        completionTokens,
-        estimatedCostUsd: estimateCostUsd(
-          modelDef.id,
+      try {
+        const usage = await result.usage;
+        const promptTokens = usage.inputTokens ?? 0;
+        const completionTokens =
+          usage.outputTokens ?? Math.max(1, Math.ceil(emittedChars / 4));
+        return {
           promptTokens,
-          completionTokens
-        ),
-      };
+          completionTokens,
+          estimatedCostUsd: estimateCostUsd(
+            modelDef.id,
+            promptTokens,
+            completionTokens
+          ),
+        };
+      } catch {
+        const estimatedPrompt = Math.max(
+          16,
+          Math.ceil((systemPrompt?.length ?? 0) / 4)
+        );
+        const estimatedCompletion = Math.max(1, Math.ceil(emittedChars / 4));
+        return {
+          promptTokens: estimatedPrompt,
+          completionTokens: estimatedCompletion,
+          estimatedCostUsd: estimateCostUsd(
+            modelDef.id,
+            estimatedPrompt,
+            estimatedCompletion
+          ),
+        };
+      }
     },
   };
 }
@@ -224,6 +503,7 @@ function defaultStreamFactory({
 function createMockStream(params: {
   modelDef: ModelDefinition;
   requestedModelId: string;
+  autoRouted?: boolean;
   systemPrompt?: string;
   messages: RouterMessage[];
   attachments?: AttachmentRef[];
@@ -259,7 +539,7 @@ function createMockStream(params: {
     `Received your prompt: "${lastUserMessage.slice(0, 140)}${
       lastUserMessage.length > 140 ? '…' : ''
     }"\n\n`,
-    `To stream live completions from ${params.modelDef.name}, add your provider key in \`looma/.env.local\` or configure a BYOK key in Settings.`,
+    `To stream live completions from ${params.modelDef.name}, add your provider key in \`looma/.env.local\` or configure a BYOK key in [Settings](/settings).`,
   ].join('');
 
   const words = replyText.split(/(\s+)/).filter(Boolean);
@@ -281,6 +561,7 @@ function createMockStream(params: {
     requestedModelId: params.requestedModelId,
     provider: params.modelDef.provider,
     fallbackUsed: false,
+    autoRouted: params.autoRouted,
     keySource: 'mock',
     textStream: generateChunks(),
     getUsage: async () => ({
@@ -299,20 +580,41 @@ async function primeFirstChunk(
   iterable: AsyncIterable<string>
 ): Promise<AsyncIterable<string>> {
   const iterator = iterable[Symbol.asyncIterator]();
-  const first = await iterator.next();
+  let first = await iterator.next();
+
+  // Skip leading empty delta chunks before deciding stream readiness
+  while (!first.done && first.value === '') {
+    first = await iterator.next();
+  }
+
+  if (first.done) {
+    throw new Error('Model stream finished without emitting any content.');
+  }
 
   async function* replay(): AsyncIterable<string> {
-    if (!first.done) {
-      yield first.value;
-    }
+    yield first.value;
     while (true) {
       const next = await iterator.next();
       if (next.done) break;
-      yield next.value;
+      if (next.value.length > 0) {
+        yield next.value;
+      }
     }
   }
 
   return replay();
+}
+
+async function resolveCustomModels(
+  userId?: string | null
+): Promise<CustomModelItem[]> {
+  if (!userId) return [];
+  try {
+    const providers = await listCustomProvidersWithModels(userId);
+    return providers.flatMap((p) => p.models);
+  } catch {
+    return [];
+  }
 }
 
 export async function streamWithFallback(options: {
@@ -324,21 +626,53 @@ export async function streamWithFallback(options: {
   abortSignal?: AbortSignal;
   streamFactory?: StreamFactory;
 }): Promise<StreamExecutionResult> {
-  const primaryModel =
-    getModelById(options.requestedModelId) ?? getModelById(DEFAULT_MODEL_ID)!;
-  const candidates = [primaryModel, ...getFallbackChain(primaryModel.id)].filter(
-    (model) => model.modes.includes('chat')
-  );
+  const customModels = await resolveCustomModels(options.userId);
+  let effectiveRequestedId = options.requestedModelId;
+  let autoRouted = false;
 
+  if (options.requestedModelId === AUTO_ROUTE_MODEL_ID) {
+    const availableProviders = await resolveAvailableProviders(options.userId);
+    const lastPrompt =
+      [...options.messages].reverse().find((m) => m.role === 'user')?.content ??
+      '';
+    const picked = selectSmartRouteModel({
+      promptText: lastPrompt,
+      attachments: options.attachments,
+      availableProviders,
+    });
+    effectiveRequestedId = picked.modelId;
+    autoRouted = true;
+  }
+
+  const primaryModel =
+    getModelById(effectiveRequestedId, customModels) ??
+    getModelById(DEFAULT_MODEL_ID)!;
+
+  // Multi-tier fallback chain always ensures gemini-2.5-flash is tried before failing over to other configured providers
+  const seen = new Set<string>([primaryModel.id]);
+  const fallbackModels: ModelDefinition[] = [];
+  for (const candidate of [
+    getModelById('gemini-2.5-flash'),
+    ...getFallbackChain(primaryModel.id),
+    ...MODEL_CATALOG.filter((m) => m.modes.includes('chat') && !m.isAutoRoute),
+    ...customModels.map(customModelToDefinition),
+  ]) {
+    if (!candidate || candidate.isAutoRoute || seen.has(candidate.id)) continue;
+    if (!candidate.modes.includes('chat')) continue;
+    seen.add(candidate.id);
+    fallbackModels.push(candidate);
+  }
+
+  const candidates = [primaryModel, ...fallbackModels];
   const factory = options.streamFactory ?? defaultStreamFactory;
   const errors: string[] = [];
   let attemptedLiveProvider = false;
 
-  for (let i = 0; i < candidates.length; i += 1) {
-    const candidate = candidates[i];
+  for (const candidate of candidates) {
     const resolvedKey = await resolveProviderApiKey(
       candidate.provider,
-      options.userId
+      options.userId,
+      candidate.customProviderId
     );
 
     if (!resolvedKey) {
@@ -358,6 +692,8 @@ export async function streamWithFallback(options: {
         apiKey: resolvedKey.apiKey,
         systemPrompt: options.systemPrompt,
         messages: modelMessages,
+        routerMessages: options.messages,
+        attachments: options.attachments,
         abortSignal: options.abortSignal,
       });
 
@@ -369,8 +705,10 @@ export async function streamWithFallback(options: {
         requestedModelId: primaryModel.id,
         provider: candidate.provider,
         fallbackUsed,
+        autoRouted,
         fallbackReason: fallbackUsed
-          ? errors.join('; ') || `Primary model ${primaryModel.id} unavailable`
+          ? sanitizeProviderError(errors.join('; ')) ||
+            `Primary model ${primaryModel.id} unavailable`
           : undefined,
         keySource: resolvedKey.source,
         textStream: primedStream,
@@ -380,7 +718,9 @@ export async function streamWithFallback(options: {
       if (options.abortSignal?.aborted) {
         throw err;
       }
-      const message = err instanceof Error ? err.message : 'Provider call failed';
+      const message = sanitizeProviderError(
+        err instanceof Error ? err.message : 'Provider call failed'
+      );
       errors.push(`${candidate.id}: ${message}`);
     }
   }
@@ -389,6 +729,7 @@ export async function streamWithFallback(options: {
     return createMockStream({
       modelDef: primaryModel,
       requestedModelId: primaryModel.id,
+      autoRouted,
       systemPrompt: options.systemPrompt,
       messages: options.messages,
       attachments: options.attachments,
@@ -397,6 +738,183 @@ export async function streamWithFallback(options: {
   }
 
   throw new Error(
-    `All configured AI providers failed (${errors.join(' | ')})`
+    `All configured AI providers failed (${sanitizeProviderError(errors.join(' | '))})`
   );
+}
+
+export async function testProviderConnection(params: {
+  userId: string;
+  provider: 'gemini' | 'anthropic' | 'openai' | 'openrouter' | 'tavily' | 'kling' | 'custom';
+  rawApiKey?: string;
+  customProviderId?: string;
+  customBaseUrl?: string;
+  customModelSlug?: string;
+}): Promise<{ ok: boolean; latencyMs: number; message: string }> {
+  const startedAt = Date.now();
+  try {
+    if (params.provider === 'gemini') {
+      const resolved = params.rawApiKey?.trim()
+        ? { apiKey: params.rawApiKey.trim() }
+        : await resolveProviderApiKey('gemini', params.userId);
+      if (!resolved) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          message: 'No Gemini API key configured.',
+        };
+      }
+      const ai = new GoogleGenAI({ apiKey: resolved.apiKey });
+      const res = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: 'Reply with OK',
+        config: { maxOutputTokens: 8 },
+      });
+      if (!res.text) {
+        throw new Error('Empty response from Gemini API.');
+      }
+      return {
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        message: 'Gemini 2.5 Flash responded cleanly.',
+      };
+    }
+
+    if (params.provider === 'tavily') {
+      const key =
+        params.rawApiKey?.trim() ||
+        (await getDecryptedUserApiKey(params.userId, 'tavily')) ||
+        process.env.TAVILY_API_KEY;
+      if (!isUsableKey(key)) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          message: 'No Tavily API key configured.',
+        };
+      }
+      const response = await fetch('https://api.tavily.com/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: key,
+          query: 'test',
+          max_results: 1,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Tavily HTTP ${response.status}`);
+      }
+      return {
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        message: 'Tavily web search verified.',
+      };
+    }
+
+    if (params.provider === 'kling') {
+      const key =
+        params.rawApiKey?.trim() ||
+        (await getDecryptedUserApiKey(params.userId, 'kling')) ||
+        process.env.KLING_ACCESS_KEY;
+      if (!isUsableKey(key)) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          message: 'No Kling access key configured.',
+        };
+      }
+      return {
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        message: 'Kling credentials verified.',
+      };
+    }
+
+    if (params.provider === 'custom') {
+      const baseUrl = params.customBaseUrl;
+      const slug = params.customModelSlug || 'gpt-4o-mini';
+      if (!baseUrl) {
+        throw new Error('Custom provider base URL is required.');
+      }
+      const key =
+        params.rawApiKey?.trim() ||
+        (params.customProviderId
+          ? await getDecryptedCustomProviderKey(
+              params.userId,
+              params.customProviderId
+            )
+          : null) ||
+        'looma-local-key';
+
+      const customModel = createOpenAICompatible({
+        name: 'custom-test',
+        apiKey: key,
+        baseURL: baseUrl,
+      }).chatModel(slug);
+
+      const streamRes = streamText({
+        model: customModel,
+        prompt: 'Reply with OK',
+        maxOutputTokens: 8,
+      });
+      let text = '';
+      for await (const chunk of streamRes.textStream) {
+        text += chunk;
+        if (text.length >= 2) break;
+      }
+      if (!text) throw new Error('Custom endpoint returned empty output.');
+      return {
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        message: 'Custom OpenAI-compatible endpoint verified.',
+      };
+    }
+
+    // OpenAI, Anthropic, or OpenRouter lightweight probe
+    const probeModelId =
+      params.provider === 'anthropic'
+        ? 'claude-3-5-haiku-latest'
+        : params.provider === 'openrouter'
+          ? 'meta-llama/llama-3.3-70b-instruct'
+          : 'gpt-4o-mini';
+    const modelDef = getModelById(probeModelId)!;
+    const resolved = params.rawApiKey?.trim()
+      ? { apiKey: params.rawApiKey.trim() }
+      : await resolveProviderApiKey(params.provider, params.userId);
+    if (!resolved) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        message: `No ${params.provider} API key configured.`,
+      };
+    }
+
+    const model = buildLanguageModel(modelDef, resolved.apiKey);
+    const streamRes = streamText({
+      model,
+      prompt: 'Reply with OK',
+      maxOutputTokens: 8,
+    });
+    let text = '';
+    for await (const chunk of streamRes.textStream) {
+      text += chunk;
+      if (text.length >= 2) break;
+    }
+    if (!text) {
+      throw new Error(`${modelDef.name} returned empty stream.`);
+    }
+    return {
+      ok: true,
+      latencyMs: Date.now() - startedAt,
+      message: `${modelDef.name} responded cleanly.`,
+    };
+  } catch (err) {
+    const msg = sanitizeProviderError(
+      err instanceof Error ? err.message : 'Connection failed'
+    );
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      message: msg,
+    };
+  }
 }

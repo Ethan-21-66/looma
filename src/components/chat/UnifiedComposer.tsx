@@ -4,6 +4,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type KeyboardEvent,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,11 +16,14 @@ import {
   ImageIcon,
   Loader2,
   Mic,
+  MicOff,
   Paperclip,
   Slash,
   Sparkles,
   Square,
+  Undo2,
   UploadCloud,
+  Wand2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,6 +40,48 @@ import { SlashCommandMenu } from './SlashCommandMenu';
 interface QueuedFileItem {
   file: File;
   uploaded?: AttachmentRef;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionInstanceLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstanceLike;
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
 export function UnifiedComposerSkeleton() {
@@ -57,6 +103,19 @@ export function UnifiedComposerSkeleton() {
   );
 }
 
+export function enhancePromptText(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return raw;
+  if (clean.includes('**Objective:**') && clean.includes('**Output Format:**')) {
+    return clean;
+  }
+  return [
+    `**Objective:** ${clean}`,
+    `**Constraints:** Prioritize concrete, accurate details and avoid filler.`,
+    `**Output Format:** Provide a crisp summary first, followed by structured steps or clean code where applicable.`,
+  ].join('\n\n');
+}
+
 export function UnifiedComposer({
   threadKey = 'new',
   isLoading = false,
@@ -73,13 +132,21 @@ export function UnifiedComposer({
 }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
+  const draftRef = useRef<string>('');
+
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [queuedItems, setQueuedItems] = useState<QueuedFileItem[]>([]);
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [preEnhanceDraft, setPreEnhanceDraft] = useState<string | null>(null);
 
   const {
     activeModel,
     compareModels,
+    customModels,
     mode,
     drafts,
     tavilyEnabled,
@@ -96,15 +163,114 @@ export function UnifiedComposer({
     stopStreaming,
   } = useWorkspaceStore();
 
+  const value = drafts[threadKey] ?? '';
+
+  useEffect(() => {
+    draftRef.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+    };
+  }, []);
+
   if (isLoading) {
     return <UnifiedComposerSkeleton />;
   }
 
-  const value = drafts[threadKey] ?? '';
   const showSlashMenu = value.startsWith('/') && !value.includes(' ');
-  const activeModelDef = getModelById(activeModel);
+  const activeModelDef = getModelById(activeModel, customModels);
   const isStreaming =
     streamingThreadId !== null && streamingThreadId === threadKey;
+
+  const toggleVoiceDictation = () => {
+    setSpeechError(null);
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      setInterimTranscript('');
+      return;
+    }
+
+    const SpeechCtor = getSpeechRecognitionConstructor();
+    if (!SpeechCtor) {
+      setSpeechError(
+        'Voice dictation requires a browser with Web Speech API support (Chrome, Edge, or Safari).'
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setSpeechError(null);
+      };
+
+      recognition.onresult = (event) => {
+        let finalAdded = '';
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const text = result[0]?.transcript ?? '';
+          if (result.isFinal) {
+            finalAdded += text;
+          } else {
+            interim += text;
+          }
+        }
+        setInterimTranscript(interim.trim());
+        if (finalAdded.trim()) {
+          const current = draftRef.current;
+          const spacer = current && !/\s$/.test(current) ? ' ' : '';
+          setDraft(threadKey, `${current}${spacer}${finalAdded.trim()}`);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setSpeechError(
+            'Microphone access was denied. Enable microphone permission in browser settings.'
+          );
+        } else if (event.error !== 'aborted') {
+          setSpeechError(`Voice dictation stopped (${event.error}).`);
+        }
+        setIsListening(false);
+        setInterimTranscript('');
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        setInterimTranscript('');
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (err) {
+      setSpeechError(
+        err instanceof Error ? err.message : 'Unable to start voice dictation.'
+      );
+      setIsListening(false);
+    }
+  };
+
+  const handleMagicEnhance = () => {
+    if (!value.trim()) return;
+    setPreEnhanceDraft(value);
+    setDraft(threadKey, enhancePromptText(value));
+    toast.success('Prompt structured for higher-precision output');
+  };
+
+  const handleUndoEnhance = () => {
+    if (preEnhanceDraft === null) return;
+    setDraft(threadKey, preEnhanceDraft);
+    setPreEnhanceDraft(null);
+  };
 
   const uploadFilesToServer = async (
     targetThreadId: string,
@@ -187,12 +353,25 @@ export function UnifiedComposer({
   };
 
   const handleSubmit = async () => {
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      setInterimTranscript('');
+    }
+
     const trimmed = value.trim();
     if (!trimmed && queuedItems.length === 0) return;
 
     const itemsSnapshot = queuedItems;
     clearDraft(threadKey);
+    setPreEnhanceDraft(null);
     setQueuedItems([]);
+
+    if (trimmed.startsWith('/image')) {
+      setMode('studio');
+      router.push('/studio');
+      return;
+    }
 
     if (onSendMessage) {
       onSendMessage({
@@ -204,7 +383,24 @@ export function UnifiedComposer({
       return;
     }
 
-    const effectiveContent = trimmed || 'Analyze the attached file(s).';
+    let effectiveContent = trimmed || 'Analyze the attached file(s).';
+    let forceCompare = mode === 'compare';
+
+    if (effectiveContent.startsWith('/compare')) {
+      forceCompare = true;
+      setMode('compare');
+      effectiveContent =
+        effectiveContent.replace(/^\/compare\s*/i, '').trim() ||
+        'Compare approaches and tradeoffs concisely.';
+    } else if (effectiveContent.startsWith('/summarize')) {
+      const rest = effectiveContent.replace(/^\/summarize\s*/i, '').trim();
+      effectiveContent = rest
+        ? `Create a concise executive summary with key takeaways: ${rest}`
+        : 'Create a concise executive summary with bulleted key takeaways of our conversation and any attached documents.';
+    } else if (effectiveContent.startsWith('/canvas')) {
+      setCanvasOpen(true);
+    }
+
     const isNewThread = threadKey === 'new';
     const resolvedThreadId = isNewThread
       ? createThread({ title: effectiveContent })
@@ -229,7 +425,7 @@ export function UnifiedComposer({
       }
     }
 
-    if (mode === 'compare') {
+    if (forceCompare) {
       await sendCompareMessage({
         threadId: resolvedThreadId,
         content: effectiveContent,
@@ -255,16 +451,56 @@ export function UnifiedComposer({
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-3xl">
+    <div
+      data-tour="composer"
+      className="relative mx-auto w-full max-w-3xl"
+    >
       {showSlashMenu && <SlashCommandMenu onSelect={handleSelectSlash} />}
+
+      {speechError && (
+        <div
+          role="alert"
+          className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+        >
+          <span>{speechError}</span>
+          <button
+            type="button"
+            onClick={() => setSpeechError(null)}
+            aria-label="Dismiss voice warning"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {isListening && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-500">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="size-2 shrink-0 animate-ping rounded-full bg-rose-500" />
+            <span className="font-medium">Listening…</span>
+            {interimTranscript && (
+              <span className="truncate italic text-muted-foreground">
+                “{interimTranscript}”
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={toggleVoiceDictation}
+            className="shrink-0 font-medium underline"
+          >
+            Stop
+          </button>
+        </div>
+      )}
 
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'relative rounded-2xl border bg-card p-3 shadow-sm transition-all focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20',
-          isDragging ? 'border-primary ring-2 ring-primary/30' : 'border-border'
+          'relative rounded-2xl border bg-card/85 p-3 shadow-sm backdrop-blur-xl transition-all focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20',
+          isDragging ? 'border-primary ring-2 ring-primary/30' : 'border-border/80'
         )}
       >
         {isDragging && (
@@ -311,7 +547,10 @@ export function UnifiedComposer({
 
         <Textarea
           value={value}
-          onChange={(e) => setDraft(threadKey, e.target.value)}
+          onChange={(e) => {
+            if (preEnhanceDraft !== null) setPreEnhanceDraft(null);
+            setDraft(threadKey, e.target.value);
+          }}
           onKeyDown={handleKeyDown}
           placeholder={
             mode === 'compare'
@@ -323,8 +562,8 @@ export function UnifiedComposer({
           className="min-h-[52px] max-h-44 resize-none border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0"
         />
 
-        <div className="mt-2 flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1">
             <input
               ref={fileInputRef}
               type="file"
@@ -342,7 +581,10 @@ export function UnifiedComposer({
               aria-label="Attach files"
               title="Attach images or documents (max 25 MB)"
             >
-              <Paperclip className="size-4 text-muted-foreground" />
+              <Paperclip
+                className="size-4 text-muted-foreground"
+                strokeWidth={1.75}
+              />
             </Button>
 
             <Button
@@ -356,7 +598,7 @@ export function UnifiedComposer({
                 tavilyEnabled && 'border border-primary/40 text-primary'
               )}
             >
-              <Globe className="size-3.5" />
+              <Globe className="size-3.5" strokeWidth={1.75} />
               <span>Web Search</span>
             </Button>
 
@@ -368,21 +610,64 @@ export function UnifiedComposer({
               aria-label="Slash commands"
               title="Slash commands"
             >
-              <Slash className="size-3.5 text-muted-foreground" />
+              <Slash
+                className="size-3.5 text-muted-foreground"
+                strokeWidth={1.75}
+              />
             </Button>
 
             <Button
               type="button"
-              variant="ghost"
+              variant={isListening ? 'destructive' : 'ghost'}
               size="icon-sm"
-              onClick={() =>
-                toast.info('Voice dictation hooks into Slice 4 multimodal')
+              onClick={toggleVoiceDictation}
+              aria-label={
+                isListening ? 'Stop voice dictation' : 'Start voice dictation'
               }
-              aria-label="Voice input"
-              title="Voice input"
+              title={
+                isListening
+                  ? 'Stop voice dictation'
+                  : 'Dictate prompt (Web Speech API)'
+              }
             >
-              <Mic className="size-4 text-muted-foreground" />
+              {isListening ? (
+                <MicOff className="size-4" strokeWidth={1.75} />
+              ) : (
+                <Mic
+                  className="size-4 text-muted-foreground"
+                  strokeWidth={1.75}
+                />
+              )}
             </Button>
+
+            {preEnhanceDraft !== null ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleUndoEnhance}
+                className="h-7 gap-1 px-2 text-xs"
+                title="Undo prompt enhancement"
+              >
+                <Undo2 className="size-3" />
+                <span>Undo</span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={!value.trim()}
+                onClick={handleMagicEnhance}
+                aria-label="Enhance prompt"
+                title="Enhance prompt structure"
+              >
+                <Wand2
+                  className="size-3.5 text-muted-foreground"
+                  strokeWidth={1.75}
+                />
+              </Button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

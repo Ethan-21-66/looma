@@ -8,17 +8,24 @@ import type { MediaGenerationTask } from '@/lib/ai/kling';
 import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
+  estimateCostUsd,
   getModelById,
 } from '@/lib/ai/registry';
+import { createSseEventParser } from '@/lib/ai/sse-parser';
 import type {
+  AppearanceAccent,
   AttachmentRef,
   ChatSSEEvent,
   CitationRef,
   CompareSSEEvent,
+  CustomModelItem,
+  CustomProviderItem,
   ErrorFallbackInfo,
   HandoffLedger,
+  TokenUsage,
   UnifiedArtifact,
   UnifiedMessage,
+  WorkspaceItem,
 } from '@/types/ai';
 import type { ArtifactType, ThreadMode } from '@/types/database';
 
@@ -28,8 +35,52 @@ export interface WorkspaceThread {
   title: string;
   activeModel: string;
   mode: ThreadMode;
+  isPinned?: boolean;
   updatedAt: string;
 }
+
+export interface ModelSessionUsage {
+  modelId: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+export interface PendingRetryPayload {
+  threadId: string;
+  content: string;
+  attachments: AttachmentRef[];
+  modelIdOverride?: string;
+}
+
+const DEFAULT_WORKSPACES: WorkspaceItem[] = [
+  {
+    id: 'ws-general',
+    name: 'General',
+    icon: 'folder',
+    color: '#6366F1',
+    systemPrompt: 'Provide clear, well-structured, concise answers.',
+    sortOrder: 0,
+  },
+  {
+    id: 'ws-engineering',
+    name: 'Engineering',
+    icon: 'code',
+    color: '#10B981',
+    systemPrompt:
+      'Focus on clean architecture, type-safe production code, edge cases, and verifiable commands.',
+    sortOrder: 1,
+  },
+  {
+    id: 'ws-research',
+    name: 'Research',
+    icon: 'compass',
+    color: '#F59E0B',
+    systemPrompt:
+      'Prioritize verified facts, compare tradeoffs objectively, and cite sources clearly.',
+    sortOrder: 2,
+  },
+];
 
 export interface WorkspaceState {
   activeModel: string;
@@ -40,11 +91,25 @@ export interface WorkspaceState {
   isCanvasOpen: boolean;
   tavilyEnabled: boolean;
   activeWorkspaceId: string;
+  workspaces: WorkspaceItem[];
   activeThreadId: string | null;
   drafts: Record<string, string>;
   sessionTokens: number;
+  sessionInputTokens: number;
+  sessionOutputTokens: number;
   sessionCostUsd: number;
+  sessionUsageByModel: Record<string, ModelSessionUsage>;
   hasCompletedOnboarding: boolean;
+  isTourOpen: boolean;
+  tourStep: number;
+  isCommandPaletteOpen: boolean;
+
+  // Appearance & Custom Providers
+  ambientMotion: boolean;
+  accentPreset: AppearanceAccent;
+  connectedProviders: string[];
+  customProviders: CustomProviderItem[];
+  customModels: CustomModelItem[];
 
   // Chat, Compare & Handoff state
   threads: WorkspaceThread[];
@@ -54,6 +119,7 @@ export interface WorkspaceState {
   synthesizingGroupId: string | null;
   lastFallbackNotice: ErrorFallbackInfo | null;
   lastErrorMessage: string | null;
+  lastRetryPayload: PendingRetryPayload | null;
   activeAbortController: AbortController | null;
 
   // Living Canvas & Studio state
@@ -75,9 +141,45 @@ export interface WorkspaceState {
   setActiveThreadId: (threadId: string | null) => void;
   setDraft: (threadKey: string, text: string) => void;
   clearDraft: (threadKey: string) => void;
-  addSessionUsage: (tokens: number, costUsd: number) => void;
+  addSessionUsage: (
+    tokens: number,
+    costUsd: number,
+    meta?: { modelId?: string; inputTokens?: number; outputTokens?: number }
+  ) => void;
   resetSessionUsage: () => void;
   markOnboardingCompleted: () => void;
+  startFeatureTour: (step?: number) => void;
+  setTourOpen: (open: boolean) => void;
+  setTourStep: (step: number) => void;
+  completeFeatureTour: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setAmbientMotion: (enabled: boolean) => void;
+  setAccentPreset: (preset: AppearanceAccent) => void;
+
+  // Hydration & CRUD
+  hydrateFromServer: () => Promise<void>;
+  refreshModelsAndProviders: () => Promise<void>;
+  createWorkspace: (params: {
+    name: string;
+    icon?: string;
+    color?: string;
+    systemPrompt?: string | null;
+  }) => Promise<WorkspaceItem | null>;
+  updateWorkspace: (params: {
+    id: string;
+    name?: string;
+    icon?: string;
+    color?: string;
+    systemPrompt?: string | null;
+  }) => Promise<void>;
+  deleteWorkspace: (workspaceId: string) => Promise<void>;
+  renameThread: (threadId: string, title: string) => Promise<void>;
+  togglePinThread: (threadId: string) => Promise<void>;
+  moveThreadToWorkspace: (
+    threadId: string,
+    workspaceId: string
+  ) => Promise<void>;
+  deleteThread: (threadId: string) => Promise<void>;
 
   openOrCreateArtifact: (params: {
     threadId?: string;
@@ -104,6 +206,11 @@ export interface WorkspaceState {
     modelId?: string;
   }) => string;
   switchModelWithHandoff: (nextModelId: string) => Promise<void>;
+  compressThreadContextNow: (
+    threadId: string,
+    previousModelIdOverride?: string,
+    nextModelIdOverride?: string
+  ) => Promise<void>;
   sendChatMessage: (params: {
     threadId?: string | null;
     content: string;
@@ -114,6 +221,12 @@ export interface WorkspaceState {
       content: string;
     }>;
   }) => Promise<string>;
+  retryLastChatMessage: () => Promise<void>;
+  editAndResendMessage: (
+    threadId: string,
+    userMessageId: string,
+    newContent: string
+  ) => Promise<void>;
   sendCompareMessage: (params: {
     threadId?: string | null;
     content: string;
@@ -176,6 +289,7 @@ function ensureThreadInStore(
           title: params.title.slice(0, 60),
           activeModel: params.modelId,
           mode: params.mode,
+          isPinned: false,
           updatedAt: now,
         },
         ...prev.threads,
@@ -213,11 +327,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       isCanvasOpen: false,
       tavilyEnabled: false,
       activeWorkspaceId: 'ws-general',
+      workspaces: DEFAULT_WORKSPACES,
       activeThreadId: null,
       drafts: {},
       sessionTokens: 0,
+      sessionInputTokens: 0,
+      sessionOutputTokens: 0,
       sessionCostUsd: 0,
+      sessionUsageByModel: {},
       hasCompletedOnboarding: false,
+      isTourOpen: false,
+      tourStep: 0,
+      isCommandPaletteOpen: false,
+
+      ambientMotion: true,
+      accentPreset: 'indigo-nebula',
+      connectedProviders: [],
+      customProviders: [],
+      customModels: [],
 
       threads: [],
       messagesByThread: {},
@@ -226,6 +353,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       synthesizingGroupId: null,
       lastFallbackNotice: null,
       lastErrorMessage: null,
+      lastRetryPayload: null,
       activeAbortController: null,
 
       artifactsById: {},
@@ -293,15 +421,323 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return { drafts: nextDrafts };
         }),
 
-      addSessionUsage: (tokens, costUsd) =>
-        set((state) => ({
-          sessionTokens: state.sessionTokens + tokens,
-          sessionCostUsd: state.sessionCostUsd + costUsd,
-        })),
+      addSessionUsage: (tokens, costUsd, meta) =>
+        set((state) => {
+          const inputTokens = meta?.inputTokens ?? Math.round(tokens * 0.4);
+          const outputTokens =
+            meta?.outputTokens ?? Math.max(0, tokens - inputTokens);
+          const modelId = meta?.modelId;
+          const prevModel = modelId
+            ? state.sessionUsageByModel[modelId] ?? {
+                modelId,
+                inputTokens: 0,
+                outputTokens: 0,
+                costUsd: 0,
+              }
+            : null;
 
-      resetSessionUsage: () => set({ sessionTokens: 0, sessionCostUsd: 0 }),
+          return {
+            sessionTokens: state.sessionTokens + tokens,
+            sessionInputTokens: state.sessionInputTokens + inputTokens,
+            sessionOutputTokens: state.sessionOutputTokens + outputTokens,
+            sessionCostUsd: Number((state.sessionCostUsd + costUsd).toFixed(6)),
+            sessionUsageByModel:
+              modelId && prevModel
+                ? {
+                    ...state.sessionUsageByModel,
+                    [modelId]: {
+                      modelId,
+                      inputTokens: prevModel.inputTokens + inputTokens,
+                      outputTokens: prevModel.outputTokens + outputTokens,
+                      costUsd: Number((prevModel.costUsd + costUsd).toFixed(6)),
+                    },
+                  }
+                : state.sessionUsageByModel,
+          };
+        }),
 
-      markOnboardingCompleted: () => set({ hasCompletedOnboarding: true }),
+      resetSessionUsage: () =>
+        set({
+          sessionTokens: 0,
+          sessionInputTokens: 0,
+          sessionOutputTokens: 0,
+          sessionCostUsd: 0,
+          sessionUsageByModel: {},
+        }),
+
+      markOnboardingCompleted: () =>
+        set({ hasCompletedOnboarding: true, isTourOpen: false }),
+
+      startFeatureTour: (step = 0) =>
+        set({ isTourOpen: true, tourStep: step }),
+
+      setTourOpen: (open) => set({ isTourOpen: open }),
+
+      setTourStep: (step) => set({ tourStep: step }),
+
+      completeFeatureTour: () =>
+        set({
+          hasCompletedOnboarding: true,
+          isTourOpen: false,
+          tourStep: 0,
+        }),
+
+      setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
+
+      setAmbientMotion: (enabled) => set({ ambientMotion: enabled }),
+
+      setAccentPreset: (preset) => set({ accentPreset: preset }),
+
+      refreshModelsAndProviders: async () => {
+        try {
+          const res = await fetch('/api/models');
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            connectedProviders?: string[];
+            customProviders?: CustomProviderItem[];
+            customModels?: CustomModelItem[];
+          };
+          set({
+            connectedProviders: data.connectedProviders ?? [],
+            customProviders: data.customProviders ?? [],
+            customModels: data.customModels ?? [],
+          });
+        } catch {
+          // Safe fallback in offline or unauthenticated sessions
+        }
+      },
+
+      hydrateFromServer: async () => {
+        try {
+          const [wsRes, modelsRes, threadsRes] = await Promise.all([
+            fetch('/api/workspaces').catch(() => null),
+            fetch('/api/models').catch(() => null),
+            fetch('/api/threads').catch(() => null),
+          ]);
+
+          if (wsRes?.ok) {
+            const wsData = (await wsRes.json()) as {
+              workspaces?: WorkspaceItem[];
+            };
+            if (wsData.workspaces && wsData.workspaces.length > 0) {
+              set((prev) => ({
+                workspaces: wsData.workspaces!,
+                activeWorkspaceId: wsData.workspaces!.some(
+                  (w) => w.id === prev.activeWorkspaceId
+                )
+                  ? prev.activeWorkspaceId
+                  : wsData.workspaces![0].id,
+              }));
+            }
+          }
+
+          if (modelsRes?.ok) {
+            const mData = (await modelsRes.json()) as {
+              connectedProviders?: string[];
+              customProviders?: CustomProviderItem[];
+              customModels?: CustomModelItem[];
+            };
+            set({
+              connectedProviders: mData.connectedProviders ?? [],
+              customProviders: mData.customProviders ?? [],
+              customModels: mData.customModels ?? [],
+            });
+          }
+
+          if (threadsRes?.ok) {
+            const tData = (await threadsRes.json()) as {
+              threads?: Array<{
+                id: string;
+                workspace_id: string | null;
+                title: string;
+                active_model: string;
+                mode: ThreadMode;
+                is_pinned: boolean;
+                updated_at: string;
+              }>;
+            };
+            if (tData.threads && tData.threads.length > 0) {
+              set((prev) => {
+                const map = new Map<string, WorkspaceThread>();
+                for (const local of prev.threads) {
+                  map.set(local.id, local);
+                }
+                for (const remote of tData.threads!) {
+                  if (!map.has(remote.id)) {
+                    map.set(remote.id, {
+                      id: remote.id,
+                      workspaceId:
+                        remote.workspace_id ?? prev.activeWorkspaceId,
+                      title: remote.title,
+                      activeModel: remote.active_model,
+                      mode: remote.mode,
+                      isPinned: remote.is_pinned,
+                      updatedAt: remote.updated_at,
+                    });
+                  }
+                }
+                return { threads: Array.from(map.values()) };
+              });
+            }
+          }
+        } catch {
+          // Hydration errors never crash UI
+        }
+      },
+
+      createWorkspace: async (params) => {
+        const cleanName = params.name.trim();
+        if (!cleanName) return null;
+        try {
+          const res = await fetch('/api/workspaces', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { workspace?: WorkspaceItem };
+            if (data.workspace) {
+              set((prev) => ({
+                workspaces: [...prev.workspaces, data.workspace!],
+                activeWorkspaceId: data.workspace!.id,
+              }));
+              toast.success(`Workspace "${data.workspace.name}" created`);
+              return data.workspace;
+            }
+          }
+        } catch {
+          // Fall back cleanly to local workspace creation
+        }
+
+        const localWs: WorkspaceItem = {
+          id: `ws-${generateClientUuid().slice(0, 8)}`,
+          name: cleanName,
+          icon: params.icon ?? 'folder',
+          color: params.color ?? '#6366F1',
+          systemPrompt: params.systemPrompt ?? null,
+          sortOrder: get().workspaces.length,
+        };
+        set((prev) => ({
+          workspaces: [...prev.workspaces, localWs],
+          activeWorkspaceId: localWs.id,
+        }));
+        return localWs;
+      },
+
+      updateWorkspace: async (params) => {
+        set((prev) => ({
+          workspaces: prev.workspaces.map((ws) =>
+            ws.id === params.id
+              ? {
+                  ...ws,
+                  name: params.name ?? ws.name,
+                  icon: params.icon ?? ws.icon,
+                  color: params.color ?? ws.color,
+                  systemPrompt:
+                    params.systemPrompt !== undefined
+                      ? params.systemPrompt
+                      : ws.systemPrompt,
+                }
+              : ws
+          ),
+        }));
+
+        await fetch('/api/workspaces', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        }).catch(() => {});
+      },
+
+      deleteWorkspace: async (workspaceId) => {
+        const remaining = get().workspaces.filter((w) => w.id !== workspaceId);
+        if (remaining.length === 0) {
+          toast.error('At least one workspace must remain.');
+          return;
+        }
+        const fallbackWsId = remaining[0].id;
+        set((prev) => ({
+          workspaces: remaining,
+          activeWorkspaceId:
+            prev.activeWorkspaceId === workspaceId
+              ? fallbackWsId
+              : prev.activeWorkspaceId,
+          threads: prev.threads.map((t) =>
+            t.workspaceId === workspaceId
+              ? { ...t, workspaceId: fallbackWsId }
+              : t
+          ),
+        }));
+        await fetch(`/api/workspaces?id=${encodeURIComponent(workspaceId)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+        toast.success('Workspace removed');
+      },
+
+      renameThread: async (threadId, title) => {
+        const cleanTitle = title.trim();
+        if (!cleanTitle) return;
+        set((prev) => ({
+          threads: prev.threads.map((t) =>
+            t.id === threadId
+              ? { ...t, title: cleanTitle, updatedAt: new Date().toISOString() }
+              : t
+          ),
+        }));
+        await fetch('/api/threads', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: threadId, title: cleanTitle }),
+        }).catch(() => {});
+      },
+
+      togglePinThread: async (threadId) => {
+        const current = get().threads.find((t) => t.id === threadId);
+        const nextPinned = !(current?.isPinned ?? false);
+        set((prev) => ({
+          threads: prev.threads.map((t) =>
+            t.id === threadId ? { ...t, isPinned: nextPinned } : t
+          ),
+        }));
+        await fetch('/api/threads', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: threadId, isPinned: nextPinned }),
+        }).catch(() => {});
+      },
+
+      moveThreadToWorkspace: async (threadId, workspaceId) => {
+        set((prev) => ({
+          threads: prev.threads.map((t) =>
+            t.id === threadId ? { ...t, workspaceId } : t
+          ),
+        }));
+        await fetch('/api/threads', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: threadId, workspaceId }),
+        }).catch(() => {});
+        toast.success('Thread moved to workspace');
+      },
+
+      deleteThread: async (threadId) => {
+        set((prev) => {
+          const nextMessages = { ...prev.messagesByThread };
+          delete nextMessages[threadId];
+          const nextHandoffs = { ...prev.handoffByThread };
+          delete nextHandoffs[threadId];
+          return {
+            threads: prev.threads.filter((t) => t.id !== threadId),
+            messagesByThread: nextMessages,
+            handoffByThread: nextHandoffs,
+            activeThreadId:
+              prev.activeThreadId === threadId ? null : prev.activeThreadId,
+          };
+        });
+        await fetch(`/api/threads?id=${encodeURIComponent(threadId)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      },
 
       openOrCreateArtifact: (params) => {
         const id = generateClientUuid();
@@ -349,27 +785,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           if (!existing) return prev;
           const nextVersion = existing.currentVersion + 1;
           const now = new Date().toISOString();
-
+          const updated: UnifiedArtifact = {
+            ...existing,
+            currentVersion: nextVersion,
+            selectedVersion: nextVersion,
+            content,
+            versions: [
+              ...existing.versions,
+              {
+                versionNumber: nextVersion,
+                content,
+                mediaUrl: existing.mediaUrl,
+                promptNote: promptNote ?? `Revision v${nextVersion}`,
+                createdAt: now,
+              },
+            ],
+            updatedAt: now,
+          };
           return {
             artifactsById: {
               ...prev.artifactsById,
-              [artifactId]: {
-                ...existing,
-                currentVersion: nextVersion,
-                selectedVersion: nextVersion,
-                content,
-                updatedAt: now,
-                versions: [
-                  ...existing.versions,
-                  {
-                    versionNumber: nextVersion,
-                    content,
-                    mediaUrl: existing.mediaUrl,
-                    promptNote: promptNote ?? `Refinement v${nextVersion}`,
-                    createdAt: now,
-                  },
-                ],
-              },
+              [artifactId]: updated,
             },
           };
         }),
@@ -378,60 +814,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((prev) => {
           const existing = prev.artifactsById[artifactId];
           if (!existing) return prev;
-          const snapshot = existing.versions.find(
+          const snap = existing.versions.find(
             (v) => v.versionNumber === versionNumber
           );
-          if (!snapshot) return prev;
-
+          if (!snap) return prev;
           return {
             artifactsById: {
               ...prev.artifactsById,
               [artifactId]: {
                 ...existing,
                 selectedVersion: versionNumber,
-                content: snapshot.content,
-                mediaUrl: snapshot.mediaUrl,
+                content: snap.content,
+                mediaUrl: snap.mediaUrl,
               },
             },
           };
         }),
 
-      restoreArtifactVersion: (artifactId, versionNumber) =>
-        set((prev) => {
-          const existing = prev.artifactsById[artifactId];
-          if (!existing) return prev;
-          const snapshot = existing.versions.find(
-            (v) => v.versionNumber === versionNumber
-          );
-          if (!snapshot) return prev;
-
-          const nextVersion = existing.currentVersion + 1;
-          const now = new Date().toISOString();
-
-          return {
-            artifactsById: {
-              ...prev.artifactsById,
-              [artifactId]: {
-                ...existing,
-                currentVersion: nextVersion,
-                selectedVersion: nextVersion,
-                content: snapshot.content,
-                mediaUrl: snapshot.mediaUrl,
-                updatedAt: now,
-                versions: [
-                  ...existing.versions,
-                  {
-                    versionNumber: nextVersion,
-                    content: snapshot.content,
-                    mediaUrl: snapshot.mediaUrl,
-                    promptNote: `Restored from v${versionNumber}`,
-                    createdAt: now,
-                  },
-                ],
-              },
-            },
-          };
-        }),
+      restoreArtifactVersion: (artifactId, versionNumber) => {
+        const existing = get().artifactsById[artifactId];
+        if (!existing) return;
+        const snap = existing.versions.find(
+          (v) => v.versionNumber === versionNumber
+        );
+        if (!snap || !snap.content) return;
+        get().appendArtifactVersion(artifactId, {
+          content: snap.content,
+          promptNote: `Restored from v${versionNumber}`,
+        });
+      },
 
       setArtifactGoogleDocUrl: (artifactId, url) =>
         set((prev) => {
@@ -450,29 +861,28 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       upsertStudioItem: (task) =>
         set((prev) => {
-          const exists = prev.studioItems.some(
-            (item) => item.taskId === task.taskId
+          const index = prev.studioItems.findIndex(
+            (i) => i.taskId === task.taskId
           );
-          return {
-            studioItems: exists
-              ? prev.studioItems.map((item) =>
-                  item.taskId === task.taskId ? task : item
-                )
-              : [task, ...prev.studioItems],
-          };
+          if (index === -1) {
+            return { studioItems: [task, ...prev.studioItems] };
+          }
+          const copy = [...prev.studioItems];
+          copy[index] = task;
+          return { studioItems: copy };
         }),
 
       createThread: (params) => {
         const state = get();
         const id = params?.id ?? generateClientUuid();
-        const modelId = params?.modelId ?? state.activeModel;
         const now = new Date().toISOString();
         const newThread: WorkspaceThread = {
           id,
           workspaceId: state.activeWorkspaceId,
-          title: params?.title?.trim().slice(0, 60) || 'New Conversation',
-          activeModel: modelId,
+          title: params?.title?.slice(0, 60) || 'New Conversation',
+          activeModel: params?.modelId ?? state.activeModel,
           mode: state.mode,
+          isPinned: false,
           updatedAt: now,
         };
 
@@ -487,15 +897,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       switchModelWithHandoff: async (nextModelId) => {
         const state = get();
         const previousModelId = state.activeModel;
-        if (previousModelId === nextModelId) return;
-
-        set({ activeModel: nextModelId });
-
         const threadId = state.activeThreadId;
-        if (!threadId) return;
+        const messages = threadId ? state.messagesByThread[threadId] ?? [] : [];
 
-        const messages = state.messagesByThread[threadId] ?? [];
         set((prev) => ({
+          activeModel: nextModelId,
           threads: prev.threads.map((t) =>
             t.id === threadId
               ? {
@@ -507,7 +913,26 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           ),
         }));
 
-        if (messages.length === 0) return;
+        if (!threadId || previousModelId === nextModelId || messages.length === 0) {
+          return;
+        }
+
+        await get().compressThreadContextNow(threadId, previousModelId, nextModelId);
+      },
+
+      compressThreadContextNow: async (
+        threadId,
+        previousModelIdOverride?: string,
+        nextModelIdOverride?: string
+      ) => {
+        const state = get();
+        const messages = state.messagesByThread[threadId] ?? [];
+        if (messages.length === 0) {
+          toast.info('Send a message first to build a context ledger.');
+          return;
+        }
+        const prevModel = previousModelIdOverride ?? state.activeModel;
+        const nextModel = nextModelIdOverride ?? state.activeModel;
 
         try {
           const res = await fetch('/api/handoff', {
@@ -515,8 +940,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               threadId,
-              previousModelId,
-              nextModelId,
+              previousModelId: prevModel,
+              nextModelId: nextModel,
               messages: messages.map((m) => ({
                 role: m.role,
                 content: m.content,
@@ -534,7 +959,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 [threadId]: data.ledger!,
               },
             }));
-            const modelName = getModelById(nextModelId)?.name ?? nextModelId;
+            const modelName =
+              getModelById(nextModel, state.customModels)?.name ?? nextModel;
             toast.success(`Context handoff synced for ${modelName}`);
           }
         } catch {
@@ -578,6 +1004,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           mode: 'chat',
         });
 
+        const activeWorkspace = state.workspaces.find(
+          (w) => w.id === state.activeWorkspaceId
+        );
+
         const priorMessages = get().messagesByThread[resolvedThreadId] ?? [];
         const userMessageId = generateClientUuid();
         const assistantMessageId = generateClientUuid();
@@ -612,6 +1042,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeAbortController: abortController,
           lastErrorMessage: null,
           lastFallbackNotice: null,
+          lastRetryPayload: {
+            threadId: resolvedThreadId,
+            content: trimmed,
+            attachments,
+            modelIdOverride,
+          },
           messagesByThread: {
             ...prev.messagesByThread,
             [resolvedThreadId]: historyOverride
@@ -628,6 +1064,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             }));
 
         let accumulatedText = '';
+        let resolvedModelId = targetModelId;
+        let receivedUsageEvent = false;
 
         try {
           const response = await fetch('/api/chat', {
@@ -642,6 +1080,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               attachments,
               tavilyEnabled: get().tavilyEnabled,
               handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
+              systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
             }),
           });
 
@@ -655,112 +1094,159 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
 
           const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
+          const parser = createSseEventParser<ChatSSEEvent>();
+
+          const handleEvent = (event: ChatSSEEvent) => {
+            if (event.type === 'meta') {
+              resolvedModelId = event.modelId;
+              const fallbackInfo = event.fallbackUsed
+                ? {
+                    requestedModelId: event.requestedModelId,
+                    resolvedModelId: event.modelId,
+                    reason:
+                      event.fallbackReason ??
+                      'Primary provider failed or rate-limited',
+                  }
+                : null;
+
+              set((prev) => ({
+                lastFallbackNotice: fallbackInfo,
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === assistantMessageId
+                      ? { ...m, modelId: event.modelId, fallbackInfo }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'citations') {
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === assistantMessageId
+                      ? { ...m, citations: event.citations }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'delta') {
+              accumulatedText += event.text;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === assistantMessageId
+                      ? { ...m, content: m.content + event.text }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'usage') {
+              receivedUsageEvent = true;
+              const total =
+                event.usage.promptTokens + event.usage.completionTokens;
+              get().addSessionUsage(total, event.usage.estimatedCostUsd, {
+                modelId: resolvedModelId,
+                inputTokens: event.usage.promptTokens,
+                outputTokens: event.usage.completionTokens,
+              });
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === assistantMessageId
+                      ? { ...m, tokenUsage: event.usage }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'error') {
+              set({ lastErrorMessage: event.message });
+            } else if (event.type === 'done') {
+              const extracted = extractArtifactFromContent(accumulatedText, {
+                forceMarkdownIfCanvasCommand: trimmed.startsWith('/canvas'),
+              });
+              if (extracted) {
+                get().openOrCreateArtifact({
+                  threadId: resolvedThreadId,
+                  title: extracted.title,
+                  artifactType: extracted.artifactType,
+                  language: extracted.language,
+                  content: extracted.content,
+                  promptNote: trimmed.slice(0, 120),
+                });
+              }
+            }
+          };
 
           while (true) {
             const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const frames = buffer.split('\n\n');
-            buffer = frames.pop() ?? '';
-
-            for (const frame of frames) {
-              const line = frame
-                .split('\n')
-                .find((l) => l.startsWith('data: '));
-              if (!line) continue;
-
-              const event = JSON.parse(line.slice(6)) as ChatSSEEvent;
-              if (event.type === 'meta') {
-                const fallbackInfo = event.fallbackUsed
-                  ? {
-                      requestedModelId: event.requestedModelId,
-                      resolvedModelId: event.modelId,
-                      reason:
-                        event.fallbackReason ??
-                        'Primary provider failed or rate-limited',
-                    }
-                  : null;
-
-                set((prev) => ({
-                  lastFallbackNotice: fallbackInfo,
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === assistantMessageId
-                        ? { ...m, modelId: event.modelId, fallbackInfo }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'citations') {
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === assistantMessageId
-                        ? { ...m, citations: event.citations }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'delta') {
-                accumulatedText += event.text;
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === assistantMessageId
-                        ? { ...m, content: m.content + event.text }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'usage') {
-                set((prev) => ({
-                  sessionTokens:
-                    prev.sessionTokens +
-                    event.usage.promptTokens +
-                    event.usage.completionTokens,
-                  sessionCostUsd:
-                    prev.sessionCostUsd + event.usage.estimatedCostUsd,
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === assistantMessageId
-                        ? { ...m, tokenUsage: event.usage }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'error') {
-                set({ lastErrorMessage: event.message });
-              } else if (event.type === 'done') {
-                const extracted = extractArtifactFromContent(accumulatedText, {
-                  forceMarkdownIfCanvasCommand: trimmed.startsWith('/canvas'),
-                });
-                if (extracted) {
-                  get().openOrCreateArtifact({
-                    threadId: resolvedThreadId,
-                    title: extracted.title,
-                    artifactType: extracted.artifactType,
-                    language: extracted.language,
-                    content: extracted.content,
-                    promptNote: trimmed.slice(0, 120),
-                  });
-                }
+            if (done) {
+              for (const flushedEvent of parser.flush()) {
+                handleEvent(flushedEvent);
+              }
+              break;
+            }
+            if (value) {
+              for (const event of parser.push(value)) {
+                handleEvent(event);
               }
             }
+          }
+
+          if (!receivedUsageEvent && accumulatedText.length > 0) {
+            const estInput = Math.max(12, Math.ceil(trimmed.length / 4));
+            const estOutput = Math.max(
+              4,
+              Math.ceil(accumulatedText.length / 4)
+            );
+            const fallbackUsage: TokenUsage = {
+              promptTokens: estInput,
+              completionTokens: estOutput,
+              estimatedCostUsd: estimateCostUsd(
+                resolvedModelId,
+                estInput,
+                estOutput
+              ),
+            };
+            get().addSessionUsage(
+              estInput + estOutput,
+              fallbackUsage.estimatedCostUsd,
+              {
+                modelId: resolvedModelId,
+                inputTokens: estInput,
+                outputTokens: estOutput,
+              }
+            );
+            set((prev) => ({
+              messagesByThread: {
+                ...prev.messagesByThread,
+                [resolvedThreadId]: (
+                  prev.messagesByThread[resolvedThreadId] ?? []
+                ).map((m) =>
+                  m.id === assistantMessageId
+                    ? { ...m, tokenUsage: fallbackUsage }
+                    : m
+                ),
+              },
+            }));
+          }
+
+          if (accumulatedText.trim().length === 0 && !get().lastErrorMessage) {
+            set({
+              lastErrorMessage:
+                'No output generated by model stream. Verify API keys in Settings or retry with another model.',
+            });
           }
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') {
@@ -780,6 +1266,57 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return resolvedThreadId;
       },
 
+      retryLastChatMessage: async () => {
+        const retry = get().lastRetryPayload;
+        if (!retry) return;
+        const msgs = get().messagesByThread[retry.threadId] ?? [];
+        const trimmedHistory =
+          msgs.length > 0 && msgs[msgs.length - 1]?.role === 'assistant'
+            ? msgs.slice(0, -1)
+            : msgs;
+        set((prev) => ({
+          lastErrorMessage: null,
+          messagesByThread: {
+            ...prev.messagesByThread,
+            [retry.threadId]: trimmedHistory,
+          },
+        }));
+        await get().sendChatMessage({
+          threadId: retry.threadId,
+          content: retry.content,
+          attachments: retry.attachments,
+          modelIdOverride: retry.modelIdOverride,
+          historyOverride: trimmedHistory.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+        });
+      },
+
+      editAndResendMessage: async (threadId, userMessageId, newContent) => {
+        const trimmed = newContent.trim();
+        if (!trimmed) return;
+        const messages = get().messagesByThread[threadId] ?? [];
+        const idx = messages.findIndex((m) => m.id === userMessageId);
+        if (idx === -1) return;
+
+        const targetUser = messages[idx];
+        const prefix = messages.slice(0, idx);
+
+        set((prev) => ({
+          messagesByThread: {
+            ...prev.messagesByThread,
+            [threadId]: prefix,
+          },
+        }));
+
+        await get().sendChatMessage({
+          threadId,
+          content: trimmed,
+          attachments: targetUser.attachments,
+        });
+      },
+
       sendCompareMessage: async ({ threadId, content, attachments = [] }) => {
         const trimmed = content.trim();
         if (!trimmed) return threadId ?? '';
@@ -789,48 +1326,46 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           state.activeAbortController.abort();
         }
 
-        const models =
-          state.compareModels.length >= 2
-            ? state.compareModels.slice(0, 3)
-            : [...DEFAULT_COMPARE_MODELS];
+        const models = state.compareModels.slice(0, 3);
         const resolvedThreadId = ensureThreadInStore(get, set, {
           threadId,
           title: trimmed,
-          modelId: models[0],
+          modelId: models[0] ?? state.activeModel,
           mode: 'compare',
         });
 
-        const compareGroupId = generateClientUuid();
         const priorMessages = get().messagesByThread[resolvedThreadId] ?? [];
+        const userMessageId = generateClientUuid();
+        const compareGroupId = generateClientUuid();
         const now = new Date().toISOString();
 
         const userMsg: UnifiedMessage = {
-          id: generateClientUuid(),
+          id: userMessageId,
           threadId: resolvedThreadId,
           role: 'user',
           content: trimmed,
           modelId: null,
-          compareGroupId,
           attachments,
           citations: [],
           createdAt: now,
         };
 
+        const columnPlaceholders: UnifiedMessage[] = models.map((modelId) => ({
+          id: generateClientUuid(),
+          threadId: resolvedThreadId,
+          role: 'assistant',
+          content: '',
+          modelId,
+          compareGroupId,
+          isSynthesized: false,
+          attachments: [],
+          citations: [],
+          createdAt: now,
+        }));
+
         const columnMessageIds = new Map<string, string>();
-        const columnPlaceholders: UnifiedMessage[] = models.map((modelId) => {
-          const id = generateClientUuid();
-          columnMessageIds.set(modelId, id);
-          return {
-            id,
-            threadId: resolvedThreadId,
-            role: 'assistant',
-            content: '',
-            modelId,
-            compareGroupId,
-            attachments: [],
-            citations: [],
-            createdAt: now,
-          };
+        models.forEach((mId, index) => {
+          columnMessageIds.set(mId, columnPlaceholders[index].id);
         });
 
         const abortController = new AbortController();
@@ -839,7 +1374,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           streamingThreadId: resolvedThreadId,
           activeAbortController: abortController,
           lastErrorMessage: null,
-          lastFallbackNotice: null,
           messagesByThread: {
             ...prev.messagesByThread,
             [resolvedThreadId]: [
@@ -858,14 +1392,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             body: JSON.stringify({
               threadId: resolvedThreadId,
               workspaceId: get().activeWorkspaceId,
-              models,
               compareGroupId,
-              messages: [...priorMessages, userMsg]
-                .filter((m) => !m.isSynthesized)
-                .map((m) => ({
-                  role: m.role,
-                  content: m.content,
-                })),
+              models,
+              messages: [...priorMessages, userMsg].map((m) => ({
+                role: m.role,
+                content: m.content,
+              })),
               attachments,
               tavilyEnabled: get().tavilyEnabled,
               handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
@@ -882,111 +1414,111 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
 
           const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
+          const parser = createSseEventParser<CompareSSEEvent>();
           let sharedCitations: CitationRef[] = [];
+
+          const handleCompareEvent = (event: CompareSSEEvent) => {
+            if (event.type === 'citations') {
+              sharedCitations = event.citations;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.compareGroupId === compareGroupId &&
+                    m.role === 'assistant'
+                      ? { ...m, citations: sharedCitations }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'column-meta') {
+              const targetId = columnMessageIds.get(event.modelId);
+              if (!targetId) return;
+              const fallbackInfo = event.fallbackUsed
+                ? {
+                    requestedModelId: event.requestedModelId,
+                    resolvedModelId: event.modelId,
+                    reason: event.fallbackReason ?? 'Fallback used',
+                  }
+                : null;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === targetId
+                      ? { ...m, fallbackInfo, citations: sharedCitations }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'column-delta') {
+              const targetId = columnMessageIds.get(event.modelId);
+              if (!targetId) return;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === targetId
+                      ? { ...m, content: m.content + event.text }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'column-usage') {
+              const targetId = columnMessageIds.get(event.modelId);
+              if (!targetId) return;
+              const total =
+                event.usage.promptTokens + event.usage.completionTokens;
+              get().addSessionUsage(total, event.usage.estimatedCostUsd, {
+                modelId: event.modelId,
+                inputTokens: event.usage.promptTokens,
+                outputTokens: event.usage.completionTokens,
+              });
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === targetId ? { ...m, tokenUsage: event.usage } : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'column-error') {
+              const targetId = columnMessageIds.get(event.modelId);
+              if (!targetId) return;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === targetId
+                      ? { ...m, content: `Error: ${event.message}` }
+                      : m
+                  ),
+                },
+              }));
+            }
+          };
 
           while (true) {
             const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const frames = buffer.split('\n\n');
-            buffer = frames.pop() ?? '';
-
-            for (const frame of frames) {
-              const line = frame
-                .split('\n')
-                .find((l) => l.startsWith('data: '));
-              if (!line) continue;
-
-              const event = JSON.parse(line.slice(6)) as CompareSSEEvent;
-              if (event.type === 'citations') {
-                sharedCitations = event.citations;
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.compareGroupId === compareGroupId &&
-                      m.role === 'assistant'
-                        ? { ...m, citations: sharedCitations }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'column-meta') {
-                const targetId = columnMessageIds.get(event.modelId);
-                if (!targetId) continue;
-                const fallbackInfo = event.fallbackUsed
-                  ? {
-                      requestedModelId: event.requestedModelId,
-                      resolvedModelId: event.modelId,
-                      reason: event.fallbackReason ?? 'Fallback used',
-                    }
-                  : null;
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === targetId
-                        ? { ...m, fallbackInfo, citations: sharedCitations }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'column-delta') {
-                const targetId = columnMessageIds.get(event.modelId);
-                if (!targetId) continue;
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === targetId
-                        ? { ...m, content: m.content + event.text }
-                        : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'column-usage') {
-                const targetId = columnMessageIds.get(event.modelId);
-                if (!targetId) continue;
-                set((prev) => ({
-                  sessionTokens:
-                    prev.sessionTokens +
-                    event.usage.promptTokens +
-                    event.usage.completionTokens,
-                  sessionCostUsd:
-                    prev.sessionCostUsd + event.usage.estimatedCostUsd,
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === targetId ? { ...m, tokenUsage: event.usage } : m
-                    ),
-                  },
-                }));
-              } else if (event.type === 'column-error') {
-                const targetId = columnMessageIds.get(event.modelId);
-                if (!targetId) continue;
-                set((prev) => ({
-                  messagesByThread: {
-                    ...prev.messagesByThread,
-                    [resolvedThreadId]: (
-                      prev.messagesByThread[resolvedThreadId] ?? []
-                    ).map((m) =>
-                      m.id === targetId
-                        ? { ...m, content: `Error: ${event.message}` }
-                        : m
-                    ),
-                  },
-                }));
+            if (done) {
+              for (const flushedEvent of parser.flush()) {
+                handleCompareEvent(flushedEvent);
+              }
+              break;
+            }
+            if (value) {
+              for (const event of parser.push(value)) {
+                handleCompareEvent(event);
               }
             }
           }
@@ -1070,13 +1602,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               createdAt: new Date().toISOString(),
             };
 
+            if (data.message.tokenUsage) {
+              const u = data.message.tokenUsage;
+              get().addSessionUsage(
+                u.promptTokens + u.completionTokens,
+                u.estimatedCostUsd,
+                {
+                  modelId: data.message.modelId,
+                  inputTokens: u.promptTokens,
+                  outputTokens: u.completionTokens,
+                }
+              );
+            }
+
             set((prev) => ({
-              sessionTokens:
-                prev.sessionTokens +
-                (data.message?.tokenUsage
-                  ? data.message.tokenUsage.promptTokens +
-                    data.message.tokenUsage.completionTokens
-                  : 0),
               messagesByThread: {
                 ...prev.messagesByThread,
                 [threadId]: [
@@ -1159,7 +1698,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           isCanvasOpen: state.isCanvasOpen,
           tavilyEnabled: state.tavilyEnabled,
           activeWorkspaceId: state.activeWorkspaceId,
+          workspaces: state.workspaces,
           hasCompletedOnboarding: state.hasCompletedOnboarding,
+          ambientMotion: state.ambientMotion,
+          accentPreset: state.accentPreset,
           drafts: state.drafts,
           threads: state.threads,
           messagesByThread: sanitizedMessages,

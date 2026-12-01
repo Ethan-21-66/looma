@@ -1,6 +1,12 @@
-import type { ModelDefinition } from '@/types/ai';
+import type {
+  AIProvider,
+  AttachmentRef,
+  CustomModelItem,
+  ModelDefinition,
+} from '@/types/ai';
 import type { ThreadMode } from '@/types/database';
 
+export const AUTO_ROUTE_MODEL_ID = 'auto';
 export const DEFAULT_MODEL_ID = 'gemini-2.5-pro';
 export const DEFAULT_COMPARE_MODELS: [string, string] = [
   'gemini-2.5-pro',
@@ -8,6 +14,22 @@ export const DEFAULT_COMPARE_MODELS: [string, string] = [
 ];
 
 export const MODEL_CATALOG: ModelDefinition[] = [
+  {
+    id: AUTO_ROUTE_MODEL_ID,
+    name: 'Auto-Route (Smart)',
+    provider: 'gemini',
+    iconPath: '/icons/looma.svg',
+    contextWindow: 1_000_000,
+    inputCostPer1M: 0.5,
+    outputCostPer1M: 3.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat'],
+    badge: 'Smart',
+    description:
+      'Automatically picks the fastest or deepest configured model per prompt.',
+    isAutoRoute: true,
+  },
   {
     id: 'gemini-2.5-pro',
     name: 'Gemini 2.5 Pro',
@@ -51,6 +73,20 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     description: 'Precision software architecture, prose, and artifact editing.',
   },
   {
+    id: 'claude-3-5-haiku-latest',
+    name: 'Claude 3.5 Haiku',
+    provider: 'anthropic',
+    iconPath: '/icons/anthropic.svg',
+    contextWindow: 200_000,
+    inputCostPer1M: 0.8,
+    outputCostPer1M: 4.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Fast',
+    description: 'High-throughput coding assistance and quick summaries.',
+  },
+  {
     id: 'gpt-4o',
     name: 'GPT-4o',
     provider: 'openai',
@@ -64,10 +100,24 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     description: 'Balanced omni-modal reasoning and tool use.',
   },
   {
+    id: 'gpt-4o-mini',
+    name: 'GPT-4o Mini',
+    provider: 'openai',
+    iconPath: '/icons/openai.svg',
+    contextWindow: 128_000,
+    inputCostPer1M: 0.15,
+    outputCostPer1M: 0.6,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Fast',
+    description: 'Cost-efficient multimodal chat and structured extraction.',
+  },
+  {
     id: 'deepseek/deepseek-r1',
     name: 'DeepSeek R1',
     provider: 'openrouter',
-    iconPath: '/icons/openrouter.svg',
+    iconPath: '/icons/deepseek.svg',
     contextWindow: 128_000,
     inputCostPer1M: 0.55,
     outputCostPer1M: 2.19,
@@ -76,6 +126,20 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     modes: ['chat', 'compare'],
     badge: 'Reasoning',
     description: 'Open-weights step-by-step reasoning via OpenRouter.',
+  },
+  {
+    id: 'meta-llama/llama-3.3-70b-instruct',
+    name: 'Llama 3.3 70B',
+    provider: 'openrouter',
+    iconPath: '/icons/openrouter.svg',
+    contextWindow: 128_000,
+    inputCostPer1M: 0.12,
+    outputCostPer1M: 0.3,
+    supportsVision: false,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Open',
+    description: 'Fast open-weights general assistant via OpenRouter.',
   },
   {
     id: 'kling-v1.6',
@@ -95,26 +159,145 @@ export const MODEL_CATALOG: ModelDefinition[] = [
 
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
   'gemini-2.5-pro': ['gemini-2.5-flash', 'claude-sonnet-4', 'gpt-4o'],
-  'gemini-2.5-flash': ['gemini-2.5-pro', 'gpt-4o'],
-  'claude-sonnet-4': ['gemini-2.5-pro', 'gpt-4o'],
-  'gpt-4o': ['gemini-2.5-pro', 'claude-sonnet-4'],
-  'deepseek/deepseek-r1': ['gemini-2.5-pro', 'gemini-2.5-flash'],
+  'gemini-2.5-flash': ['gemini-2.5-pro', 'gpt-4o-mini', 'gpt-4o'],
+  'claude-sonnet-4': ['gemini-2.5-flash', 'gemini-2.5-pro', 'gpt-4o'],
+  'claude-3-5-haiku-latest': ['gemini-2.5-flash', 'claude-sonnet-4', 'gpt-4o-mini'],
+  'gpt-4o': ['gemini-2.5-flash', 'gemini-2.5-pro', 'claude-sonnet-4'],
+  'gpt-4o-mini': ['gemini-2.5-flash', 'gpt-4o'],
+  'deepseek/deepseek-r1': ['gemini-2.5-flash', 'gemini-2.5-pro', 'claude-sonnet-4'],
+  'meta-llama/llama-3.3-70b-instruct': ['gemini-2.5-flash', 'gpt-4o-mini'],
   'kling-v1.6': [],
 };
 
-export function getModelById(modelId: string): ModelDefinition | undefined {
-  return MODEL_CATALOG.find((model) => model.id === modelId);
+export function customModelToDefinition(item: CustomModelItem): ModelDefinition {
+  return {
+    id: item.id,
+    name: item.displayName,
+    provider: 'custom',
+    iconPath: '/icons/openrouter.svg',
+    contextWindow: item.contextWindow,
+    inputCostPer1M: 0,
+    outputCostPer1M: 0,
+    supportsVision: item.supportsVision,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: item.providerName,
+    description: `Custom OpenAI-compatible model (${item.modelSlug}) via ${item.providerName}.`,
+    customProviderId: item.providerId,
+    customBaseUrl: item.baseUrl,
+    customModelSlug: item.modelSlug,
+    customProviderName: item.providerName,
+  };
 }
 
-export function getModelsByMode(mode: ThreadMode): ModelDefinition[] {
-  return MODEL_CATALOG.filter((model) => model.modes.includes(mode));
+export function getModelById(
+  modelId: string,
+  customModels: CustomModelItem[] = []
+): ModelDefinition | undefined {
+  const builtin = MODEL_CATALOG.find((model) => model.id === modelId);
+  if (builtin) return builtin;
+
+  const custom = customModels.find(
+    (item) => item.id === modelId || item.modelSlug === modelId
+  );
+  return custom ? customModelToDefinition(custom) : undefined;
+}
+
+export function getModelsByMode(
+  mode: ThreadMode,
+  customModels: CustomModelItem[] = []
+): ModelDefinition[] {
+  const builtin = MODEL_CATALOG.filter(
+    (model) => model.modes.includes(mode) && !(mode === 'compare' && model.isAutoRoute)
+  );
+  if (mode === 'studio') return builtin;
+  return [...builtin, ...customModels.map(customModelToDefinition)];
 }
 
 export function getFallbackChain(modelId: string): ModelDefinition[] {
-  const fallbackIds = MODEL_FALLBACK_CHAINS[modelId] ?? [DEFAULT_MODEL_ID];
+  const fallbackIds = MODEL_FALLBACK_CHAINS[modelId] ?? [
+    'gemini-2.5-flash',
+    DEFAULT_MODEL_ID,
+    'claude-sonnet-4',
+    'gpt-4o',
+  ];
   return fallbackIds
     .map((id) => getModelById(id))
-    .filter((model): model is ModelDefinition => Boolean(model));
+    .filter((model): model is ModelDefinition => Boolean(model && !model.isAutoRoute));
+}
+
+export function selectSmartRouteModel(params: {
+  promptText: string;
+  attachments?: AttachmentRef[];
+  availableProviders?: Set<AIProvider>;
+}): { modelId: string; reason: string } {
+  const lower = params.promptText.toLowerCase();
+  const hasImages = (params.attachments ?? []).some((att) =>
+    att.type.startsWith('image/')
+  );
+  const available = params.availableProviders;
+
+  const isComplexCodingOrDesign =
+    params.promptText.length > 320 ||
+    params.promptText.includes('```') ||
+    /\b(architect|architecture|refactor|debug|typescript|sql|algorithm|compare|design|system diagram|optimize)\b/.test(
+      lower
+    );
+
+  const isComplexReasoning =
+    /\b(proof|math|theorem|step-by-step|reason|analyze|tradeoff)\b/.test(lower);
+
+  const pickAvailable = (
+    preferredOrder: string[],
+    fallbackId: string
+  ): string => {
+    if (!available || available.size === 0) return preferredOrder[0] ?? fallbackId;
+    for (const candidateId of preferredOrder) {
+      const def = getModelById(candidateId);
+      if (def && available.has(def.provider)) {
+        return def.id;
+      }
+    }
+    return fallbackId;
+  };
+
+  if (hasImages) {
+    return {
+      modelId: pickAvailable(
+        ['gemini-2.5-pro', 'gpt-4o', 'claude-sonnet-4', 'gemini-2.5-flash'],
+        'gemini-2.5-pro'
+      ),
+      reason: 'Selected multimodal vision flagship for attached imagery.',
+    };
+  }
+
+  if (isComplexCodingOrDesign) {
+    return {
+      modelId: pickAvailable(
+        ['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4o', 'gemini-2.5-flash'],
+        'gemini-2.5-pro'
+      ),
+      reason: 'Selected deep engineering model for complex code or architecture.',
+    };
+  }
+
+  if (isComplexReasoning) {
+    return {
+      modelId: pickAvailable(
+        ['gemini-2.5-pro', 'deepseek/deepseek-r1', 'claude-sonnet-4', 'gpt-4o'],
+        'gemini-2.5-pro'
+      ),
+      reason: 'Selected reasoning flagship for analytical depth.',
+    };
+  }
+
+  return {
+    modelId: pickAvailable(
+      ['gemini-2.5-flash', 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'gemini-2.5-pro'],
+      'gemini-2.5-flash'
+    ),
+    reason: 'Selected low-latency fast model for snappy conversational turn.',
+  };
 }
 
 export function estimateCostUsd(

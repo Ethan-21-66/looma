@@ -9,14 +9,15 @@ import { getModelById } from '@/lib/ai/registry';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export function ThreadStage({ threadId }: { threadId: string }) {
-  const { activeModel, threads, setActiveThreadId } = useWorkspaceStore();
+  const { activeModel, customModels, threads, setActiveThreadId } =
+    useWorkspaceStore();
 
   useEffect(() => {
     setActiveThreadId(threadId);
   }, [setActiveThreadId, threadId]);
 
   const currentThread = threads.find((t) => t.id === threadId);
-  const activeModelDef = getModelById(activeModel);
+  const activeModelDef = getModelById(activeModel, customModels);
 
   return (
     <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">

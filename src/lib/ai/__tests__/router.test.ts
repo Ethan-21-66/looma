@@ -136,4 +136,72 @@ describe('AI Router & Automatic Fallback', () => {
       })
     ).rejects.toThrow(/All configured AI providers failed/i);
   });
+
+  it('triggers multi-tier fallback to gemini-2.5-flash when primary emits empty stream', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
+
+    const emptyPrimaryFactory: StreamFactory = ({ modelDef }) => {
+      if (modelDef.id === 'gemini-2.5-pro') {
+        return {
+          textStream: {
+            async *[Symbol.asyncIterator]() {
+              // Emits nothing (simulates AI SDK NoOutputGeneratedError)
+            },
+          },
+          getUsage: async () => ({
+            promptTokens: 0,
+            completionTokens: 0,
+            estimatedCostUsd: 0,
+          }),
+        };
+      }
+
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'Recovered via Flash';
+          },
+        },
+        getUsage: async () => ({
+          promptTokens: 10,
+          completionTokens: 4,
+          estimatedCostUsd: 0.00001,
+        }),
+      };
+    };
+
+    const result = await streamWithFallback({
+      requestedModelId: 'gemini-2.5-pro',
+      messages: [{ role: 'user', content: 'Hello' }],
+      streamFactory: emptyPrimaryFactory,
+    });
+
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.modelId).toBe('gemini-2.5-flash');
+    expect(result.fallbackReason).toContain('without emitting');
+
+    let text = '';
+    for await (const chunk of result.textStream) {
+      text += chunk;
+    }
+    expect(text).toBe('Recovered via Flash');
+  });
+
+  it('supports Auto-Route selection for coding/architecture prompts', async () => {
+    const result = await streamWithFallback({
+      requestedModelId: 'auto',
+      messages: [
+        {
+          role: 'user',
+          content: 'Architect a distributed TypeScript SQL rate limiter',
+        },
+      ],
+    });
+
+    expect(result.autoRouted).toBe(true);
+    expect(result.keySource).toBe('mock');
+    expect(['claude-sonnet-4', 'gemini-2.5-pro', 'gpt-4o']).toContain(
+      result.modelId
+    );
+  });
 });

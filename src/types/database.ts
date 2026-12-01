@@ -136,6 +136,31 @@ export type PromptPresetRow = {
   created_at: string;
 };
 
+export type CustomProviderRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  base_url: string;
+  encrypted_key: string | null;
+  iv: string | null;
+  auth_tag: string | null;
+  key_hint: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CustomModelRow = {
+  id: string;
+  provider_id: string;
+  user_id: string;
+  model_slug: string;
+  display_name: string;
+  context_window: number;
+  supports_vision: boolean;
+  is_enabled: boolean;
+  created_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -377,6 +402,60 @@ export type Database = {
           title?: string;
           prompt_template?: string;
           preferred_model?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      custom_providers: {
+        Row: CustomProviderRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          base_url: string;
+          encrypted_key?: string | null;
+          iv?: string | null;
+          auth_tag?: string | null;
+          key_hint?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          base_url?: string;
+          encrypted_key?: string | null;
+          iv?: string | null;
+          auth_tag?: string | null;
+          key_hint?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      custom_models: {
+        Row: CustomModelRow;
+        Insert: {
+          id?: string;
+          provider_id: string;
+          user_id: string;
+          model_slug: string;
+          display_name: string;
+          context_window?: number;
+          supports_vision?: boolean;
+          is_enabled?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          provider_id?: string;
+          user_id?: string;
+          model_slug?: string;
+          display_name?: string;
+          context_window?: number;
+          supports_vision?: boolean;
+          is_enabled?: boolean;
           created_at?: string;
         };
         Relationships: [];

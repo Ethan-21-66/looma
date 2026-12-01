@@ -3,6 +3,7 @@
 import { Code2, FileText, GitBranch, Layers, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -92,9 +93,16 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
       <ScrollArea className="flex-1 p-4">
         {activeArtifact ? (
           <div className="space-y-4">
-            <CanvasPreview artifact={activeArtifact} />
+            <LocalErrorBoundary
+              title="Artifact Preview Fallback"
+              description="This HTML, code, or Mermaid preview encountered a rendering issue."
+            >
+              <CanvasPreview artifact={activeArtifact} />
+            </LocalErrorBoundary>
             <VersionSlider artifact={activeArtifact} />
-            <CanvasEditor artifact={activeArtifact} />
+            <LocalErrorBoundary title="Canvas Editor Fallback">
+              <CanvasEditor artifact={activeArtifact} />
+            </LocalErrorBoundary>
           </div>
         ) : (
           <div className="flex min-h-[360px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/40 p-6 text-center">

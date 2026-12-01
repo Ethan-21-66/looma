@@ -1,13 +1,25 @@
 'use client';
 
-import { type ReactNode, Suspense } from 'react';
+import { type ReactNode, Suspense, useEffect } from 'react';
+import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { AmbientBackground } from './AmbientBackground';
+import { CommandPalette } from './CommandPalette';
+import { FeatureTour } from './FeatureTour';
 import { LeftRail } from './LeftRail';
 import { LivingCanvas } from './LivingCanvas';
 import { TopBar } from './TopBar';
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const hydrateFromServer = useWorkspaceStore((s) => s.hydrateFromServer);
+
+  useEffect(() => {
+    void hydrateFromServer();
+  }, [hydrateFromServer]);
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-screen w-full overflow-hidden bg-transparent text-foreground">
+      <AmbientBackground />
+
       {/* Pane 1: Collapsible Left Rail */}
       <Suspense
         fallback={
@@ -33,6 +45,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       {/* Pane 3: Slide-over Living Canvas Drawer */}
       <LivingCanvas />
+
+      {/* Global Interactive Overlays */}
+      <CommandPalette />
+      <FeatureTour />
     </div>
   );
 }

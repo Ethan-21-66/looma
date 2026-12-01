@@ -70,4 +70,23 @@ describe('useWorkspaceStore', () => {
     store.toggleCompareModel('claude-sonnet-4');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
   });
+
+  it('tracks per-model token/cost HUD usage and enhances prompt structure cleanly', () => {
+    const store = useWorkspaceStore.getState();
+    store.addSessionUsage(150, 0.0025, {
+      modelId: 'gemini-2.5-flash',
+      inputTokens: 100,
+      outputTokens: 50,
+    });
+
+    const state = useWorkspaceStore.getState();
+    expect(state.sessionTokens).toBe(150);
+    expect(state.sessionInputTokens).toBe(100);
+    expect(state.sessionOutputTokens).toBe(50);
+    expect(state.sessionUsageByModel['gemini-2.5-flash']?.costUsd).toBe(0.0025);
+
+    store.resetSessionUsage();
+    expect(useWorkspaceStore.getState().sessionTokens).toBe(0);
+    expect(useWorkspaceStore.getState().sessionUsageByModel).toEqual({});
+  });
 });

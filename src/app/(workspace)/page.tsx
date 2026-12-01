@@ -13,35 +13,36 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
-import { OnboardingModal } from '@/components/shell/OnboardingModal';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const STARTER_CARDS = [
   {
     title: 'Split Compare Critique',
     description: 'Benchmark Gemini 2.5 Pro vs Claude Sonnet 4 on an API design.',
-    prompt: '/compare Design a rate-limiting strategy for multi-tenant SSE streams.',
+    prompt:
+      '/compare Design a rate-limiting strategy for multi-tenant SSE streams.',
     icon: Columns2,
     mode: 'compare' as const,
   },
   {
     title: 'Living Canvas Prototype',
     description: 'Draft an interactive React dashboard or Mermaid system diagram.',
-    prompt: '/canvas Build a Mermaid sequence diagram for Clerk JWT + Supabase RLS.',
+    prompt:
+      '/canvas Build a Mermaid sequence diagram for Clerk JWT + Supabase RLS.',
     icon: FileCode2,
     mode: 'chat' as const,
   },
   {
     title: 'Web-Grounded Brief',
     description: 'Research current benchmarks with real-time Tavily citations.',
-    prompt: 'Summarize the latest multimodal context window benchmarks with citations.',
+    prompt:
+      'Summarize the latest multimodal context window benchmarks with citations.',
     icon: Globe,
     mode: 'chat' as const,
   },
 ];
 
 export default function NewThreadPage() {
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [previewSkeleton, setPreviewSkeleton] = useState(false);
   const {
     mode,
@@ -50,14 +51,15 @@ export default function NewThreadPage() {
     setMode,
     setCanvasOpen,
     setTavilyEnabled,
+    startFeatureTour,
   } = useWorkspaceStore();
 
   useEffect(() => {
     if (!hasCompletedOnboarding) {
-      const timer = setTimeout(() => setOnboardingOpen(true), 250);
+      const timer = setTimeout(() => startFeatureTour(0), 300);
       return () => clearTimeout(timer);
     }
-  }, [hasCompletedOnboarding]);
+  }, [hasCompletedOnboarding, startFeatureTour]);
 
   const handleStarterClick = (card: (typeof STARTER_CARDS)[number]) => {
     setMode(card.mode);
@@ -104,10 +106,10 @@ export default function NewThreadPage() {
                 key={card.title}
                 type="button"
                 onClick={() => handleStarterClick(card)}
-                className="group flex flex-col items-start rounded-xl border border-border bg-card p-4 text-left transition-all hover:border-primary/50 hover:shadow-sm"
+                className="group flex flex-col items-start rounded-xl border border-border/80 bg-card/80 p-4 text-left backdrop-blur-md transition-all hover:border-primary/50 hover:shadow-sm"
               >
                 <div className="mb-2.5 flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                  <Icon className="size-4" />
+                  <Icon className="size-4" strokeWidth={1.75} />
                 </div>
                 <span className="text-sm font-medium">{card.title}</span>
                 <span className="mt-1 text-xs leading-relaxed text-muted-foreground">
@@ -118,16 +120,16 @@ export default function NewThreadPage() {
           })}
         </div>
 
-        {/* Utility Bar for Slice 1 Verification */}
+        {/* Utility Bar */}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setOnboardingOpen(true)}
+            onClick={() => startFeatureTour(0)}
             className="gap-1.5 text-xs"
           >
             <Wand2 className="size-3.5 text-primary" />
-            3-Step Tour
+            5-Step Feature Tour
           </Button>
           <Button
             variant="outline"
@@ -144,7 +146,9 @@ export default function NewThreadPage() {
             onClick={() => setPreviewSkeleton((prev) => !prev)}
             className="text-xs text-muted-foreground"
           >
-            {previewSkeleton ? 'Show Live Composer' : 'Preview Composer Skeleton'}
+            {previewSkeleton
+              ? 'Show Live Composer'
+              : 'Preview Composer Skeleton'}
           </Button>
         </div>
       </div>
@@ -153,8 +157,6 @@ export default function NewThreadPage() {
       <div className="pt-2">
         <UnifiedComposer threadKey="new" isLoading={previewSkeleton} />
       </div>
-
-      <OnboardingModal open={onboardingOpen} onOpenChange={setOnboardingOpen} />
     </div>
   );
 }

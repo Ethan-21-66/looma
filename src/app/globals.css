@@ -124,6 +124,89 @@
   --sidebar-ring: #6366f1;
 }
 
+/* User-Selectable Accent Presets */
+[data-accent='emerald-matrix'] {
+  --primary: #10b981;
+  --ring: #10b981;
+  --sidebar-primary: #10b981;
+  --sidebar-ring: #10b981;
+}
+
+[data-accent='sunset-amber'] {
+  --primary: #f59e0b;
+  --ring: #f59e0b;
+  --sidebar-primary: #f59e0b;
+  --sidebar-ring: #f59e0b;
+}
+
+[data-accent='monochrome-pro'] {
+  --primary: #64748b;
+  --ring: #64748b;
+  --sidebar-primary: #64748b;
+  --sidebar-ring: #64748b;
+}
+
+@keyframes looma-orb-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+  }
+}
+
+@keyframes looma-orb-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-5vw, -2vh, 0) scale(1.06);
+  }
+}
+
+@keyframes looma-orb-drift-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2vw, -4vh, 0) scale(1.05);
+  }
+}
+
+.looma-orb-a {
+  animation: looma-orb-drift-a 24s ease-in-out infinite;
+  will-change: transform;
+}
+
+.looma-orb-b {
+  animation: looma-orb-drift-b 30s ease-in-out infinite;
+  will-change: transform;
+}
+
+.looma-orb-c {
+  animation: looma-orb-drift-c 36s ease-in-out infinite;
+  will-change: transform;
+}
+
+.looma-dot-grid {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 12%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .looma-orb-a,
+  .looma-orb-b,
+  .looma-orb-c {
+    animation: none !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

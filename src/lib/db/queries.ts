@@ -1,11 +1,17 @@
 import type {
   AttachmentRef,
   CitationRef,
+  CustomModelItem,
+  CustomProviderItem,
   HandoffLedger,
   TokenUsage,
+  WorkspaceItem,
 } from '@/types/ai';
 import type {
   ApiKeyProvider,
+  CustomModelRow,
+  CustomProviderRow,
+  Database,
   DocumentChunkRow,
   Json,
   MessageRow,
@@ -64,6 +70,8 @@ const mockStorageFiles = new Map<
   { contentType: string; bytes: Uint8Array }
 >();
 const mockDocumentChunks = new Map<string, DocumentChunkRow[]>();
+const mockCustomProviders = new Map<string, CustomProviderRow[]>();
+const mockCustomModels = new Map<string, CustomModelRow[]>();
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -77,6 +85,8 @@ export function resetMockDbForTests(): void {
   mockEncryptedKeyRows.clear();
   mockStorageFiles.clear();
   mockDocumentChunks.clear();
+  mockCustomProviders.clear();
+  mockCustomModels.clear();
 }
 
 export function setMockUserApiKeyForTests(
@@ -291,6 +301,7 @@ export async function ensureThreadExists(params: {
   mode?: ThreadMode;
   title?: string;
 }): Promise<ThreadRow> {
+  await ensureUserBootstrap(params.userId);
   const now = new Date().toISOString();
   const threadId = params.threadId ?? crypto.randomUUID();
   const admin = createAdminSupabaseClient();
@@ -722,4 +733,712 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
       timestamp,
     };
   }
+}
+
+const DEFAULT_WORKSPACE_SEEDS: Array<{
+  slug: string;
+  name: string;
+  icon: string;
+  color: string;
+  systemPrompt: string;
+  sortOrder: number;
+}> = [
+  {
+    slug: 'general',
+    name: 'General',
+    icon: 'folder',
+    color: '#6366F1',
+    systemPrompt: 'Provide clear, well-structured, concise answers.',
+    sortOrder: 0,
+  },
+  {
+    slug: 'engineering',
+    name: 'Engineering',
+    icon: 'code',
+    color: '#10B981',
+    systemPrompt:
+      'Focus on clean architecture, type-safe production code, edge cases, and verifiable commands.',
+    sortOrder: 1,
+  },
+  {
+    slug: 'research',
+    name: 'Research',
+    icon: 'compass',
+    color: '#F59E0B',
+    systemPrompt:
+      'Prioritize verified facts, compare tradeoffs objectively, and cite sources clearly.',
+    sortOrder: 2,
+  },
+];
+
+function toWorkspaceItem(row: WorkspaceRow): WorkspaceItem {
+  return {
+    id: row.id,
+    name: row.name,
+    icon: row.icon,
+    color: row.color,
+    systemPrompt: row.system_prompt,
+    sortOrder: row.sort_order,
+  };
+}
+
+export async function ensureUserBootstrap(
+  userId: string,
+  email?: string | null
+): Promise<WorkspaceItem[]> {
+  const safeEmail = email || `${userId}@local.looma.dev`;
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    if (!mockProfiles.has(userId)) {
+      mockProfiles.set(userId, {
+        id: userId,
+        email: safeEmail,
+        full_name: null,
+        avatar_url: null,
+        onboarding_completed: false,
+        default_model: 'gemini-2.5-pro',
+        created_at: now,
+        updated_at: now,
+      });
+    }
+    const existingWs = mockWorkspaces.get(userId) ?? [];
+    if (existingWs.length === 0) {
+      const seeded: WorkspaceRow[] = DEFAULT_WORKSPACE_SEEDS.map((seed) => ({
+        id: `ws-${seed.slug}`,
+        user_id: userId,
+        name: seed.name,
+        icon: seed.icon,
+        color: seed.color,
+        system_prompt: seed.systemPrompt,
+        sort_order: seed.sortOrder,
+        created_at: now,
+        updated_at: now,
+      }));
+      mockWorkspaces.set(userId, seeded);
+      return seeded.map(toWorkspaceItem);
+    }
+    return existingWs.map(toWorkspaceItem);
+  }
+
+  try {
+    await admin.from('profiles').upsert(
+      {
+        id: userId,
+        email: safeEmail,
+      },
+      { onConflict: 'id', ignoreDuplicates: true }
+    );
+
+    const { data: existingWs } = await admin
+      .from('workspaces')
+      .select('*')
+      .eq('user_id', userId)
+      .order('sort_order', { ascending: true });
+
+    if (existingWs && existingWs.length > 0) {
+      return existingWs.map(toWorkspaceItem);
+    }
+
+    const { data: inserted } = await admin
+      .from('workspaces')
+      .insert(
+        DEFAULT_WORKSPACE_SEEDS.map((seed) => ({
+          user_id: userId,
+          name: seed.name,
+          icon: seed.icon,
+          color: seed.color,
+          system_prompt: seed.systemPrompt,
+          sort_order: seed.sortOrder,
+        }))
+      )
+      .select('*');
+
+    return (inserted ?? []).map(toWorkspaceItem);
+  } catch (err) {
+    console.warn('ensureUserBootstrap soft-failed:', err);
+    return DEFAULT_WORKSPACE_SEEDS.map((seed) => ({
+      id: `ws-${seed.slug}`,
+      name: seed.name,
+      icon: seed.icon,
+      color: seed.color,
+      systemPrompt: seed.systemPrompt,
+      sortOrder: seed.sortOrder,
+    }));
+  }
+}
+
+export async function listUserWorkspaces(
+  userId: string,
+  email?: string | null
+): Promise<WorkspaceItem[]> {
+  return ensureUserBootstrap(userId, email);
+}
+
+export async function createUserWorkspace(params: {
+  userId: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  systemPrompt?: string | null;
+}): Promise<WorkspaceItem> {
+  await ensureUserBootstrap(params.userId);
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockWorkspaces.get(params.userId) ?? [];
+    const created: WorkspaceRow = {
+      id: `ws-${crypto.randomUUID().slice(0, 8)}`,
+      user_id: params.userId,
+      name: params.name.trim(),
+      icon: params.icon ?? 'folder',
+      color: params.color ?? '#6366F1',
+      system_prompt: params.systemPrompt ?? null,
+      sort_order: existing.length,
+      created_at: now,
+      updated_at: now,
+    };
+    mockWorkspaces.set(params.userId, [...existing, created]);
+    return toWorkspaceItem(created);
+  }
+
+  const { data: existing } = await admin
+    .from('workspaces')
+    .select('id')
+    .eq('user_id', params.userId);
+
+  const { data, error } = await admin
+    .from('workspaces')
+    .insert({
+      user_id: params.userId,
+      name: params.name.trim(),
+      icon: params.icon ?? 'folder',
+      color: params.color ?? '#6366F1',
+      system_prompt: params.systemPrompt ?? null,
+      sort_order: existing?.length ?? 0,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Failed to create workspace: ${error?.message ?? 'unknown'}`);
+  }
+
+  return toWorkspaceItem(data);
+}
+
+export async function updateUserWorkspace(params: {
+  userId: string;
+  workspaceId: string;
+  name?: string;
+  icon?: string;
+  color?: string;
+  systemPrompt?: string | null;
+}): Promise<WorkspaceItem | null> {
+  const admin = createAdminSupabaseClient();
+  const now = new Date().toISOString();
+
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockWorkspaces.get(params.userId) ?? [];
+    let updatedItem: WorkspaceRow | null = null;
+    const next = existing.map((ws) => {
+      if (ws.id !== params.workspaceId) return ws;
+      updatedItem = {
+        ...ws,
+        name: params.name !== undefined ? params.name.trim() : ws.name,
+        icon: params.icon ?? ws.icon,
+        color: params.color ?? ws.color,
+        system_prompt:
+          params.systemPrompt !== undefined
+            ? params.systemPrompt
+            : ws.system_prompt,
+        updated_at: now,
+      };
+      return updatedItem;
+    });
+    mockWorkspaces.set(params.userId, next);
+    return updatedItem ? toWorkspaceItem(updatedItem) : null;
+  }
+
+  const patch: Database['public']['Tables']['workspaces']['Update'] = {};
+  if (params.name !== undefined) patch.name = params.name.trim();
+  if (params.icon !== undefined) patch.icon = params.icon;
+  if (params.color !== undefined) patch.color = params.color;
+  if (params.systemPrompt !== undefined) {
+    patch.system_prompt = params.systemPrompt;
+  }
+
+  const { data, error } = await admin
+    .from('workspaces')
+    .update(patch)
+    .eq('id', params.workspaceId)
+    .eq('user_id', params.userId)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to update workspace: ${error.message}`);
+  }
+  return data ? toWorkspaceItem(data) : null;
+}
+
+export async function deleteUserWorkspace(
+  userId: string,
+  workspaceId: string
+): Promise<void> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockWorkspaces.get(userId) ?? [];
+    mockWorkspaces.set(
+      userId,
+      existing.filter((ws) => ws.id !== workspaceId)
+    );
+    return;
+  }
+
+  const { error } = await admin
+    .from('workspaces')
+    .delete()
+    .eq('id', workspaceId)
+    .eq('user_id', userId);
+
+  if (error) {
+    throw new Error(`Failed to delete workspace: ${error.message}`);
+  }
+}
+
+export async function listUserThreads(userId: string): Promise<ThreadRow[]> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return Array.from(mockThreads.values())
+      .filter((t) => t.user_id === userId)
+      .sort((a, b) => {
+        if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+        return b.updated_at.localeCompare(a.updated_at);
+      });
+  }
+
+  const { data, error } = await admin
+    .from('threads')
+    .select('*')
+    .eq('user_id', userId)
+    .order('is_pinned', { ascending: false })
+    .order('updated_at', { ascending: false });
+
+  if (error || !data) return [];
+  return data;
+}
+
+export async function updateUserThread(params: {
+  userId: string;
+  threadId: string;
+  title?: string;
+  isPinned?: boolean;
+  workspaceId?: string | null;
+  activeModel?: string;
+  mode?: ThreadMode;
+}): Promise<ThreadRow | null> {
+  const admin = createAdminSupabaseClient();
+  const now = new Date().toISOString();
+
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+    const existing = mockThreads.get(params.threadId);
+    if (!existing || existing.user_id !== params.userId) return null;
+    const updated: ThreadRow = {
+      ...existing,
+      title: params.title !== undefined ? params.title.trim() : existing.title,
+      is_pinned:
+        params.isPinned !== undefined ? params.isPinned : existing.is_pinned,
+      workspace_id:
+        params.workspaceId !== undefined
+          ? params.workspaceId
+          : existing.workspace_id,
+      active_model: params.activeModel ?? existing.active_model,
+      mode: params.mode ?? existing.mode,
+      updated_at: now,
+    };
+    mockThreads.set(params.threadId, updated);
+    return updated;
+  }
+
+  const patch: Database['public']['Tables']['threads']['Update'] = {};
+  if (params.title !== undefined) patch.title = params.title.trim();
+  if (params.isPinned !== undefined) patch.is_pinned = params.isPinned;
+  if (params.workspaceId !== undefined) {
+    patch.workspace_id =
+      params.workspaceId && UUID_REGEX.test(params.workspaceId)
+        ? params.workspaceId
+        : null;
+  }
+  if (params.activeModel !== undefined) patch.active_model = params.activeModel;
+  if (params.mode !== undefined) patch.mode = params.mode;
+
+  const { data, error } = await admin
+    .from('threads')
+    .update(patch)
+    .eq('id', params.threadId)
+    .eq('user_id', params.userId)
+    .select('*')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to update thread: ${error.message}`);
+  }
+  return data ?? null;
+}
+
+export async function deleteUserThread(
+  userId: string,
+  threadId: string
+): Promise<void> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(threadId)) {
+    const existing = mockThreads.get(threadId);
+    if (existing && existing.user_id === userId) {
+      mockThreads.delete(threadId);
+      mockMessages.delete(threadId);
+    }
+    return;
+  }
+
+  const { error } = await admin
+    .from('threads')
+    .delete()
+    .eq('id', threadId)
+    .eq('user_id', userId);
+
+  if (error) {
+    throw new Error(`Failed to delete thread: ${error.message}`);
+  }
+}
+
+export async function listCustomProvidersWithModels(
+  userId: string
+): Promise<CustomProviderItem[]> {
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const providers = mockCustomProviders.get(userId) ?? [];
+    const models = mockCustomModels.get(userId) ?? [];
+    return providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      baseUrl: provider.base_url,
+      keyHint: provider.key_hint,
+      hasApiKey: Boolean(provider.encrypted_key),
+      models: models
+        .filter((m) => m.provider_id === provider.id && m.is_enabled)
+        .map((m) => ({
+          id: `custom:${m.id}`,
+          providerId: provider.id,
+          providerName: provider.name,
+          baseUrl: provider.base_url,
+          modelSlug: m.model_slug,
+          displayName: m.display_name,
+          contextWindow: m.context_window,
+          supportsVision: m.supports_vision,
+          isEnabled: m.is_enabled,
+          hasApiKey: Boolean(provider.encrypted_key),
+        })),
+    }));
+  }
+
+  const [{ data: providers }, { data: models }] = await Promise.all([
+    admin
+      .from('custom_providers')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true }),
+    admin
+      .from('custom_models')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true }),
+  ]);
+
+  const safeProviders = providers ?? [];
+  const safeModels = models ?? [];
+
+  return safeProviders.map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    baseUrl: provider.base_url,
+    keyHint: provider.key_hint,
+    hasApiKey: Boolean(provider.encrypted_key),
+    models: safeModels
+      .filter((m) => m.provider_id === provider.id && m.is_enabled)
+      .map((m) => ({
+        id: `custom:${m.id}`,
+        providerId: provider.id,
+        providerName: provider.name,
+        baseUrl: provider.base_url,
+        modelSlug: m.model_slug,
+        displayName: m.display_name,
+        contextWindow: m.context_window,
+        supportsVision: m.supports_vision,
+        isEnabled: m.is_enabled,
+        hasApiKey: Boolean(provider.encrypted_key),
+      })),
+  }));
+}
+
+export async function createCustomProvider(params: {
+  userId: string;
+  name: string;
+  baseUrl: string;
+  rawApiKey?: string;
+}): Promise<CustomProviderItem> {
+  await ensureUserBootstrap(params.userId);
+  const now = new Date().toISOString();
+  const encrypted =
+    params.rawApiKey && params.rawApiKey.trim().length > 0
+      ? encryptApiKey(params.rawApiKey.trim())
+      : null;
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockCustomProviders.get(params.userId) ?? [];
+    const created: CustomProviderRow = {
+      id: crypto.randomUUID(),
+      user_id: params.userId,
+      name: params.name.trim(),
+      base_url: params.baseUrl,
+      encrypted_key: encrypted?.encryptedKey ?? null,
+      iv: encrypted?.iv ?? null,
+      auth_tag: encrypted?.authTag ?? null,
+      key_hint: encrypted?.keyHint ?? null,
+      created_at: now,
+      updated_at: now,
+    };
+    mockCustomProviders.set(params.userId, [...existing, created]);
+    return {
+      id: created.id,
+      name: created.name,
+      baseUrl: created.base_url,
+      keyHint: created.key_hint,
+      hasApiKey: Boolean(created.encrypted_key),
+      models: [],
+    };
+  }
+
+  const { data, error } = await admin
+    .from('custom_providers')
+    .insert({
+      user_id: params.userId,
+      name: params.name.trim(),
+      base_url: params.baseUrl,
+      encrypted_key: encrypted?.encryptedKey ?? null,
+      iv: encrypted?.iv ?? null,
+      auth_tag: encrypted?.authTag ?? null,
+      key_hint: encrypted?.keyHint ?? null,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to save custom provider: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return {
+    id: data.id,
+    name: data.name,
+    baseUrl: data.base_url,
+    keyHint: data.key_hint,
+    hasApiKey: Boolean(data.encrypted_key),
+    models: [],
+  };
+}
+
+export async function deleteCustomProvider(
+  userId: string,
+  providerId: string
+): Promise<void> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const providers = mockCustomProviders.get(userId) ?? [];
+    mockCustomProviders.set(
+      userId,
+      providers.filter((p) => p.id !== providerId)
+    );
+    const models = mockCustomModels.get(userId) ?? [];
+    mockCustomModels.set(
+      userId,
+      models.filter((m) => m.provider_id !== providerId)
+    );
+    return;
+  }
+
+  const { error } = await admin
+    .from('custom_providers')
+    .delete()
+    .eq('id', providerId)
+    .eq('user_id', userId);
+
+  if (error) {
+    throw new Error(`Failed to delete custom provider: ${error.message}`);
+  }
+}
+
+export async function createCustomModel(params: {
+  userId: string;
+  providerId: string;
+  modelSlug: string;
+  displayName: string;
+  contextWindow?: number;
+  supportsVision?: boolean;
+}): Promise<CustomModelItem> {
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const providers = mockCustomProviders.get(params.userId) ?? [];
+    const provider = providers.find((p) => p.id === params.providerId);
+    if (!provider) {
+      throw new Error('Custom provider not found.');
+    }
+    const existing = mockCustomModels.get(params.userId) ?? [];
+    const created: CustomModelRow = {
+      id: crypto.randomUUID(),
+      provider_id: provider.id,
+      user_id: params.userId,
+      model_slug: params.modelSlug.trim(),
+      display_name: params.displayName.trim(),
+      context_window: params.contextWindow ?? 128_000,
+      supports_vision: Boolean(params.supportsVision),
+      is_enabled: true,
+      created_at: now,
+    };
+    mockCustomModels.set(params.userId, [...existing, created]);
+    return {
+      id: `custom:${created.id}`,
+      providerId: provider.id,
+      providerName: provider.name,
+      baseUrl: provider.base_url,
+      modelSlug: created.model_slug,
+      displayName: created.display_name,
+      contextWindow: created.context_window,
+      supportsVision: created.supports_vision,
+      isEnabled: true,
+      hasApiKey: Boolean(provider.encrypted_key),
+    };
+  }
+
+  const { data: provider } = await admin
+    .from('custom_providers')
+    .select('*')
+    .eq('id', params.providerId)
+    .eq('user_id', params.userId)
+    .maybeSingle();
+
+  if (!provider) {
+    throw new Error('Custom provider not found.');
+  }
+
+  const { data, error } = await admin
+    .from('custom_models')
+    .insert({
+      provider_id: provider.id,
+      user_id: params.userId,
+      model_slug: params.modelSlug.trim(),
+      display_name: params.displayName.trim(),
+      context_window: params.contextWindow ?? 128_000,
+      supports_vision: Boolean(params.supportsVision),
+      is_enabled: true,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to add custom model: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return {
+    id: `custom:${data.id}`,
+    providerId: provider.id,
+    providerName: provider.name,
+    baseUrl: provider.base_url,
+    modelSlug: data.model_slug,
+    displayName: data.display_name,
+    contextWindow: data.context_window,
+    supportsVision: data.supports_vision,
+    isEnabled: data.is_enabled,
+    hasApiKey: Boolean(provider.encrypted_key),
+  };
+}
+
+export async function deleteCustomModel(
+  userId: string,
+  modelIdOrPrefixed: string
+): Promise<void> {
+  const rawId = modelIdOrPrefixed.startsWith('custom:')
+    ? modelIdOrPrefixed.slice(7)
+    : modelIdOrPrefixed;
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const models = mockCustomModels.get(userId) ?? [];
+    mockCustomModels.set(
+      userId,
+      models.filter((m) => m.id !== rawId)
+    );
+    return;
+  }
+
+  const { error } = await admin
+    .from('custom_models')
+    .delete()
+    .eq('id', rawId)
+    .eq('user_id', userId);
+
+  if (error) {
+    throw new Error(`Failed to delete custom model: ${error.message}`);
+  }
+}
+
+export async function getDecryptedCustomProviderKey(
+  userId: string,
+  providerId: string
+): Promise<string | null> {
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const provider = (mockCustomProviders.get(userId) ?? []).find(
+      (p) => p.id === providerId
+    );
+    if (
+      !provider?.encrypted_key ||
+      !provider.iv ||
+      !provider.auth_tag
+    ) {
+      return null;
+    }
+    return decryptApiKey({
+      encryptedKey: provider.encrypted_key,
+      iv: provider.iv,
+      authTag: provider.auth_tag,
+    });
+  }
+
+  const { data } = await admin
+    .from('custom_providers')
+    .select('encrypted_key, iv, auth_tag')
+    .eq('id', providerId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (!data?.encrypted_key || !data.iv || !data.auth_tag) {
+    return null;
+  }
+
+  return decryptApiKey({
+    encryptedKey: data.encrypted_key,
+    iv: data.iv,
+    authTag: data.auth_tag,
+  });
 }
