@@ -4,6 +4,8 @@ import {
   type ChangeEvent,
   type DragEvent,
   type KeyboardEvent,
+  memo,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -29,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -138,7 +141,7 @@ export function enhancePromptText(raw: string): string {
   ].join('\n\n');
 }
 
-export function UnifiedComposer({
+function UnifiedComposerImpl({
   threadKey = 'new',
   isLoading = false,
   onSendMessage,
@@ -156,6 +159,8 @@ export function UnifiedComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const draftRef = useRef<string>('');
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleHandleRef = useRef<number | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -165,14 +170,17 @@ export function UnifiedComposer({
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [preEnhanceDraft, setPreEnhanceDraft] = useState<string | null>(null);
 
+  const persistedDraft = useWorkspaceStore((s) => s.drafts[threadKey] ?? '');
+  const isStreaming = useWorkspaceStore(
+    (s) => s.streamingThreadId !== null && s.streamingThreadId === threadKey
+  );
+
   const {
     activeModel,
     compareModels,
     customModels,
     mode,
-    drafts,
     tavilyEnabled,
-    streamingThreadId,
     setDraft,
     clearDraft,
     toggleTavily,
@@ -185,9 +193,101 @@ export function UnifiedComposer({
     sendChatMessage,
     sendCompareMessage,
     stopStreaming,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      activeModel: s.activeModel,
+      compareModels: s.compareModels,
+      customModels: s.customModels,
+      mode: s.mode,
+      tavilyEnabled: s.tavilyEnabled,
+      setDraft: s.setDraft,
+      clearDraft: s.clearDraft,
+      toggleTavily: s.toggleTavily,
+      setTavilyEnabled: s.setTavilyEnabled,
+      setMode: s.setMode,
+      setCanvasOpen: s.setCanvasOpen,
+      switchModelWithHandoff: s.switchModelWithHandoff,
+      toggleCompareModel: s.toggleCompareModel,
+      createThread: s.createThread,
+      sendChatMessage: s.sendChatMessage,
+      sendCompareMessage: s.sendCompareMessage,
+      stopStreaming: s.stopStreaming,
+    }))
+  );
 
-  const value = drafts[threadKey] ?? '';
+  const [localDraft, setLocalDraft] = useState(persistedDraft);
+  const [prevPersisted, setPrevPersisted] = useState(persistedDraft);
+  const [lastSelfCommitted, setLastSelfCommitted] = useState(persistedDraft);
+
+  // Sync external store updates (Starter Pills, Prompt Presets, Slash commands, thread switch)
+  if (persistedDraft !== prevPersisted) {
+    setPrevPersisted(persistedDraft);
+    if (persistedDraft !== lastSelfCommitted) {
+      setLocalDraft(persistedDraft);
+      setLastSelfCommitted(persistedDraft);
+    }
+  }
+
+  const value = localDraft;
+
+  const cancelPendingDraftSync = useCallback(() => {
+    if (syncTimerRef.current !== null) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    if (
+      idleHandleRef.current !== null &&
+      typeof window !== 'undefined' &&
+      'cancelIdleCallback' in window
+    ) {
+      (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(
+        idleHandleRef.current
+      );
+      idleHandleRef.current = null;
+    }
+  }, []);
+
+  const scheduleDraftSync = useCallback(
+    (nextText: string) => {
+      cancelPendingDraftSync();
+      syncTimerRef.current = setTimeout(() => {
+        syncTimerRef.current = null;
+        const commit = () => {
+          setLastSelfCommitted(nextText);
+          setDraft(threadKey, nextText);
+        };
+        if (
+          typeof window !== 'undefined' &&
+          'requestIdleCallback' in window
+        ) {
+          idleHandleRef.current = (
+            window as Window & {
+              requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+            }
+          ).requestIdleCallback(
+            () => {
+              idleHandleRef.current = null;
+              commit();
+            },
+            { timeout: 150 }
+          );
+        } else {
+          commit();
+        }
+      }, 300);
+    },
+    [cancelPendingDraftSync, setDraft, threadKey]
+  );
+
+  const commitDraftImmediately = useCallback(
+    (nextText: string) => {
+      cancelPendingDraftSync();
+      setLocalDraft(nextText);
+      setLastSelfCommitted(nextText);
+      setDraft(threadKey, nextText);
+    },
+    [cancelPendingDraftSync, setDraft, threadKey]
+  );
 
   useEffect(() => {
     draftRef.current = value;
@@ -195,9 +295,10 @@ export function UnifiedComposer({
 
   useEffect(() => {
     return () => {
+      cancelPendingDraftSync();
       recognitionRef.current?.abort();
     };
-  }, []);
+  }, [cancelPendingDraftSync]);
 
   if (isLoading) {
     return <UnifiedComposerSkeleton />;
@@ -211,8 +312,6 @@ export function UnifiedComposer({
   const composerModels = getModelsByMode('chat', customModels).filter(
     (m) => !(mode === 'compare' && m.isAutoRoute)
   );
-  const isStreaming =
-    streamingThreadId !== null && streamingThreadId === threadKey;
 
   const toggleVoiceDictation = () => {
     setSpeechError(null);
@@ -258,7 +357,7 @@ export function UnifiedComposer({
         if (finalAdded.trim()) {
           const current = draftRef.current;
           const spacer = current && !/\s$/.test(current) ? ' ' : '';
-          setDraft(threadKey, `${current}${spacer}${finalAdded.trim()}`);
+          commitDraftImmediately(`${current}${spacer}${finalAdded.trim()}`);
         }
       };
 
@@ -295,13 +394,13 @@ export function UnifiedComposer({
   const handleMagicEnhance = () => {
     if (!value.trim()) return;
     setPreEnhanceDraft(value);
-    setDraft(threadKey, enhancePromptText(value));
+    commitDraftImmediately(enhancePromptText(value));
     toast.success('Prompt structured for higher-precision output');
   };
 
   const handleUndoEnhance = () => {
     if (preEnhanceDraft === null) return;
-    setDraft(threadKey, preEnhanceDraft);
+    commitDraftImmediately(preEnhanceDraft);
     setPreEnhanceDraft(null);
   };
 
@@ -374,12 +473,15 @@ export function UnifiedComposer({
 
   const handleSelectSlash = (cmd: string) => {
     if (cmd === '/image') {
+      cancelPendingDraftSync();
+      setLocalDraft('');
+      setLastSelfCommitted('');
       clearDraft(threadKey);
       setMode('studio');
       router.push('/studio');
       return;
     }
-    setDraft(threadKey, `${cmd} `);
+    commitDraftImmediately(`${cmd} `);
     if (cmd === '/compare') setMode('compare');
     if (cmd === '/search') setTavilyEnabled(true);
     if (cmd === '/canvas') setCanvasOpen(true);
@@ -396,6 +498,9 @@ export function UnifiedComposer({
     if (!trimmed && queuedItems.length === 0) return;
 
     const itemsSnapshot = queuedItems;
+    cancelPendingDraftSync();
+    setLocalDraft('');
+    setLastSelfCommitted('');
     clearDraft(threadKey);
     setPreEnhanceDraft(null);
     setQueuedItems([]);
@@ -599,8 +704,10 @@ export function UnifiedComposer({
         <Textarea
           value={value}
           onChange={(e) => {
+            const next = e.target.value;
             if (preEnhanceDraft !== null) setPreEnhanceDraft(null);
-            setDraft(threadKey, e.target.value);
+            setLocalDraft(next);
+            scheduleDraftSync(next);
           }}
           onKeyDown={handleKeyDown}
           placeholder={
@@ -657,7 +764,7 @@ export function UnifiedComposer({
               type="button"
               variant="ghost"
               size="icon-sm"
-              onClick={() => setDraft(threadKey, '/')}
+              onClick={() => commitDraftImmediately('/')}
               aria-label="Slash commands"
               title="Slash commands (/)"
               className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -839,3 +946,5 @@ export function UnifiedComposer({
     </div>
   );
 }
+
+export const UnifiedComposer = memo(UnifiedComposerImpl);

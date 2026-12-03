@@ -58,7 +58,14 @@ function formatSseFrame(event: ChatSSEEvent): string {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJsonResult] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch((err: unknown) => ({ ok: false as const, err })),
+  ]);
+
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -84,10 +91,22 @@ export async function POST(req: Request) {
     );
   }
 
-  let parsedBody;
+  if (!rawJsonResult.ok) {
+    return NextResponse.json(
+      {
+        error: 'Invalid chat request payload',
+        details:
+          rawJsonResult.err instanceof Error
+            ? rawJsonResult.err.message
+            : 'Invalid JSON body',
+      },
+      { status: 400 }
+    );
+  }
+
+  let parsedBody: z.infer<typeof ChatRequestSchema>;
   try {
-    const json = await req.json();
-    parsedBody = ChatRequestSchema.parse(json);
+    parsedBody = ChatRequestSchema.parse(rawJsonResult.data);
   } catch (err) {
     return NextResponse.json(
       {
@@ -101,83 +120,82 @@ export async function POST(req: Request) {
   const lastUserMessage = [...parsedBody.messages]
     .reverse()
     .find((m) => m.role === 'user');
-  const thread = await ensureThreadExists({
-    threadId: parsedBody.threadId,
-    userId: effectiveUserId,
-    workspaceId: parsedBody.workspaceId ?? null,
-    activeModel: parsedBody.modelId,
-    title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
-  });
-
   const attachments: AttachmentRef[] = parsedBody.attachments;
-
-  if (lastUserMessage) {
-    await saveThreadMessage({
-      threadId: thread.id,
-      userId: effectiveUserId,
-      role: 'user',
-      content: lastUserMessage.content,
-      modelId: parsedBody.modelId,
-      attachments,
-    });
-  }
-
   const userQuery = lastUserMessage?.content ?? '';
   const shouldWebSearch =
     parsedBody.tavilyEnabled || userQuery.trim().startsWith('/search');
-
-  const [ragMatches, searchResult] = await Promise.all([
-    userQuery
-      ? retrieveThreadRagContext({
-          threadId: thread.id,
-          userId: effectiveUserId,
-          query: userQuery,
-        })
-      : Promise.resolve([]),
-    shouldWebSearch && userQuery
-      ? searchWebWithTavily({
-          query: userQuery.replace(/^\/search\s*/i, ''),
-          userId: effectiveUserId,
-        })
-      : Promise.resolve(null),
-  ]);
-
-  const citations: CitationRef[] = searchResult?.citations ?? [];
-  const systemPromptSections = [
-    formatHandoffSystemPrompt(
-      parsedBody.handoffSummary ?? null,
-      parsedBody.systemPrompt
-    ),
-    formatRagSystemContext(ragMatches),
-    formatCitationsSystemContext(citations),
-  ].filter(Boolean);
-
-  let streamResult;
-  try {
-    streamResult = await streamWithFallback({
-      requestedModelId: parsedBody.modelId,
-      userId: effectiveUserId,
-      systemPrompt: systemPromptSections.join('\n\n'),
-      messages: parsedBody.messages,
-      attachments,
-      abortSignal: req.signal,
-    });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to initialize AI stream';
-    return NextResponse.json(
-      { error: message, code: 'PROVIDER_UNAVAILABLE' },
-      { status: 502 }
-    );
-  }
-
+  const resolvedThreadKey = parsedBody.threadId ?? crypto.randomUUID();
   const encoder = new TextEncoder();
-  const activeStream = streamResult;
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let accumulatedText = '';
+      let userSavePromise: Promise<unknown> = Promise.resolve();
+
       try {
+        // Immediate byte-0 ping transitions client UI into streaming state in <50ms
+        controller.enqueue(encoder.encode(': ping\n\n'));
+
+        const [thread, ragMatches, searchResult] = await Promise.all([
+          ensureThreadExists({
+            threadId: resolvedThreadKey,
+            userId: effectiveUserId,
+            workspaceId: parsedBody.workspaceId ?? null,
+            activeModel: parsedBody.modelId,
+            title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
+          }),
+          userQuery
+            ? retrieveThreadRagContext({
+                threadId: resolvedThreadKey,
+                userId: effectiveUserId,
+                query: userQuery,
+              })
+            : Promise.resolve([]),
+          shouldWebSearch && userQuery
+            ? searchWebWithTavily({
+                query: userQuery.replace(/^\/search\s*/i, ''),
+                userId: effectiveUserId,
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (req.signal.aborted) {
+          return;
+        }
+
+        // Persist user message asynchronously without delaying first token
+        if (lastUserMessage) {
+          userSavePromise = saveThreadMessage({
+            threadId: thread.id,
+            userId: effectiveUserId,
+            role: 'user',
+            content: lastUserMessage.content,
+            modelId: parsedBody.modelId,
+            attachments,
+          }).catch((err) => {
+            console.error('Background user message save failed:', err);
+          });
+        }
+
+        const citations: CitationRef[] = searchResult?.citations ?? [];
+        const systemPromptSections = [
+          formatHandoffSystemPrompt(
+            parsedBody.handoffSummary ?? null,
+            parsedBody.systemPrompt
+          ),
+          formatRagSystemContext(ragMatches),
+          formatCitationsSystemContext(citations),
+        ].filter(Boolean);
+
+        const activeStream = await streamWithFallback({
+          requestedModelId: parsedBody.modelId,
+          userId: effectiveUserId,
+          systemPrompt: systemPromptSections.join('\n\n'),
+          messages: parsedBody.messages,
+          attachments,
+          abortSignal: req.signal,
+        });
+
         controller.enqueue(
           encoder.encode(
             formatSseFrame({
@@ -232,23 +250,6 @@ export async function POST(req: Request) {
             usage.promptTokens + usage.completionTokens
           );
 
-          await saveThreadMessage({
-            threadId: thread.id,
-            userId: effectiveUserId,
-            role: 'assistant',
-            content: accumulatedText,
-            modelId: activeStream.modelId,
-            citations,
-            tokenUsage: usage,
-            errorInfo: activeStream.fallbackUsed
-              ? {
-                  code: 'MODEL_FALLBACK',
-                  message: activeStream.fallbackReason ?? 'Fallback activated',
-                  fallbackUsed: true,
-                }
-              : null,
-          });
-
           controller.enqueue(
             encoder.encode(
               formatSseFrame({
@@ -257,6 +258,31 @@ export async function POST(req: Request) {
               })
             )
           );
+
+          // Flush background user + assistant persistence before closing SSE stream
+          await Promise.all([
+            userSavePromise,
+            saveThreadMessage({
+              threadId: thread.id,
+              userId: effectiveUserId,
+              role: 'assistant',
+              content: accumulatedText,
+              modelId: activeStream.modelId,
+              citations,
+              tokenUsage: usage,
+              errorInfo: activeStream.fallbackUsed
+                ? {
+                    code: 'MODEL_FALLBACK',
+                    message:
+                      activeStream.fallbackReason ?? 'Fallback activated',
+                    fallbackUsed: true,
+                  }
+                : null,
+            }).catch((err) => {
+              console.error('Assistant message persistence failed:', err);
+            }),
+          ]);
+
           controller.enqueue(
             encoder.encode(
               formatSseFrame({
@@ -269,6 +295,7 @@ export async function POST(req: Request) {
           );
         }
       } catch (err) {
+        await userSavePromise;
         if (!req.signal.aborted) {
           controller.enqueue(
             encoder.encode(

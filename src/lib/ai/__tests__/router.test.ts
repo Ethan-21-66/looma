@@ -251,4 +251,43 @@ describe('AI Router & Automatic Fallback', () => {
     expect(seenIds).not.toContain('auto');
     expect(seenIds).not.toContain('auto-route');
   });
+
+  it('propagates AbortSignal directly to upstream provider stream and stops iterating', async () => {
+    process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
+    const controller = new AbortController();
+    let seenAbortSignal: AbortSignal | undefined;
+
+    const abortableFactory: StreamFactory = ({ abortSignal }) => {
+      seenAbortSignal = abortSignal;
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'First';
+            controller.abort();
+            yield 'ShouldNotEmit';
+          },
+        },
+        getUsage: async () => ({
+          promptTokens: 4,
+          completionTokens: 1,
+          estimatedCostUsd: 0.00001,
+        }),
+      };
+    };
+
+    const res = await streamWithFallback({
+      requestedModelId: 'gemini-4-hydrogen',
+      messages: [{ role: 'user', content: 'Abort test' }],
+      abortSignal: controller.signal,
+      streamFactory: abortableFactory,
+    });
+
+    expect(seenAbortSignal).toBe(controller.signal);
+
+    const chunks: string[] = [];
+    for await (const chunk of res.textStream) {
+      chunks.push(chunk);
+    }
+    expect(chunks).toEqual(['First']);
+  });
 });

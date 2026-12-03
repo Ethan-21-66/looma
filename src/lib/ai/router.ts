@@ -591,32 +591,54 @@ function createMockStream(params: {
 }
 
 async function primeFirstChunk(
-  iterable: AsyncIterable<string>
+  iterable: AsyncIterable<string>,
+  abortSignal?: AbortSignal
 ): Promise<AsyncIterable<string>> {
+  if (abortSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   const iterator = iterable[Symbol.asyncIterator]();
-  let first = await iterator.next();
+  const onAbort = () => {
+    void iterator.return?.();
+  };
+  abortSignal?.addEventListener('abort', onAbort, { once: true });
 
-  // Skip leading empty delta chunks before deciding stream readiness
-  while (!first.done && first.value === '') {
-    first = await iterator.next();
-  }
+  try {
+    let first = await iterator.next();
 
-  if (first.done) {
-    throw new Error('Model stream finished without emitting any content.');
-  }
+    // Skip leading empty delta chunks before deciding stream readiness
+    while (!first.done && first.value === '') {
+      if (abortSignal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      first = await iterator.next();
+    }
 
-  async function* replay(): AsyncIterable<string> {
-    yield first.value;
-    while (true) {
-      const next = await iterator.next();
-      if (next.done) break;
-      if (next.value.length > 0) {
-        yield next.value;
+    if (first.done) {
+      throw new Error('Model stream finished without emitting any content.');
+    }
+
+    async function* replay(): AsyncIterable<string> {
+      try {
+        yield first.value;
+        while (true) {
+          if (abortSignal?.aborted) break;
+          const next = await iterator.next();
+          if (next.done || abortSignal?.aborted) break;
+          if (next.value.length > 0) {
+            yield next.value;
+          }
+        }
+      } finally {
+        abortSignal?.removeEventListener('abort', onAbort);
       }
     }
-  }
 
-  return replay();
+    return replay();
+  } catch (err) {
+    abortSignal?.removeEventListener('abort', onAbort);
+    throw err;
+  }
 }
 
 async function resolveCustomModels(
@@ -640,14 +662,26 @@ export async function streamWithFallback(options: {
   abortSignal?: AbortSignal;
   streamFactory?: StreamFactory;
 }): Promise<StreamExecutionResult> {
-  const customModels = await resolveCustomModels(options.userId);
+  if (options.abortSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
   const rawRequested = options.requestedModelId.trim();
+  const isAutoRequested =
+    rawRequested === AUTO_ROUTE_MODEL_ID || rawRequested === 'auto-route';
+
+  const [customModels, availableProviders] = await Promise.all([
+    resolveCustomModels(options.userId),
+    isAutoRequested
+      ? resolveAvailableProviders(options.userId)
+      : Promise.resolve(null),
+  ]);
+
   let effectiveRequestedId = rawRequested;
   let autoRouted = false;
   let modelRemapReason: string | undefined;
 
-  if (rawRequested === AUTO_ROUTE_MODEL_ID || rawRequested === 'auto-route') {
-    const availableProviders = await resolveAvailableProviders(options.userId);
+  if (isAutoRequested && availableProviders) {
     const lastPrompt =
       [...options.messages].reverse().find((m) => m.role === 'user')?.content ??
       '';
@@ -692,6 +726,33 @@ export async function streamWithFallback(options: {
   }
 
   const candidates = [primaryModel, ...fallbackModels];
+
+  // Resolve all distinct candidate provider keys concurrently in parallel instead of serially
+  const distinctKeyRequests = new Map<
+    string,
+    { provider: AIProvider; customProviderId?: string }
+  >();
+  for (const candidate of candidates) {
+    const lookupKey = `${candidate.provider}:${candidate.customProviderId ?? ''}`;
+    if (!distinctKeyRequests.has(lookupKey)) {
+      distinctKeyRequests.set(lookupKey, {
+        provider: candidate.provider,
+        customProviderId: candidate.customProviderId,
+      });
+    }
+  }
+  const resolvedKeyEntries = await Promise.all(
+    Array.from(distinctKeyRequests.entries()).map(async ([k, req]) => [
+      k,
+      await resolveProviderApiKey(
+        req.provider,
+        options.userId,
+        req.customProviderId
+      ),
+    ] as const)
+  );
+  const resolvedKeyMap = new Map(resolvedKeyEntries);
+
   const factory = options.streamFactory ?? defaultStreamFactory;
   const errors: string[] = [];
   if (modelRemapReason) {
@@ -700,11 +761,11 @@ export async function streamWithFallback(options: {
   let attemptedLiveProvider = false;
 
   for (const candidate of candidates) {
-    const resolvedKey = await resolveProviderApiKey(
-      candidate.provider,
-      options.userId,
-      candidate.customProviderId
-    );
+    if (options.abortSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const lookupKey = `${candidate.provider}:${candidate.customProviderId ?? ''}`;
+    const resolvedKey = resolvedKeyMap.get(lookupKey) ?? null;
 
     if (!resolvedKey) {
       continue;
@@ -728,7 +789,10 @@ export async function streamWithFallback(options: {
         abortSignal: options.abortSignal,
       });
 
-      const primedStream = await primeFirstChunk(execution.textStream);
+      const primedStream = await primeFirstChunk(
+        execution.textStream,
+        options.abortSignal
+      );
       const fallbackUsed =
         candidate.id !== options.requestedModelId && !autoRouted;
 

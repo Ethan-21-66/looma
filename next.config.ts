@@ -20,6 +20,9 @@ const cspDirectives = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
+  },
   turbopack: {
     rules: {
       '*.css': {

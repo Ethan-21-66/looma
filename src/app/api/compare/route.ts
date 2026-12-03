@@ -32,7 +32,11 @@ const AttachmentSchema = z.object({
 const CompareRequestSchema = z.object({
   threadId: z.string().min(1).optional(),
   workspaceId: z.string().optional(),
-  models: z.array(z.string().min(1)).min(2).max(3).default(DEFAULT_COMPARE_MODELS),
+  models: z
+    .array(z.string().min(1))
+    .min(2)
+    .max(3)
+    .default(DEFAULT_COMPARE_MODELS),
   compareGroupId: z.string().optional(),
   synthesize: z.boolean().default(false),
   synthesizerModelId: z.string().optional(),
@@ -73,7 +77,14 @@ function formatCompareFrame(event: CompareSSEEvent): string {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJsonResult] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch((err: unknown) => ({ ok: false as const, err })),
+  ]);
+
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -93,9 +104,22 @@ export async function POST(req: Request) {
     );
   }
 
-  let body;
+  if (!rawJsonResult.ok) {
+    return NextResponse.json(
+      {
+        error: 'Invalid compare request payload',
+        details:
+          rawJsonResult.err instanceof Error
+            ? rawJsonResult.err.message
+            : 'Invalid JSON body',
+      },
+      { status: 400 }
+    );
+  }
+
+  let body: z.infer<typeof CompareRequestSchema>;
   try {
-    body = CompareRequestSchema.parse(await req.json());
+    body = CompareRequestSchema.parse(rawJsonResult.data);
   } catch (err) {
     return NextResponse.json(
       {
@@ -107,6 +131,7 @@ export async function POST(req: Request) {
   }
 
   const compareGroupId = body.compareGroupId ?? crypto.randomUUID();
+  const resolvedThreadKey = body.threadId ?? crypto.randomUUID();
 
   // Synthesis Mode: merge parallel column answers into one canonical response
   if (body.synthesize) {
@@ -118,14 +143,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const thread = await ensureThreadExists({
-      threadId: body.threadId,
-      userId: effectiveUserId,
-      workspaceId: body.workspaceId ?? null,
-      activeModel: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
-      mode: 'compare',
-    });
-
     const synthesisPrompt = [
       'Synthesize the best possible unified answer from these competing model responses.',
       'Highlight strong consensus points, resolve contradictions explicitly, and provide a clear final recommendation.',
@@ -134,14 +151,23 @@ export async function POST(req: Request) {
       ),
     ].join('\n\n');
 
-    const streamResult = await streamWithFallback({
-      requestedModelId: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
-      userId: effectiveUserId,
-      systemPrompt:
-        'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',
-      messages: [{ role: 'user', content: synthesisPrompt }],
-      abortSignal: req.signal,
-    });
+    const [thread, streamResult] = await Promise.all([
+      ensureThreadExists({
+        threadId: resolvedThreadKey,
+        userId: effectiveUserId,
+        workspaceId: body.workspaceId ?? null,
+        activeModel: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
+        mode: 'compare',
+      }),
+      streamWithFallback({
+        requestedModelId: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
+        userId: effectiveUserId,
+        systemPrompt:
+          'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',
+        messages: [{ role: 'user', content: synthesisPrompt }],
+        abortSignal: req.signal,
+      }),
+    ]);
 
     let mergedContent = '';
     for await (const delta of streamResult.textStream) {
@@ -190,55 +216,10 @@ export async function POST(req: Request) {
   const lastUserMessage = [...body.messages]
     .reverse()
     .find((m) => m.role === 'user');
-  const thread = await ensureThreadExists({
-    threadId: body.threadId,
-    userId: effectiveUserId,
-    workspaceId: body.workspaceId ?? null,
-    activeModel: body.models[0] ?? DEFAULT_MODEL_ID,
-    mode: 'compare',
-    title: lastUserMessage?.content.slice(0, 60) || 'Split Compare',
-  });
-
   const attachments: AttachmentRef[] = body.attachments;
-  if (lastUserMessage) {
-    await saveThreadMessage({
-      threadId: thread.id,
-      userId: effectiveUserId,
-      role: 'user',
-      content: lastUserMessage.content,
-      compareGroupId,
-      attachments,
-    });
-  }
-
   const userQuery = lastUserMessage?.content ?? '';
   const shouldWebSearch =
     body.tavilyEnabled || userQuery.trim().startsWith('/search');
-
-  const [ragMatches, searchResult] = await Promise.all([
-    userQuery
-      ? retrieveThreadRagContext({
-          threadId: thread.id,
-          userId: effectiveUserId,
-          query: userQuery,
-        })
-      : Promise.resolve([]),
-    shouldWebSearch && userQuery
-      ? searchWebWithTavily({
-          query: userQuery.replace(/^\/search\s*/i, ''),
-          userId: effectiveUserId,
-        })
-      : Promise.resolve(null),
-  ]);
-
-  const citations: CitationRef[] = searchResult?.citations ?? [];
-  const systemPrompt = [
-    formatHandoffSystemPrompt(body.handoffSummary ?? null),
-    formatRagSystemContext(ragMatches),
-    formatCitationsSystemContext(citations),
-  ]
-    .filter(Boolean)
-    .join('\n\n');
 
   const encoder = new TextEncoder();
   const uniqueModels = Array.from(new Set(body.models)).slice(0, 3);
@@ -250,90 +231,155 @@ export async function POST(req: Request) {
         controller.enqueue(encoder.encode(formatCompareFrame(event)));
       };
 
-      if (citations.length > 0) {
-        emit({ type: 'citations', citations });
-      }
+      let userSavePromise: Promise<unknown> = Promise.resolve();
+      const columnSavePromises: Array<Promise<unknown>> = [];
 
-      await Promise.allSettled(
-        uniqueModels.map(async (requestedModelId) => {
-          let accumulatedText = '';
-          try {
-            const result = await streamWithFallback({
-              requestedModelId,
-              userId: effectiveUserId,
-              systemPrompt,
-              messages: body.messages,
-              attachments,
-              abortSignal: req.signal,
-            });
+      try {
+        // Immediate byte-0 ping for sub-50ms TTFB
+        controller.enqueue(encoder.encode(': ping\n\n'));
 
-            emit({
-              type: 'column-meta',
-              threadId: thread.id,
-              compareGroupId,
-              modelId: requestedModelId,
-              requestedModelId: result.requestedModelId,
-              fallbackUsed: result.fallbackUsed,
-              fallbackReason: result.fallbackReason,
-              keySource: result.keySource,
-            });
-
-            for await (const delta of result.textStream) {
-              if (req.signal.aborted) break;
-              accumulatedText += delta;
-              emit({
-                type: 'column-delta',
-                modelId: requestedModelId,
-                text: delta,
-              });
-            }
-
-            if (!req.signal.aborted) {
-              const usage: TokenUsage = await result.getUsage();
-              recordTokenUsage(
-                effectiveUserId,
-                usage.promptTokens + usage.completionTokens
-              );
-
-              await saveThreadMessage({
-                threadId: thread.id,
+        const [thread, ragMatches, searchResult] = await Promise.all([
+          ensureThreadExists({
+            threadId: resolvedThreadKey,
+            userId: effectiveUserId,
+            workspaceId: body.workspaceId ?? null,
+            activeModel: body.models[0] ?? DEFAULT_MODEL_ID,
+            mode: 'compare',
+            title: lastUserMessage?.content.slice(0, 60) || 'Split Compare',
+          }),
+          userQuery
+            ? retrieveThreadRagContext({
+                threadId: resolvedThreadKey,
                 userId: effectiveUserId,
-                role: 'assistant',
-                content: accumulatedText,
-                modelId: result.modelId,
-                compareGroupId,
-                citations,
-                tokenUsage: usage,
+                query: userQuery,
+              })
+            : Promise.resolve([]),
+          shouldWebSearch && userQuery
+            ? searchWebWithTavily({
+                query: userQuery.replace(/^\/search\s*/i, ''),
+                userId: effectiveUserId,
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (req.signal.aborted) {
+          return;
+        }
+
+        if (lastUserMessage) {
+          userSavePromise = saveThreadMessage({
+            threadId: thread.id,
+            userId: effectiveUserId,
+            role: 'user',
+            content: lastUserMessage.content,
+            compareGroupId,
+            attachments,
+          }).catch((err) => {
+            console.error('Background compare user message save failed:', err);
+          });
+        }
+
+        const citations: CitationRef[] = searchResult?.citations ?? [];
+        const systemPrompt = [
+          formatHandoffSystemPrompt(body.handoffSummary ?? null),
+          formatRagSystemContext(ragMatches),
+          formatCitationsSystemContext(citations),
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        if (citations.length > 0) {
+          emit({ type: 'citations', citations });
+        }
+
+        await Promise.allSettled(
+          uniqueModels.map(async (requestedModelId) => {
+            let accumulatedText = '';
+            try {
+              const result = await streamWithFallback({
+                requestedModelId,
+                userId: effectiveUserId,
+                systemPrompt,
+                messages: body.messages,
+                attachments,
+                abortSignal: req.signal,
               });
 
               emit({
-                type: 'column-usage',
+                type: 'column-meta',
+                threadId: thread.id,
+                compareGroupId,
                 modelId: requestedModelId,
-                usage,
-              });
-              emit({
-                type: 'column-done',
-                modelId: requestedModelId,
+                requestedModelId: result.requestedModelId,
                 fallbackUsed: result.fallbackUsed,
+                fallbackReason: result.fallbackReason,
+                keySource: result.keySource,
+              });
+
+              for await (const delta of result.textStream) {
+                if (req.signal.aborted) break;
+                accumulatedText += delta;
+                emit({
+                  type: 'column-delta',
+                  modelId: requestedModelId,
+                  text: delta,
+                });
+              }
+
+              if (!req.signal.aborted) {
+                const usage: TokenUsage = await result.getUsage();
+                recordTokenUsage(
+                  effectiveUserId,
+                  usage.promptTokens + usage.completionTokens
+                );
+
+                columnSavePromises.push(
+                  saveThreadMessage({
+                    threadId: thread.id,
+                    userId: effectiveUserId,
+                    role: 'assistant',
+                    content: accumulatedText,
+                    modelId: result.modelId,
+                    compareGroupId,
+                    citations,
+                    tokenUsage: usage,
+                  }).catch((err) => {
+                    console.error('Compare column persistence failed:', err);
+                  })
+                );
+
+                emit({
+                  type: 'column-usage',
+                  modelId: requestedModelId,
+                  usage,
+                });
+                emit({
+                  type: 'column-done',
+                  modelId: requestedModelId,
+                  fallbackUsed: result.fallbackUsed,
+                });
+              }
+            } catch (err) {
+              emit({
+                type: 'column-error',
+                modelId: requestedModelId,
+                message:
+                  err instanceof Error ? err.message : 'Column stream failed',
               });
             }
-          } catch (err) {
-            emit({
-              type: 'column-error',
-              modelId: requestedModelId,
-              message:
-                err instanceof Error ? err.message : 'Column stream failed',
-            });
-          }
-        })
-      );
+          })
+        );
 
-      emit({
-        type: 'done',
-        threadId: thread.id,
-        compareGroupId,
-      });
-      controller.close();
+        await Promise.all([userSavePromise, ...columnSavePromises]);
+
+        emit({
+          type: 'done',
+          threadId: thread.id,
+          compareGroupId,
+        });
+      } finally {
+        controller.close();
+      }
     },
   });
 
@@ -343,6 +389,7 @@ export async function POST(req: Request) {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
     },
   });
 }

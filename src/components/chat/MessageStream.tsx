@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { Badge } from '@/components/ui/badge';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 import { LoomaMark } from '@/components/shell/LoomaMark';
@@ -24,13 +25,44 @@ type RenderBlock =
     }
   | { kind: 'synthesis'; message: UnifiedMessage };
 
+/**
+ * Isolated streaming wrapper so incoming ~30fps coalesced token updates only
+ * re-render the actively streaming assistant bubble while all prior messages
+ * remain untouched.
+ */
+const StreamingBubble = memo(function StreamingBubble({
+  message,
+  onRegenerateById,
+}: {
+  message: UnifiedMessage;
+  onRegenerateById: (messageId: string, targetModelId: string) => void;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <LocalErrorBoundary title="Message Render Fallback">
+        <MessageCard
+          message={message}
+          isStreaming
+          onRegenerateById={onRegenerateById}
+        />
+      </LocalErrorBoundary>
+    </div>
+  );
+});
+
 export function MessageStream({ threadId }: { threadId: string }) {
   const endRef = useRef<HTMLDivElement | null>(null);
   const [handoffExpanded, setHandoffExpanded] = useState(false);
+
+  const messages = useWorkspaceStore(
+    (s) => s.messagesByThread[threadId] ?? EMPTY_MESSAGES
+  );
+  const handoffLedger = useWorkspaceStore((s) => s.handoffByThread[threadId]);
+  const isThreadStreaming = useWorkspaceStore(
+    (s) => s.streamingThreadId === threadId
+  );
+
   const {
-    messagesByThread,
-    handoffByThread,
-    streamingThreadId,
     synthesizingGroupId,
     lastFallbackNotice,
     lastErrorMessage,
@@ -40,16 +72,39 @@ export function MessageStream({ threadId }: { threadId: string }) {
     synthesizeCompareGroup,
     dismissFallbackNotice,
     dismissError,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      synthesizingGroupId: s.synthesizingGroupId,
+      lastFallbackNotice: s.lastFallbackNotice,
+      lastErrorMessage: s.lastErrorMessage,
+      retryLastChatMessage: s.retryLastChatMessage,
+      editAndResendMessage: s.editAndResendMessage,
+      regenerateMessage: s.regenerateMessage,
+      synthesizeCompareGroup: s.synthesizeCompareGroup,
+      dismissFallbackNotice: s.dismissFallbackNotice,
+      dismissError: s.dismissError,
+    }))
+  );
 
-  const messages = messagesByThread[threadId] ?? EMPTY_MESSAGES;
-  const handoffLedger = handoffByThread[threadId];
-  const isThreadStreaming = streamingThreadId === threadId;
   const lastMessageContent = messages[messages.length - 1]?.content;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, lastMessageContent]);
+
+  const handleEditAndResendById = useCallback(
+    (messageId: string, newContent: string) => {
+      void editAndResendMessage(threadId, messageId, newContent);
+    },
+    [editAndResendMessage, threadId]
+  );
+
+  const handleRegenerateById = useCallback(
+    (messageId: string, targetModelId: string) => {
+      void regenerateMessage(threadId, messageId, targetModelId);
+    },
+    [regenerateMessage, threadId]
+  );
 
   const blocks = useMemo<RenderBlock[]>(() => {
     const result: RenderBlock[] = [];
@@ -120,7 +175,10 @@ export function MessageStream({ threadId }: { threadId: string }) {
               <Layers className="size-3.5" />
               Context Handoff Ledger Active
             </span>
-            <Badge variant="outline" className="font-mono text-[10px] tabular-nums">
+            <Badge
+              variant="outline"
+              className="font-mono text-[10px] tabular-nums"
+            >
               from {handoffLedger.lastModelId}
             </Badge>
           </button>
@@ -138,19 +196,25 @@ export function MessageStream({ threadId }: { threadId: string }) {
               )}
               {handoffLedger.decisions.length > 0 && (
                 <p>
-                  <strong className="text-[var(--text-primary)]">Decisions:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    Decisions:
+                  </strong>{' '}
                   {handoffLedger.decisions.join(' · ')}
                 </p>
               )}
               {handoffLedger.constraints.length > 0 && (
                 <p>
-                  <strong className="text-[var(--text-primary)]">Constraints:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    Constraints:
+                  </strong>{' '}
                   {handoffLedger.constraints.join(' · ')}
                 </p>
               )}
               {handoffLedger.openQuestions.length > 0 && (
                 <p>
-                  <strong className="text-[var(--text-primary)]">Open Questions:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    Open Questions:
+                  </strong>{' '}
                   {handoffLedger.openQuestions.join(' · ')}
                 </p>
               )}
@@ -190,7 +254,10 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
             if (block.kind === 'synthesis') {
               return (
-                <div key={block.message.id} className="mx-auto w-full max-w-3xl">
+                <div
+                  key={block.message.id}
+                  className="studio-message-item mx-auto w-full max-w-3xl"
+                >
                   <SynthesisCard message={block.message} />
                 </div>
               );
@@ -201,30 +268,32 @@ export function MessageStream({ threadId }: { threadId: string }) {
               block.index === messages.length - 1 &&
               block.message.role === 'assistant';
 
+            if (isLastAssistant) {
+              return (
+                <StreamingBubble
+                  key={block.message.id}
+                  message={block.message}
+                  onRegenerateById={handleRegenerateById}
+                />
+              );
+            }
+
             return (
-              <div key={block.message.id} className="mx-auto w-full max-w-3xl">
+              <div
+                key={block.message.id}
+                className="studio-message-item mx-auto w-full max-w-3xl"
+              >
                 <LocalErrorBoundary title="Message Render Fallback">
                   <MessageCard
                     message={block.message}
-                    isStreaming={isLastAssistant}
-                    onEditAndResend={
+                    onEditAndResendById={
                       block.message.role === 'user'
-                        ? (newContent) =>
-                            void editAndResendMessage(
-                              threadId,
-                              block.message.id,
-                              newContent
-                            )
+                        ? handleEditAndResendById
                         : undefined
                     }
-                    onRegenerate={
+                    onRegenerateById={
                       block.message.role === 'assistant'
-                        ? (targetModelId) =>
-                            void regenerateMessage(
-                              threadId,
-                              block.message.id,
-                              targetModelId
-                            )
+                        ? handleRegenerateById
                         : undefined
                     }
                   />

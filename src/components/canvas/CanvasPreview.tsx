@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { memo, useEffect, useId, useState } from 'react';
 import { Code2, Eye, Film, ImageIcon } from 'lucide-react';
 import { buildSandboxedSrcDoc } from '@/lib/security/sanitize';
 import { Button } from '@/components/ui/button';
@@ -166,7 +166,7 @@ function MermaidDiagramPreview({ source }: { source: string }) {
   );
 }
 
-export function CanvasPreview({ artifact }: { artifact: UnifiedArtifact }) {
+function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const content = artifact.content ?? '';
 
@@ -333,3 +333,5 @@ export function CanvasPreview({ artifact }: { artifact: UnifiedArtifact }) {
     </div>
   );
 }
+
+export const CanvasPreview = memo(CanvasPreviewImpl);

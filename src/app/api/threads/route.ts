@@ -17,13 +17,22 @@ const UpdateThreadSchema = z.object({
   mode: z.enum(['chat', 'compare', 'studio']).optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   const { userId } = await auth();
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
-  const threads = await listUserThreads(effectiveUserId);
+  const url = new URL(req.url);
+  const limitParam = Number(url.searchParams.get('limit') ?? 50);
+  const offsetParam = Number(url.searchParams.get('offset') ?? 0);
+  const searchParam = url.searchParams.get('q') ?? undefined;
+
+  const threads = await listUserThreads(effectiveUserId, {
+    limit: Number.isFinite(limitParam) ? limitParam : 50,
+    offset: Number.isFinite(offsetParam) ? offsetParam : 0,
+    search: searchParam,
+  });
   return NextResponse.json({ threads });
 }
 

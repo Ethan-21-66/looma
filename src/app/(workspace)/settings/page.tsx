@@ -619,7 +619,7 @@ export default function SettingsPage() {
       </section>
 
       {/* BYOK Provider Vault with Direct Get API Key Links & Test Connection */}
-      <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
         <div className="mb-3 flex items-center gap-2">
           <KeyRound className="size-4 text-primary" />
           <h2 className="text-sm font-semibold">
@@ -757,7 +757,7 @@ export default function SettingsPage() {
       {/* Custom OpenAI-Compatible Providers & Models Builder */}
       <section
         id="custom-models"
-        className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md"
+        className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
       >
         <div className="mb-1 flex items-center gap-2">
           <Server className="size-4 text-primary" />

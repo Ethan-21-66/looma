@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import Image from 'next/image';
 import {
   Check,
@@ -16,6 +16,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   getModelById,
   getModelsByMode,
@@ -39,23 +40,32 @@ import type { UnifiedMessage } from '@/types/ai';
 import { CitationPills } from './CitationPills';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
-export function MessageCard({
+function MessageCardImpl({
   message,
   isStreaming = false,
   onRegenerate,
   onEditAndResend,
+  onRegenerateById,
+  onEditAndResendById,
 }: {
   message: UnifiedMessage;
   isStreaming?: boolean;
   onRegenerate?: (targetModelId: string) => void;
   onEditAndResend?: (newContent: string) => void;
+  onRegenerateById?: (messageId: string, targetModelId: string) => void;
+  onEditAndResendById?: (messageId: string, newContent: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
-  const { customModels, openOrCreateArtifact } = useWorkspaceStore();
+  const { customModels, openOrCreateArtifact } = useWorkspaceStore(
+    useShallow((s) => ({
+      customModels: s.customModels,
+      openOrCreateArtifact: s.openOrCreateArtifact,
+    }))
+  );
 
   useEffect(() => {
     return () => {
@@ -163,6 +173,7 @@ export function MessageCard({
                 onClick={() => {
                   setIsEditing(false);
                   onEditAndResend?.(editDraft);
+                  onEditAndResendById?.(message.id, editDraft);
                 }}
                 className="h-7 gap-1 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)]"
               >
@@ -173,7 +184,7 @@ export function MessageCard({
           </div>
         ) : (
           <div className="flex max-w-[82%] items-start gap-2">
-            {onEditAndResend && (
+            {(onEditAndResend || onEditAndResendById) && (
               <Button
                 type="button"
                 variant="ghost"
@@ -373,7 +384,7 @@ export function MessageCard({
           </Button>
         </div>
 
-        {onRegenerate && (
+        {(onRegenerate || onRegenerateById) && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -398,7 +409,10 @@ export function MessageCard({
               {regenerateModels.map((model) => (
                 <DropdownMenuItem
                   key={model.id}
-                  onClick={() => onRegenerate(model.id)}
+                  onClick={() => {
+                    onRegenerate?.(model.id);
+                    onRegenerateById?.(message.id, model.id);
+                  }}
                   className="flex items-center gap-2 text-xs"
                 >
                   <Image
@@ -417,3 +431,5 @@ export function MessageCard({
     </article>
   );
 }
+
+export const MessageCard = memo(MessageCardImpl);

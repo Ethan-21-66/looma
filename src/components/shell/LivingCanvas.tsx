@@ -40,7 +40,7 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
     : artifacts[artifacts.length - 1];
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-surface)]/95 text-[var(--text-primary)] backdrop-blur-md">
+    <div className="flex h-full flex-col bg-[var(--bg-surface)]/98 text-[var(--text-primary)]">
       {/* Drawer Header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
         <div className="flex min-w-0 items-center gap-2">

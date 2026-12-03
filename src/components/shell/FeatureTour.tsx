@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -12,6 +12,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -75,7 +76,7 @@ interface TargetRect {
   height: number;
 }
 
-export function FeatureTour() {
+function FeatureTourImpl() {
   const router = useRouter();
   const {
     isTourOpen,
@@ -86,7 +87,18 @@ export function FeatureTour() {
     setMode,
     setCanvasOpen,
     setTavilyEnabled,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      isTourOpen: s.isTourOpen,
+      tourStep: s.tourStep,
+      setTourStep: s.setTourStep,
+      completeFeatureTour: s.completeFeatureTour,
+      setActiveModel: s.setActiveModel,
+      setMode: s.setMode,
+      setCanvasOpen: s.setCanvasOpen,
+      setTavilyEnabled: s.setTavilyEnabled,
+    }))
+  );
 
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
 
@@ -415,3 +427,5 @@ export function FeatureTour() {
     </div>
   );
 }
+
+export const FeatureTour = memo(FeatureTourImpl);

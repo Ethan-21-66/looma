@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  memo,
   type ReactElement,
   Suspense,
   useCallback,
@@ -33,6 +34,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -173,7 +175,7 @@ interface ThreadRowProps {
   onDelete: () => void;
 }
 
-function ThreadRow({
+const ThreadRow = memo(function ThreadRow({
   thread,
   isActive,
   isRenaming,
@@ -381,9 +383,9 @@ function ThreadRow({
       </div>
     </div>
   );
-}
+});
 
-function RailContent({
+const RailContent = memo(function RailContent({
   collapsed,
   onNavigate,
 }: {
@@ -415,7 +417,30 @@ function RailContent({
     moveThreadToWorkspace,
     deleteThread,
     startFeatureTour,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      workspaces: s.workspaces,
+      activeWorkspaceId: s.activeWorkspaceId,
+      activeThreadId: s.activeThreadId,
+      threads: s.threads,
+      customModels: s.customModels,
+      connectedProviders: s.connectedProviders,
+      isLeftRailCollapsed: s.isLeftRailCollapsed,
+      setActiveWorkspaceId: s.setActiveWorkspaceId,
+      setActiveThreadId: s.setActiveThreadId,
+      setDraft: s.setDraft,
+      setMode: s.setMode,
+      toggleLeftRail: s.toggleLeftRail,
+      createWorkspace: s.createWorkspace,
+      updateWorkspace: s.updateWorkspace,
+      deleteWorkspace: s.deleteWorkspace,
+      renameThread: s.renameThread,
+      togglePinThread: s.togglePinThread,
+      moveThreadToWorkspace: s.moveThreadToWorkspace,
+      deleteThread: s.deleteThread,
+      startFeatureTour: s.startFeatureTour,
+    }))
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
@@ -572,7 +597,7 @@ function RailContent({
   const threadCountLabel = String(visibleThreads.length).padStart(2, '0');
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-surface)]/92 text-[var(--text-primary)] backdrop-blur-md">
+    <div className="flex h-full flex-col bg-[var(--bg-surface)]/96 text-[var(--text-primary)]">
       {/* Top Brand Header */}
       <div
         className={cn(
@@ -1290,11 +1315,17 @@ function RailContent({
       </Dialog>
     </div>
   );
-}
+});
 
-export function LeftRail() {
+function LeftRailImpl() {
   const { isLeftRailCollapsed, isMobileRailOpen, setMobileRailOpen } =
-    useWorkspaceStore();
+    useWorkspaceStore(
+      useShallow((s) => ({
+        isLeftRailCollapsed: s.isLeftRailCollapsed,
+        isMobileRailOpen: s.isMobileRailOpen,
+        setMobileRailOpen: s.setMobileRailOpen,
+      }))
+    );
   const isCompactViewport = useMediaQuery('(max-width: 1023px)');
 
   return (
@@ -1329,3 +1360,5 @@ export function LeftRail() {
     </>
   );
 }
+
+export const LeftRail = memo(LeftRailImpl);

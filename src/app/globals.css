@@ -228,6 +228,11 @@
   transform-origin: center;
 }
 
+.studio-message-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 120px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .studio-sweep-a,
   .studio-sweep-b,

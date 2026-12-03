@@ -1,14 +1,14 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const emptySubscribe = () => () => {};
 
-export function AmbientBackground() {
-  const { ambientMotion } = useWorkspaceStore();
+function AmbientBackgroundImpl() {
+  const ambientMotion = useWorkspaceStore((s) => s.ambientMotion);
   const { resolvedTheme } = useTheme();
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -32,7 +32,7 @@ export function AmbientBackground() {
       data-testid="ambient-mesh"
       data-theme-mesh={isDark ? 'dark' : 'light'}
       className={cn(
-        'pointer-events-none fixed inset-0 z-0 overflow-hidden transition-colors duration-300',
+        'pointer-events-none fixed inset-0 z-0 overflow-hidden contain-strict transition-colors duration-300',
         isDark ? 'bg-[#0A0B0D]' : 'bg-[#F6F5F0]'
       )}
     >
@@ -65,10 +65,10 @@ export function AmbientBackground() {
         <rect width="100%" height="100%" fill="url(#studio-coord-grid)" />
       </svg>
 
-      {/* Layer 2: Kinetic Architectural Light-Sweep & Contour Drift (Zero neon blur blobs) */}
+      {/* Layer 2: Pre-softened radial gradients animated strictly via GPU translate3d */}
       <div
         className={cn(
-          'absolute -top-[18%] -left-[12%] h-[78vh] w-[72vw]',
+          'absolute -top-[18%] -left-[12%] h-[78vh] w-[72vw] transform-gpu',
           animateMesh && 'studio-sweep-a'
         )}
         style={{
@@ -78,7 +78,7 @@ export function AmbientBackground() {
       />
       <div
         className={cn(
-          'absolute -right-[14%] -bottom-[20%] h-[82vh] w-[76vw]',
+          'absolute -right-[14%] -bottom-[20%] h-[82vh] w-[76vw] transform-gpu',
           animateMesh && 'studio-sweep-b'
         )}
         style={{
@@ -92,3 +92,5 @@ export function AmbientBackground() {
     </div>
   );
 }
+
+export const AmbientBackground = memo(AmbientBackgroundImpl);

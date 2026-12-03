@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, Suspense, useMemo, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -29,6 +29,7 @@ import {
   Sun,
   Video,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -141,7 +142,7 @@ function ThemeToggleButton() {
   );
 }
 
-export function TopBar() {
+function TopBarImpl() {
   const router = useRouter();
   const pathname = usePathname();
   const [modelSearch, setModelSearch] = useState('');
@@ -170,7 +171,32 @@ export function TopBar() {
     setMobileRailOpen,
     toggleCanvas,
     setCommandPaletteOpen,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      activeModel: s.activeModel,
+      compareModels: s.compareModels,
+      customModels: s.customModels,
+      connectedProviders: s.connectedProviders,
+      mode: s.mode,
+      isCanvasOpen: s.isCanvasOpen,
+      artifactsById: s.artifactsById,
+      activeThreadId: s.activeThreadId,
+      messagesByThread: s.messagesByThread,
+      sessionTokens: s.sessionTokens,
+      sessionInputTokens: s.sessionInputTokens,
+      sessionOutputTokens: s.sessionOutputTokens,
+      sessionCostUsd: s.sessionCostUsd,
+      sessionUsageByModel: s.sessionUsageByModel,
+      switchModelWithHandoff: s.switchModelWithHandoff,
+      compressThreadContextNow: s.compressThreadContextNow,
+      resetSessionUsage: s.resetSessionUsage,
+      toggleCompareModel: s.toggleCompareModel,
+      setMode: s.setMode,
+      setMobileRailOpen: s.setMobileRailOpen,
+      toggleCanvas: s.toggleCanvas,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+    }))
+  );
 
   const allChatModels = useMemo(
     () => getModelsByMode('chat', customModels),
@@ -288,7 +314,7 @@ export function TopBar() {
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 px-3 backdrop-blur-md sm:px-4">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/96 px-3 sm:px-4">
       {/* Left: Mobile Drawer Trigger + Precision Model Constellation Trigger */}
       <div className="flex min-w-0 items-center gap-2">
         <Button
@@ -792,3 +818,5 @@ export function TopBar() {
     </header>
   );
 }
+
+export const TopBar = memo(TopBarImpl);

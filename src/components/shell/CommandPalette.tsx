@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
@@ -17,6 +17,7 @@ import {
   Sun,
   Video,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { getModelsByMode } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +42,7 @@ interface PaletteAction {
   run: () => void;
 }
 
-export function CommandPalette() {
+function CommandPaletteImpl() {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const [query, setQuery] = useState('');
@@ -59,18 +60,22 @@ export function CommandPalette() {
     toggleCanvas,
     startFeatureTour,
     resetSessionUsage,
-  } = useWorkspaceStore();
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandPaletteOpen(!isCommandPaletteOpen);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCommandPaletteOpen, setCommandPaletteOpen]);
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      isCommandPaletteOpen: s.isCommandPaletteOpen,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+      threads: s.threads,
+      workspaces: s.workspaces,
+      customModels: s.customModels,
+      setActiveThreadId: s.setActiveThreadId,
+      setActiveWorkspaceId: s.setActiveWorkspaceId,
+      switchModelWithHandoff: s.switchModelWithHandoff,
+      setMode: s.setMode,
+      toggleCanvas: s.toggleCanvas,
+      startFeatureTour: s.startFeatureTour,
+      resetSessionUsage: s.resetSessionUsage,
+    }))
+  );
 
   const items = useMemo<PaletteAction[]>(() => {
     const closeAnd = (fn: () => void) => () => {
@@ -307,3 +312,5 @@ export function CommandPalette() {
     </Dialog>
   );
 }
+
+export const CommandPalette = memo(CommandPaletteImpl);

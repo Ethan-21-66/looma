@@ -139,9 +139,16 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({
-    models,
-    liveKeyUsed: hasLiveKeys,
-    errors,
-  });
+  return NextResponse.json(
+    {
+      models,
+      liveKeyUsed: hasLiveKeys,
+      errors,
+    },
+    {
+      headers: {
+        'Cache-Control': 'private, max-age=10, stale-while-revalidate=30',
+      },
+    }
+  );
 }

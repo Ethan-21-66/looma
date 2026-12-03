@@ -13,6 +13,7 @@ import {
   resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { createSseEventParser } from '@/lib/ai/sse-parser';
+import { createStreamCoalescer } from '@/lib/ai/stream-coalescer';
 import type {
   AttachmentRef,
   ChatSSEEvent,
@@ -608,43 +609,68 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       createWorkspace: async (params) => {
         const cleanName = params.name.trim();
         if (!cleanName) return null;
+
+        const prevWorkspaces = get().workspaces;
+        const prevActiveId = get().activeWorkspaceId;
+        const optimisticId = `ws-${generateClientUuid().slice(0, 8)}`;
+        const optimisticWs: WorkspaceItem = {
+          id: optimisticId,
+          name: cleanName,
+          icon: params.icon ?? 'folder',
+          color: params.color ?? '#E04422',
+          systemPrompt: params.systemPrompt ?? null,
+          sortOrder: prevWorkspaces.length,
+        };
+
+        // Optimistic 0ms state update
+        set((prev) => ({
+          workspaces: [...prev.workspaces, optimisticWs],
+          activeWorkspaceId: optimisticId,
+        }));
+
         try {
           const res = await fetch('/api/workspaces', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(params),
           });
-          if (res.ok) {
-            const data = (await res.json()) as { workspace?: WorkspaceItem };
-            if (data.workspace) {
-              set((prev) => ({
-                workspaces: [...prev.workspaces, data.workspace!],
-                activeWorkspaceId: data.workspace!.id,
-              }));
-              toast.success(`Workspace "${data.workspace.name}" created`);
-              return data.workspace;
-            }
+          if (!res.ok) {
+            set({
+              workspaces: prevWorkspaces,
+              activeWorkspaceId: prevActiveId,
+            });
+            toast.error('Failed to save workspace');
+            return null;
+          }
+          const data = (await res.json()) as { workspace?: WorkspaceItem };
+          if (data.workspace) {
+            const savedWs = data.workspace;
+            set((prev) => ({
+              workspaces: prev.workspaces.map((ws) =>
+                ws.id === optimisticId ? savedWs : ws
+              ),
+              activeWorkspaceId:
+                prev.activeWorkspaceId === optimisticId
+                  ? savedWs.id
+                  : prev.activeWorkspaceId,
+              threads: prev.threads.map((t) =>
+                t.workspaceId === optimisticId
+                  ? { ...t, workspaceId: savedWs.id }
+                  : t
+              ),
+            }));
+            toast.success(`Workspace "${savedWs.name}" created`);
+            return savedWs;
           }
         } catch {
-          // Fall back cleanly to local workspace creation
+          // Local/offline fallback preserves optimistic workspace
         }
 
-        const localWs: WorkspaceItem = {
-          id: `ws-${generateClientUuid().slice(0, 8)}`,
-          name: cleanName,
-          icon: params.icon ?? 'folder',
-          color: params.color ?? '#6366F1',
-          systemPrompt: params.systemPrompt ?? null,
-          sortOrder: get().workspaces.length,
-        };
-        set((prev) => ({
-          workspaces: [...prev.workspaces, localWs],
-          activeWorkspaceId: localWs.id,
-        }));
-        return localWs;
+        return optimisticWs;
       },
 
       updateWorkspace: async (params) => {
+        const prevWorkspaces = get().workspaces;
         set((prev) => ({
           workspaces: prev.workspaces.map((ws) =>
             ws.id === params.id
@@ -662,15 +688,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           ),
         }));
 
-        await fetch('/api/workspaces', {
+        void fetch('/api/workspaces', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set({ workspaces: prevWorkspaces });
+              toast.error('Failed to update workspace');
+            }
+          })
+          .catch(() => {});
       },
 
       deleteWorkspace: async (workspaceId) => {
-        const remaining = get().workspaces.filter((w) => w.id !== workspaceId);
+        const prevWorkspaces = get().workspaces;
+        const prevActiveId = get().activeWorkspaceId;
+        const prevThreads = get().threads;
+        const remaining = prevWorkspaces.filter((w) => w.id !== workspaceId);
         if (remaining.length === 0) {
           toast.error('At least one workspace must remain.');
           return;
@@ -688,15 +724,28 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               : t
           ),
         }));
-        await fetch(`/api/workspaces?id=${encodeURIComponent(workspaceId)}`, {
-          method: 'DELETE',
-        }).catch(() => {});
         toast.success('Workspace removed');
+
+        void fetch(`/api/workspaces?id=${encodeURIComponent(workspaceId)}`, {
+          method: 'DELETE',
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set({
+                workspaces: prevWorkspaces,
+                activeWorkspaceId: prevActiveId,
+                threads: prevThreads,
+              });
+              toast.error('Failed to remove workspace');
+            }
+          })
+          .catch(() => {});
       },
 
       renameThread: async (threadId, title) => {
         const cleanTitle = title.trim();
         if (!cleanTitle) return;
+        const prevThreads = get().threads;
         set((prev) => ({
           threads: prev.threads.map((t) =>
             t.id === threadId
@@ -704,43 +753,72 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               : t
           ),
         }));
-        await fetch('/api/threads', {
+        void fetch('/api/threads', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: threadId, title: cleanTitle }),
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set({ threads: prevThreads });
+              toast.error('Failed to rename thread');
+            }
+          })
+          .catch(() => {});
       },
 
       togglePinThread: async (threadId) => {
-        const current = get().threads.find((t) => t.id === threadId);
+        const prevThreads = get().threads;
+        const current = prevThreads.find((t) => t.id === threadId);
         const nextPinned = !(current?.isPinned ?? false);
         set((prev) => ({
           threads: prev.threads.map((t) =>
             t.id === threadId ? { ...t, isPinned: nextPinned } : t
           ),
         }));
-        await fetch('/api/threads', {
+        void fetch('/api/threads', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: threadId, isPinned: nextPinned }),
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set({ threads: prevThreads });
+              toast.error('Failed to update pin status');
+            }
+          })
+          .catch(() => {});
       },
 
       moveThreadToWorkspace: async (threadId, workspaceId) => {
+        const prevThreads = get().threads;
         set((prev) => ({
           threads: prev.threads.map((t) =>
             t.id === threadId ? { ...t, workspaceId } : t
           ),
         }));
-        await fetch('/api/threads', {
+        toast.success('Thread moved to workspace');
+        void fetch('/api/threads', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: threadId, workspaceId }),
-        }).catch(() => {});
-        toast.success('Thread moved to workspace');
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set({ threads: prevThreads });
+              toast.error('Failed to move thread');
+            }
+          })
+          .catch(() => {});
       },
 
       deleteThread: async (threadId) => {
+        const prevState = {
+          threads: get().threads,
+          messagesByThread: get().messagesByThread,
+          handoffByThread: get().handoffByThread,
+          activeThreadId: get().activeThreadId,
+        };
         set((prev) => {
           const nextMessages = { ...prev.messagesByThread };
           delete nextMessages[threadId];
@@ -754,9 +832,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               prev.activeThreadId === threadId ? null : prev.activeThreadId,
           };
         });
-        await fetch(`/api/threads?id=${encodeURIComponent(threadId)}`, {
+        void fetch(`/api/threads?id=${encodeURIComponent(threadId)}`, {
           method: 'DELETE',
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (!res.ok) {
+              set(prevState);
+              toast.error('Failed to delete thread');
+            }
+          })
+          .catch(() => {});
       },
 
       openOrCreateArtifact: (params) => {
@@ -1136,6 +1221,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
           const reader = response.body.getReader();
           const parser = createSseEventParser<ChatSSEEvent>();
+          const deltaCoalescer = createStreamCoalescer((batched) => {
+            const chunk = batched[assistantMessageId];
+            if (!chunk) return;
+            set((prev) => ({
+              messagesByThread: {
+                ...prev.messagesByThread,
+                [resolvedThreadId]: (
+                  prev.messagesByThread[resolvedThreadId] ?? []
+                ).map((m) =>
+                  m.id === assistantMessageId
+                    ? { ...m, content: m.content + chunk }
+                    : m
+                ),
+              },
+            }));
+          });
 
           const handleEvent = (event: ChatSSEEvent) => {
             if (event.type === 'meta') {
@@ -1183,19 +1284,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               }));
             } else if (event.type === 'delta') {
               accumulatedText += event.text;
-              set((prev) => ({
-                messagesByThread: {
-                  ...prev.messagesByThread,
-                  [resolvedThreadId]: (
-                    prev.messagesByThread[resolvedThreadId] ?? []
-                  ).map((m) =>
-                    m.id === assistantMessageId
-                      ? { ...m, content: m.content + event.text }
-                      : m
-                  ),
-                },
-              }));
+              deltaCoalescer.push(assistantMessageId, event.text);
             } else if (event.type === 'usage') {
+              deltaCoalescer.flush();
               receivedUsageEvent = true;
               const total =
                 event.usage.promptTokens + event.usage.completionTokens;
@@ -1217,6 +1308,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 },
               }));
             } else if (event.type === 'error') {
+              deltaCoalescer.flush();
               set((prev) => ({
                 lastErrorMessage: event.message,
                 messagesByThread: {
@@ -1235,6 +1327,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 },
               }));
             } else if (event.type === 'done') {
+              deltaCoalescer.flush();
               const extracted = extractArtifactFromContent(accumulatedText, {
                 forceMarkdownIfCanvasCommand: trimmed.startsWith('/canvas'),
               });
@@ -1251,19 +1344,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             }
           };
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-              for (const flushedEvent of parser.flush()) {
-                handleEvent(flushedEvent);
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) {
+                for (const flushedEvent of parser.flush()) {
+                  handleEvent(flushedEvent);
+                }
+                deltaCoalescer.flush();
+                break;
               }
-              break;
-            }
-            if (value) {
-              for (const event of parser.push(value)) {
-                handleEvent(event);
+              if (value) {
+                for (const event of parser.push(value)) {
+                  handleEvent(event);
+                }
               }
             }
+          } finally {
+            deltaCoalescer.flush();
+            deltaCoalescer.cancel();
           }
 
           if (!receivedUsageEvent && accumulatedText.length > 0) {
@@ -1510,6 +1609,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const reader = response.body.getReader();
           const parser = createSseEventParser<CompareSSEEvent>();
           let sharedCitations: CitationRef[] = [];
+          const compareCoalescer = createStreamCoalescer((batchedByTargetId) => {
+            set((prev) => ({
+              messagesByThread: {
+                ...prev.messagesByThread,
+                [resolvedThreadId]: (
+                  prev.messagesByThread[resolvedThreadId] ?? []
+                ).map((m) => {
+                  const chunk = batchedByTargetId[m.id];
+                  return chunk ? { ...m, content: m.content + chunk } : m;
+                }),
+              },
+            }));
+          });
 
           const handleCompareEvent = (event: CompareSSEEvent) => {
             if (event.type === 'citations') {
@@ -1552,19 +1664,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else if (event.type === 'column-delta') {
               const targetId = columnMessageIds.get(event.modelId);
               if (!targetId) return;
-              set((prev) => ({
-                messagesByThread: {
-                  ...prev.messagesByThread,
-                  [resolvedThreadId]: (
-                    prev.messagesByThread[resolvedThreadId] ?? []
-                  ).map((m) =>
-                    m.id === targetId
-                      ? { ...m, content: m.content + event.text }
-                      : m
-                  ),
-                },
-              }));
+              compareCoalescer.push(targetId, event.text);
             } else if (event.type === 'column-usage') {
+              compareCoalescer.flush();
               const targetId = columnMessageIds.get(event.modelId);
               if (!targetId) return;
               const total =
@@ -1585,6 +1687,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 },
               }));
             } else if (event.type === 'column-error') {
+              compareCoalescer.flush();
               const targetId = columnMessageIds.get(event.modelId);
               if (!targetId) return;
               set((prev) => ({
@@ -1599,22 +1702,30 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   ),
                 },
               }));
+            } else if (event.type === 'column-done' || event.type === 'done') {
+              compareCoalescer.flush();
             }
           };
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-              for (const flushedEvent of parser.flush()) {
-                handleCompareEvent(flushedEvent);
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) {
+                for (const flushedEvent of parser.flush()) {
+                  handleCompareEvent(flushedEvent);
+                }
+                compareCoalescer.flush();
+                break;
               }
-              break;
-            }
-            if (value) {
-              for (const event of parser.push(value)) {
-                handleCompareEvent(event);
+              if (value) {
+                for (const event of parser.push(value)) {
+                  handleCompareEvent(event);
+                }
               }
             }
+          } finally {
+            compareCoalescer.flush();
+            compareCoalescer.cancel();
           }
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') {

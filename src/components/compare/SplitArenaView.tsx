@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import Image from 'next/image';
 import { Columns2, Loader2, Sparkles } from 'lucide-react';
 import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
@@ -10,7 +11,7 @@ import type { UnifiedMessage } from '@/types/ai';
 import { CitationPills } from '../chat/CitationPills';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 
-export function SplitArenaView({
+function SplitArenaViewImpl({
   columns,
   isStreaming = false,
   isSynthesizing = false,
@@ -141,3 +142,5 @@ export function SplitArenaView({
     </section>
   );
 }
+
+export const SplitArenaView = memo(SplitArenaViewImpl);

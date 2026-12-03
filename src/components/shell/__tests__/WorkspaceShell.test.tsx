@@ -52,7 +52,7 @@ describe('WorkspaceShell', () => {
     });
   });
 
-  it('renders LeftRail, TopBar, stage children, and toggles LivingCanvas', () => {
+  it('renders LeftRail, TopBar, stage children, and toggles LivingCanvas', async () => {
     render(
       <WorkspaceShell>
         <div data-testid="stage-content">Stage Ready</div>
@@ -81,7 +81,7 @@ describe('WorkspaceShell', () => {
 
     expect(useWorkspaceStore.getState().isCanvasOpen).toBe(true);
     expect(
-      screen.getByRole('complementary', { name: /living canvas drawer/i })
+      await screen.findByRole('complementary', { name: /living canvas drawer/i })
     ).toBeInTheDocument();
   });
 
