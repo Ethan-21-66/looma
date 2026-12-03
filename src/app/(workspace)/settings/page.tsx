@@ -451,13 +451,13 @@ export default function SettingsPage() {
       </div>
 
       {/* Health Status Card */}
-      <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <Activity className="size-4 text-primary" />
+            <Activity className="size-4 text-[var(--accent-primary)]" />
             <div>
               <h2 className="text-sm font-semibold">System & Database Health</h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Live verification from <code>/api/health</code>
               </p>
             </div>
@@ -468,7 +468,7 @@ export default function SettingsPage() {
             size="sm"
             onClick={checkHealth}
             disabled={checking}
-            className="gap-1.5 text-xs"
+            className="gap-1.5 border-[var(--border-hairline)] text-xs"
           >
             <RefreshCw
               className={`size-3.5 ${checking ? 'animate-spin' : ''}`}
@@ -478,8 +478,11 @@ export default function SettingsPage() {
         </div>
 
         {health && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs">
-            <CheckCircle2 className="size-4 text-emerald-500" />
+          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3 text-xs">
+            <CheckCircle2
+              className="size-4"
+              style={{ color: 'var(--status-live)' }}
+            />
             <span className="font-medium capitalize">{health.status}</span>
             <Badge variant="secondary" className="font-mono text-[10px]">
               db: {health.database}
@@ -487,17 +490,17 @@ export default function SettingsPage() {
             <Badge variant="outline" className="font-mono text-[10px]">
               mode: {health.mode}
             </Badge>
-            <span className="text-muted-foreground">{health.message}</span>
+            <span className="text-[var(--text-secondary)]">{health.message}</span>
           </div>
         )}
       </section>
 
-      {/* Strict Light Mode & Dark Mode + Animated Mesh */}
-      <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
+      {/* Strict Light Mode & Dark Mode + Coordinate Motion */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
         <div className="mb-3 flex items-center gap-2">
-          <Palette className="size-4 text-primary" />
+          <Palette className="size-4 text-[var(--accent-primary)]" />
           <h2 className="text-sm font-semibold">
-            Theme Mode & Animated Mesh Background
+            Studio Appearance & Background Motion
           </h2>
         </div>
 
@@ -507,27 +510,27 @@ export default function SettingsPage() {
               type="button"
               onClick={() => setTheme('dark')}
               className={cn(
-                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
                 isDark
-                  ? 'border-primary bg-primary/10 text-foreground'
-                  : 'border-border bg-background/50 text-muted-foreground hover:text-foreground'
+                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               )}
             >
-              <Moon className="size-3.5 text-primary" />
-              <span>Dark Mode (Obsidian Mesh)</span>
+              <Moon className="size-3.5 text-[var(--accent-primary)]" />
+              <span>Dark Mode · Obsidian Studio</span>
             </button>
             <button
               type="button"
               onClick={() => setTheme('light')}
               className={cn(
-                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-all',
+                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
                 !isDark
-                  ? 'border-primary bg-primary/10 text-foreground'
-                  : 'border-border bg-background/50 text-muted-foreground hover:text-foreground'
+                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               )}
             >
-              <Sun className="size-3.5 text-primary" />
-              <span>Light Mode (Alabaster Mesh)</span>
+              <Sun className="size-3.5 text-[var(--accent-primary)]" />
+              <span>Light Mode · Warm Studio Paper</span>
             </button>
           </div>
 
@@ -536,16 +539,16 @@ export default function SettingsPage() {
             variant={ambientMotion ? 'secondary' : 'outline'}
             size="sm"
             onClick={() => setAmbientMotion(!ambientMotion)}
-            className="gap-1.5 text-xs"
+            className="gap-1.5 border-[var(--border-hairline)] text-xs"
           >
-            <Sparkles className="size-3.5 text-primary" />
-            Animated Mesh: {ambientMotion ? 'On' : 'Off'}
+            <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
+            Kinetic Grid Sweep: {ambientMotion ? 'On' : 'Off'}
           </Button>
         </div>
       </section>
 
       {/* Default Model Selector + Live Model Fetch */}
-      <section className="rounded-2xl border border-border bg-card/85 p-5 backdrop-blur-md">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="size-4 text-primary" />

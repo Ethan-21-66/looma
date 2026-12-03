@@ -244,8 +244,8 @@ export function CommandPalette() {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center gap-2 border-b border-border px-3.5 py-2.5">
-          <Search className="size-4 shrink-0 text-muted-foreground" />
+        <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+          <Search className="size-4 shrink-0 text-[var(--text-muted)]" />
           <Input
             autoFocus
             value={query}
@@ -259,7 +259,7 @@ export function CommandPalette() {
             placeholder="Search models, threads, workspaces, or actions..."
             className="h-8 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0"
           />
-          <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
             ESC
           </kbd>
         </div>

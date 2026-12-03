@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import Image from 'next/image';
@@ -13,16 +14,12 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Show, SignInButton, UserButton } from '@clerk/nextjs';
 import {
-  Briefcase,
+  ArrowRight,
   Check,
   ChevronDown,
-  Code2,
-  Compass,
-  Folder,
   FolderInput,
   HelpCircle,
   LogIn,
-  MessageSquare,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
@@ -32,7 +29,6 @@ import {
   Plus,
   Search,
   Settings,
-  Sparkles,
   Trash2,
   Video,
   X,
@@ -66,24 +62,20 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useWorkspaceStore, type WorkspaceThread } from '@/stores/useWorkspaceStore';
+import {
+  useWorkspaceStore,
+  type WorkspaceThread,
+} from '@/stores/useWorkspaceStore';
 import type { CustomModelItem, WorkspaceItem } from '@/types/ai';
-
-const WORKSPACE_ICON_MAP = {
-  folder: Folder,
-  code: Code2,
-  compass: Compass,
-  briefcase: Briefcase,
-  sparkles: Sparkles,
-} as const;
+import { LoomaMark } from './LoomaMark';
 
 const WORKSPACE_COLORS = [
-  '#6366f1',
-  '#10b981',
-  '#f59e0b',
-  '#ec4899',
-  '#06b6d4',
-  '#8b5cf6',
+  '#E04422',
+  '#15803D',
+  '#D97706',
+  '#0F766E',
+  '#334155',
+  '#B91C1C',
 ] as const;
 
 interface PromptPreset {
@@ -121,18 +113,6 @@ const PROMPT_PRESETS: PromptPreset[] = [
   },
 ];
 
-function WorkspaceIcon({
-  icon,
-  className,
-}: {
-  icon: string;
-  className?: string;
-}) {
-  const Icon =
-    WORKSPACE_ICON_MAP[icon as keyof typeof WORKSPACE_ICON_MAP] ?? Folder;
-  return <Icon className={className} strokeWidth={1.75} />;
-}
-
 function formatRelativeTime(isoDate: string, nowMs: number): string {
   const timestamp = Date.parse(isoDate);
   if (!Number.isFinite(timestamp)) return 'now';
@@ -151,18 +131,25 @@ function formatRelativeTime(isoDate: string, nowMs: number): string {
 function RailTooltip({
   enabled,
   label,
+  shortcut,
   children,
 }: {
   enabled: boolean;
   label: string;
+  shortcut?: string;
   children: ReactElement;
 }) {
   if (!enabled) return children;
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
-      <TooltipContent side="right" sideOffset={8}>
-        {label}
+      <TooltipContent side="right" sideOffset={8} className="flex items-center gap-2">
+        <span>{label}</span>
+        {shortcut && (
+          <kbd className="rounded border border-current/20 px-1 py-0.5 font-mono text-[10px] opacity-80">
+            {shortcut}
+          </kbd>
+        )}
       </TooltipContent>
     </Tooltip>
   );
@@ -210,10 +197,13 @@ function ThreadRow({
     customModels
   );
   const relativeTime = formatRelativeTime(thread.updatedAt, nowMs);
+  const otherWorkspaces = workspaces.filter(
+    (ws) => ws.id !== thread.workspaceId
+  );
 
   if (isRenaming) {
     return (
-      <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.04] px-2 py-1 dark:bg-white/[0.06]">
+      <div className="flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-1">
         <Input
           value={renameValue}
           onChange={(e) => onChangeRename(e.target.value)}
@@ -221,7 +211,7 @@ function ThreadRow({
             if (e.key === 'Enter') onConfirmRename();
             if (e.key === 'Escape') onCancelRename();
           }}
-          className="h-7 flex-1 text-xs"
+          className="h-6 flex-1 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0"
           autoFocus
         />
         <Button
@@ -230,9 +220,9 @@ function ThreadRow({
           size="icon-xs"
           onClick={onConfirmRename}
           aria-label="Confirm rename"
-          className="text-emerald-600 dark:text-emerald-400"
+          className="size-6 text-[var(--status-live)]"
         >
-          <Check className="size-3.5" />
+          <Check className="size-3" />
         </Button>
         <Button
           type="button"
@@ -240,8 +230,9 @@ function ThreadRow({
           size="icon-xs"
           onClick={onCancelRename}
           aria-label="Cancel rename"
+          className="size-6"
         >
-          <X className="size-3.5" />
+          <X className="size-3" />
         </Button>
       </div>
     );
@@ -250,39 +241,36 @@ function ThreadRow({
   return (
     <div
       className={cn(
-        'group relative flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all',
+        'group relative flex items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] transition-colors',
         isActive
-          ? 'bg-indigo-500/10 text-slate-900 ring-1 ring-indigo-500/25 dark:bg-white/[0.07] dark:text-white dark:ring-indigo-400/25'
-          : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+          ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+          : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
       )}
     >
+      {isActive && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]"
+        />
+      )}
+
       <button
         type="button"
         onClick={onSelect}
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
         title={thread.title}
       >
-        <span
-          className={cn(
-            'flex size-5 shrink-0 items-center justify-center rounded-md ring-1',
-            isActive
-              ? 'bg-indigo-500/15 ring-indigo-500/25 dark:bg-indigo-400/15 dark:ring-indigo-400/30'
-              : 'bg-black/[0.04] ring-black/[0.06] dark:bg-white/[0.06] dark:ring-white/[0.08]'
-          )}
-        >
+        <span className="flex size-4 shrink-0 items-center justify-center">
           {modelDef?.iconPath ? (
             <Image
               src={modelDef.iconPath}
               alt={modelDef.name}
               width={13}
               height={13}
-              className="size-3.5 shrink-0 opacity-90"
+              className="size-3.5 shrink-0 opacity-85"
             />
           ) : (
-            <MessageSquare
-              className="size-3 text-slate-500 dark:text-slate-400"
-              strokeWidth={1.75}
-            />
+            <LoomaMark className="size-3.5 text-[var(--text-secondary)]" />
           )}
         </span>
         <span className="truncate font-medium leading-tight">
@@ -290,10 +278,10 @@ function ThreadRow({
         </span>
       </button>
 
-      {/* Idle Timestamp & Pin status (hidden cleanly on hover/menu open) */}
+      {/* Idle Timestamp & Pin Marker */}
       <div
         className={cn(
-          'shrink-0 items-center gap-1 text-[10px] tabular-nums text-slate-400 dark:text-slate-500',
+          'shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]',
           menuOpen
             ? 'hidden'
             : 'flex group-focus-within:hidden group-hover:hidden'
@@ -301,14 +289,14 @@ function ThreadRow({
       >
         {thread.isPinned && (
           <Pin
-            className="size-2.5 text-indigo-500 dark:text-indigo-400"
+            className="size-2.5 text-[var(--accent-primary)]"
             strokeWidth={2}
           />
         )}
         <span>{relativeTime}</span>
       </div>
 
-      {/* Quick Actions revealed on hover/focus/menu open */}
+      {/* Quick Actions on Hover: Pin, Inline Rename, Move (if >1 ws), Delete */}
       <div
         className={cn(
           'shrink-0 items-center gap-0.5',
@@ -324,7 +312,7 @@ function ThreadRow({
           onClick={onTogglePin}
           title={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
           aria-label={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
-          className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
         >
           {thread.isPinned ? (
             <PinOff className="size-3" />
@@ -340,65 +328,56 @@ function ThreadRow({
           onClick={onStartRename}
           title="Rename thread"
           aria-label="Rename thread"
-          className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
         >
           <Pencil className="size-3" />
         </Button>
 
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`More actions for ${thread.title}`}
-                className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-              >
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={onStartRename}>
-              <Pencil className="size-3.5" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onTogglePin}>
-              {thread.isPinned ? (
-                <>
-                  <PinOff className="size-3.5" />
-                  Unpin thread
-                </>
-              ) : (
-                <>
-                  <Pin className="size-3.5" />
-                  Pin to top
-                </>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-              Move to workspace
-            </DropdownMenuLabel>
-            {workspaces
-              .filter((ws) => ws.id !== thread.workspaceId)
-              .map((ws) => (
+        {otherWorkspaces.length > 0 && (
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  title="Move to workspace"
+                  aria-label={`Move ${thread.title} to workspace`}
+                  className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <FolderInput className="size-3" />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                Move to workspace
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {otherWorkspaces.map((ws) => (
                 <DropdownMenuItem key={ws.id} onClick={() => onMove(ws.id)}>
-                  <FolderInput className="size-3.5" />
+                  <span
+                    className="size-1.5 rounded-[2px]"
+                    style={{ backgroundColor: ws.color }}
+                  />
                   <span className="truncate">{ws.name}</span>
                 </DropdownMenuItem>
               ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={onDelete}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-              Delete thread
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onDelete}
+          title="Delete thread"
+          aria-label={`Delete thread ${thread.title}`}
+          className="size-5 text-[var(--text-muted)] hover:text-destructive"
+        >
+          <Trash2 className="size-3" />
+        </Button>
       </div>
     </div>
   );
@@ -413,6 +392,8 @@ function RailContent({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
   const {
     workspaces,
     activeWorkspaceId,
@@ -447,7 +428,6 @@ function RailContent({
   const [wsModalOpen, setWsModalOpen] = useState(false);
   const [editingWs, setEditingWs] = useState<WorkspaceItem | null>(null);
   const [wsName, setWsName] = useState('');
-  const [wsIcon, setWsIcon] = useState('folder');
   const [wsColor, setWsColor] = useState<string>(WORKSPACE_COLORS[0]);
   const [wsSystemPrompt, setWsSystemPrompt] = useState('');
 
@@ -507,10 +487,15 @@ function RailContent({
     onNavigate?.();
   }, [setActiveThreadId, setMode, pathname, router, onNavigate]);
 
-  // Register Mod+N shortcut once from desktop rail instance
+  // Global keyboard shortcuts (Cmd/Ctrl+N for new thread, Cmd/Ctrl+\ for rail toggle)
   useEffect(() => {
     if (onNavigate) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        toggleLeftRail();
+        return;
+      }
       if (
         (e.metaKey || e.ctrlKey) &&
         !e.shiftKey &&
@@ -532,7 +517,7 @@ function RailContent({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNewThread, onNavigate]);
+  }, [handleNewThread, onNavigate, toggleLeftRail]);
 
   const handlePresetClick = (preset: PromptPreset) => {
     const draftKey = activeThreadId ?? 'new';
@@ -547,7 +532,6 @@ function RailContent({
   const openCreateWsModal = () => {
     setEditingWs(null);
     setWsName('');
-    setWsIcon('folder');
     setWsColor(WORKSPACE_COLORS[0]);
     setWsSystemPrompt('');
     setWsModalOpen(true);
@@ -556,7 +540,6 @@ function RailContent({
   const openEditWsModal = (ws: WorkspaceItem) => {
     setEditingWs(ws);
     setWsName(ws.name);
-    setWsIcon(ws.icon);
     setWsColor(ws.color);
     setWsSystemPrompt(ws.systemPrompt ?? '');
     setWsModalOpen(true);
@@ -569,14 +552,14 @@ function RailContent({
       await updateWorkspace({
         id: editingWs.id,
         name: trimmed,
-        icon: wsIcon,
+        icon: 'folder',
         color: wsColor,
         systemPrompt: wsSystemPrompt.trim() || null,
       });
     } else {
       await createWorkspace({
         name: trimmed,
-        icon: wsIcon,
+        icon: 'folder',
         color: wsColor,
         systemPrompt: wsSystemPrompt.trim() || null,
       });
@@ -585,13 +568,15 @@ function RailContent({
   };
 
   const hasLiveApi = connectedProviders.length > 0;
+  const workspaceCountLabel = String(workspaces.length).padStart(2, '0');
+  const threadCountLabel = String(visibleThreads.length).padStart(2, '0');
 
   return (
-    <div className="flex h-full flex-col bg-white/75 text-sidebar-foreground backdrop-blur-xl dark:bg-[#0B0D13]/80">
-      {/* Brand Header */}
+    <div className="flex h-full flex-col bg-[var(--bg-surface)]/92 text-[var(--text-primary)] backdrop-blur-md">
+      {/* Top Brand Header */}
       <div
         className={cn(
-          'flex h-14 shrink-0 items-center border-b border-black/[0.06] dark:border-white/[0.06]',
+          'flex h-14 shrink-0 items-center border-b border-[var(--border-hairline)]',
           collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
         )}
       >
@@ -602,40 +587,47 @@ function RailContent({
               onClick={onNavigate}
               className="group flex items-center gap-2.5"
             >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-violet-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_2px_8px_rgba(99,102,241,0.3)] transition-transform duration-150 group-hover:scale-[1.03]">
-                <Sparkles className="size-4" strokeWidth={2} />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
+                <LoomaMark className="size-4" />
               </div>
-              <div className="flex flex-col">
-                <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                  Looma
-                </span>
-              </div>
+              <span className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                Looma
+              </span>
             </Link>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={toggleLeftRail}
-              title={
-                isLeftRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
-              }
-              aria-label="Toggle sidebar"
-              className="hidden size-7 rounded-lg text-slate-500 hover:bg-black/[0.05] hover:text-slate-900 lg:inline-flex dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white"
-            >
-              <PanelLeftClose className="size-4" strokeWidth={1.75} />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={toggleLeftRail}
+                    aria-label="Toggle sidebar"
+                    className="hidden size-7 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:inline-flex"
+                  >
+                    <PanelLeftClose className="size-4" strokeWidth={1.75} />
+                  </Button>
+                }
+              />
+              <TooltipContent side="bottom" sideOffset={6} className="flex items-center gap-2">
+                <span>{isLeftRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+                <kbd className="rounded border border-current/20 px-1 py-0.5 font-mono text-[10px]">
+                  ⌘\
+                </kbd>
+              </TooltipContent>
+            </Tooltip>
           </>
         ) : (
-          <RailTooltip enabled={collapsed} label="Expand sidebar">
+          <RailTooltip enabled label="Expand sidebar" shortcut="⌘\">
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={toggleLeftRail}
-              title="Expand sidebar"
+              title="Expand sidebar (⌘\)"
               aria-label="Expand sidebar"
-              className="size-9 rounded-xl text-slate-600 hover:bg-black/[0.05] hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.07] dark:hover:text-white"
+              className="size-9 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
               <PanelLeftOpen className="size-4" strokeWidth={1.75} />
             </Button>
@@ -645,16 +637,16 @@ function RailContent({
 
       {/* Primary New Thread CTA */}
       <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'px-2' : 'px-3.5')}>
-        <RailTooltip enabled={collapsed} label="New Thread (⌘N)">
+        <RailTooltip enabled={collapsed} label="New Thread" shortcut="⌘N">
           <button
             type="button"
             onClick={handleNewThread}
             title="New Thread (⌘N)"
             aria-label="New Thread"
             className={cn(
-              'flex w-full items-center rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_8px_rgba(79,70,229,0.28)] transition-all duration-150 hover:from-indigo-500/95 hover:to-indigo-600/95 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_12px_rgba(79,70,229,0.34)] active:scale-[0.98]',
+              'flex w-full items-center rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(20,20,19,0.14)] transition-all duration-150 hover:-translate-y-[0.5px] hover:bg-[var(--accent-primary-hover)] active:translate-y-0',
               collapsed
-                ? 'mx-auto size-10 justify-center p-0'
+                ? 'mx-auto size-9 justify-center p-0'
                 : 'h-9 justify-between px-3 text-[13px] font-medium'
             )}
           >
@@ -663,7 +655,7 @@ function RailContent({
               {!collapsed && <span>New Thread</span>}
             </span>
             {!collapsed && (
-              <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/95 ring-1 ring-white/20">
+              <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-current">
                 ⌘N
               </kbd>
             )}
@@ -671,19 +663,19 @@ function RailContent({
         </RailTooltip>
       </div>
 
-      {/* Main Scrollable Area */}
+      {/* Main Scrollable Navigation */}
       <ScrollArea className="min-h-0 flex-1">
         <div className={cn('space-y-4 py-2', collapsed ? 'px-2' : 'px-3.5')}>
-          {/* Section 1: Workspaces */}
+          {/* Section 1: WORKSPACES */}
           <div>
             {!collapsed && (
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Workspaces
                   </span>
-                  <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
-                    {workspaces.length}
+                  <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                    {workspaceCountLabel}
                   </span>
                 </div>
                 <Button
@@ -693,7 +685,7 @@ function RailContent({
                   onClick={openCreateWsModal}
                   title="Create workspace"
                   aria-label="Create workspace"
-                  className="size-5 rounded-md text-slate-400 hover:bg-black/[0.05] hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/[0.07] dark:hover:text-white"
+                  className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                 >
                   <Plus className="size-3.5" />
                 </Button>
@@ -710,7 +702,7 @@ function RailContent({
                     <RailTooltip
                       key={ws.id}
                       enabled
-                      label={`${ws.name} (${count})`}
+                      label={`${ws.name} (${String(count).padStart(2, '0')})`}
                     >
                       <button
                         type="button"
@@ -722,17 +714,19 @@ function RailContent({
                         title={ws.name}
                         aria-label={ws.name}
                         className={cn(
-                          'relative flex size-9 items-center justify-center rounded-xl transition-all',
+                          'relative flex size-9 items-center justify-center rounded-md border transition-colors',
                           isActive
-                            ? 'bg-indigo-500/12 text-slate-900 ring-1 ring-indigo-500/30 dark:bg-white/[0.08] dark:text-white dark:ring-indigo-400/30'
-                            : 'text-slate-500 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white'
+                            ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                            : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
                         )}
                       >
-                        <WorkspaceIcon icon={ws.icon} className="size-4" />
                         <span
-                          className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full ring-1 ring-white dark:ring-[#0B0D13]"
+                          className="size-2.5 rounded-[2px]"
                           style={{ backgroundColor: ws.color }}
                         />
+                        {isActive && (
+                          <span className="absolute top-2 bottom-2 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]" />
+                        )}
                       </button>
                     </RailTooltip>
                   );
@@ -742,12 +736,19 @@ function RailContent({
                   <div
                     key={ws.id}
                     className={cn(
-                      'group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-all',
+                      'group relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors',
                       isActive
-                        ? 'bg-indigo-500/10 text-slate-900 ring-1 ring-indigo-500/25 dark:bg-white/[0.07] dark:text-white dark:ring-indigo-400/25'
-                        : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+                        ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                        : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
                     )}
                   >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]"
+                      />
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
@@ -756,34 +757,17 @@ function RailContent({
                         if (pathname !== '/') router.push('/');
                         onNavigate?.();
                       }}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       <span
-                        className="size-2 shrink-0 rounded-full shadow-xs"
+                        className="size-1.5 shrink-0 rounded-[2px]"
                         style={{ backgroundColor: ws.color }}
-                      />
-                      <WorkspaceIcon
-                        icon={ws.icon}
-                        className={cn(
-                          'size-3.5 shrink-0',
-                          isActive
-                            ? 'text-indigo-600 dark:text-indigo-400'
-                            : 'text-slate-400 dark:text-slate-500'
-                        )}
                       />
                       <span className="truncate font-medium">{ws.name}</span>
                     </button>
 
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums transition-opacity',
-                        isActive
-                          ? 'bg-indigo-500/15 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300'
-                          : 'bg-black/[0.04] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400',
-                        'group-hover:hidden group-focus-within:hidden'
-                      )}
-                    >
-                      {count}
+                    <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)] ring-1 ring-[var(--border-hairline)] group-focus-within:hidden group-hover:hidden">
+                      {String(count).padStart(2, '0')}
                     </span>
 
                     <DropdownMenu>
@@ -794,7 +778,7 @@ function RailContent({
                             variant="ghost"
                             size="icon-xs"
                             aria-label={`Workspace options for ${ws.name}`}
-                            className="hidden size-6 shrink-0 text-slate-500 group-focus-within:inline-flex group-hover:inline-flex hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                            className="hidden size-5 shrink-0 text-[var(--text-muted)] group-focus-within:inline-flex group-hover:inline-flex hover:text-[var(--text-primary)]"
                           >
                             <MoreHorizontal className="size-3.5" />
                           </Button>
@@ -825,70 +809,81 @@ function RailContent({
             </div>
           </div>
 
-          {/* Section 2: Threads (Expanded only) */}
+          {/* Section 2: THREADS (Expanded only) */}
           {!collapsed && (
             <>
-              <div className="border-t border-black/[0.06] dark:border-white/[0.06]" />
+              <div className="border-t border-[var(--border-hairline)]" />
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Threads
                     </span>
-                    <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
-                      {visibleThreads.length}
+                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                      {threadCountLabel}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowAllWorkspaces((v) => !v)}
                     className={cn(
-                      'rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                      'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
                       showAllWorkspaces
-                        ? 'bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300'
-                        : 'text-slate-500 hover:bg-black/[0.04] hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-slate-200'
+                        ? 'border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                     )}
                   >
-                    {showAllWorkspaces ? 'All Spaces' : 'This Space'}
+                    {showAllWorkspaces ? 'All Spaces' : 'Space'}
                   </button>
                 </div>
 
-                {/* Inline Search Bar */}
+                {/* Recessed Search Input */}
                 <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                   <input
+                    ref={searchInputRef}
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search threads..."
                     aria-label="Search threads"
-                    className="h-8 w-full rounded-lg border border-black/[0.07] bg-black/[0.025] pr-7 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500/40 focus:bg-white/80 focus:outline-none focus:ring-2 focus:ring-indigo-500/15 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400/40 dark:focus:bg-white/[0.05]"
+                    className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-9 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
-                  {searchQuery && (
+                  {searchQuery ? (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear thread search"
-                      className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-black/[0.06] hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/[0.08] dark:hover:text-slate-200"
+                      className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
                       <X className="size-3" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => searchInputRef.current?.focus()}
+                      aria-label="Focus thread search"
+                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]"
+                    >
+                      ⌘F
                     </button>
                   )}
                 </div>
 
                 {visibleThreads.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-black/[0.08] bg-black/[0.015] px-3 py-3.5 text-center dark:border-white/[0.08] dark:bg-white/[0.015]">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-3.5 text-center">
+                    <p className="text-[11px] text-[var(--text-secondary)]">
                       {searchQuery
                         ? 'No matching threads'
-                        : `No threads in ${activeWorkspace?.name ?? 'Workspace'} yet`}
+                        : `No sessions in ${activeWorkspace?.name ?? 'Workspace'}`}
                     </p>
                     {searchQuery ? (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
                       >
                         Clear search
                       </button>
@@ -896,10 +891,10 @@ function RailContent({
                       <button
                         type="button"
                         onClick={handleNewThread}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
                       >
-                        <Plus className="size-3" />
-                        Start one
+                        <span>Start a thread</span>
+                        <ArrowRight className="size-3" />
                       </button>
                     )}
                   </div>
@@ -907,7 +902,7 @@ function RailContent({
                   <div className="space-y-3">
                     {pinnedThreads.length > 0 && (
                       <div className="space-y-0.5">
-                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        <div className="px-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                           Pinned
                         </div>
                         {pinnedThreads.map((thread) => (
@@ -948,11 +943,9 @@ function RailContent({
 
                     {recentThreads.length > 0 && (
                       <div className="space-y-0.5">
-                        {pinnedThreads.length > 0 && (
-                          <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                            Recent
-                          </div>
-                        )}
+                        <div className="px-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Recent
+                        </div>
                         {recentThreads.map((thread) => (
                           <ThreadRow
                             key={thread.id}
@@ -992,27 +985,27 @@ function RailContent({
                 )}
               </div>
 
-              <div className="border-t border-black/[0.06] dark:border-white/[0.06]" />
+              <div className="border-t border-[var(--border-hairline)]" />
 
-              {/* Section 3: Collapsible Prompt Presets */}
+              {/* Section 3: Collapsible PROMPT PRESETS */}
               <div>
                 <button
                   type="button"
                   onClick={() => setPresetsExpanded((v) => !v)}
                   aria-expanded={presetsExpanded}
-                  className="mb-1.5 flex w-full items-center justify-between px-1 text-left transition-colors hover:text-slate-700 dark:hover:text-slate-300"
+                  className="mb-1.5 flex w-full items-center justify-between px-1 text-left transition-colors hover:text-[var(--text-primary)]"
                 >
                   <span className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Prompt Presets
                     </span>
-                    <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
-                      {PROMPT_PRESETS.length}
+                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
+                      {String(PROMPT_PRESETS.length).padStart(2, '0')}
                     </span>
                   </span>
                   <ChevronDown
                     className={cn(
-                      'size-3.5 text-slate-400 transition-transform duration-150 dark:text-slate-500',
+                      'size-3.5 text-[var(--text-muted)] transition-transform duration-150',
                       !presetsExpanded && '-rotate-90'
                     )}
                   />
@@ -1025,14 +1018,14 @@ function RailContent({
                         key={preset.id}
                         type="button"
                         onClick={() => handlePresetClick(preset)}
-                        className="group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-600 transition-all hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100"
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                       >
                         <span className="truncate font-medium">
                           {preset.title}
                         </span>
-                        <span className="shrink-0 rounded-full bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-600 ring-1 ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:ring-indigo-400/25">
+                        <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]">
                           {preset.command}
-                        </span>
+                        </kbd>
                       </button>
                     ))}
                   </div>
@@ -1043,10 +1036,10 @@ function RailContent({
         </div>
       </ScrollArea>
 
-      {/* Unified Footer Dock */}
+      {/* Unified Studio Utility Footer */}
       <div
         className={cn(
-          'mt-auto shrink-0 border-t border-black/[0.06] bg-black/[0.015] dark:border-white/[0.06] dark:bg-white/[0.015]',
+          'mt-auto shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40',
           collapsed ? 'p-2' : 'p-2.5'
         )}
       >
@@ -1060,23 +1053,22 @@ function RailContent({
               }}
               title="Media Studio"
               className={cn(
-                'flex items-center rounded-lg text-[13px] transition-all',
+                'flex items-center rounded-md text-[12.5px] transition-colors',
                 collapsed
                   ? 'mx-auto size-9 justify-center p-0'
-                  : 'gap-2.5 px-2.5 py-2',
+                  : 'gap-2.5 px-2.5 py-1.5',
                 pathname === '/studio'
-                  ? 'bg-indigo-500/10 font-medium text-indigo-700 ring-1 ring-indigo-500/25 dark:bg-white/[0.08] dark:text-white dark:ring-white/[0.12]'
-                  : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+                  ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
+                  : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
               <Video className="size-4 shrink-0" strokeWidth={1.75} />
               {!collapsed && (
                 <>
                   <span className="flex-1 truncate">Media Studio</span>
-                  <Sparkles
-                    className="size-3.5 shrink-0 text-indigo-500 opacity-85 dark:text-indigo-400"
-                    strokeWidth={1.75}
-                  />
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                    KLING
+                  </span>
                 </>
               )}
             </Link>
@@ -1084,48 +1076,37 @@ function RailContent({
 
           <RailTooltip
             enabled={collapsed}
-            label={`Settings & BYOK (${hasLiveApi ? 'BYOK Active' : 'Ready'})`}
+            label={`Settings & BYOK (${hasLiveApi ? 'BYOK' : 'Ready'})`}
           >
             <Link
               href="/settings"
               onClick={onNavigate}
               title="Settings & BYOK"
               className={cn(
-                'relative flex items-center rounded-lg text-[13px] transition-all',
+                'relative flex items-center rounded-md text-[12.5px] transition-colors',
                 collapsed
                   ? 'mx-auto size-9 justify-center p-0'
-                  : 'gap-2.5 px-2.5 py-2',
+                  : 'gap-2.5 px-2.5 py-1.5',
                 pathname === '/settings'
-                  ? 'bg-indigo-500/10 font-medium text-indigo-700 ring-1 ring-indigo-500/25 dark:bg-white/[0.08] dark:text-white dark:ring-white/[0.12]'
-                  : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+                  ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
+                  : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
               <Settings className="size-4 shrink-0" strokeWidth={1.75} />
               {collapsed ? (
                 <span
-                  className={cn(
-                    'absolute top-1.5 right-1.5 size-1.5 rounded-full',
-                    hasLiveApi ? 'bg-emerald-500' : 'bg-amber-400'
-                  )}
+                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full"
+                  style={{ backgroundColor: 'var(--status-live)' }}
                 />
               ) : (
                 <>
                   <span className="flex-1 truncate">Settings & BYOK</span>
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium',
-                      hasLiveApi
-                        ? 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                        : 'bg-black/[0.05] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400'
-                    )}
-                  >
+                  <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
                     <span
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        hasLiveApi ? 'bg-emerald-500' : 'bg-amber-400'
-                      )}
+                      className="size-1.5 rounded-full"
+                      style={{ backgroundColor: 'var(--status-live)' }}
                     />
-                    {hasLiveApi ? 'BYOK Active' : 'Ready'}
+                    {hasLiveApi ? 'BYOK' : 'Ready'}
                   </span>
                 </>
               )}
@@ -1140,9 +1121,9 @@ function RailContent({
                 startFeatureTour(0);
                 onNavigate?.();
               }}
-              title="Replay Feature Tour"
+              title="Feature Tour"
               className={cn(
-                'flex items-center rounded-lg text-xs text-slate-500 transition-all hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100',
+                'flex items-center rounded-md text-[12.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
                 collapsed
                   ? 'mx-auto size-9 justify-center p-0'
                   : 'w-full gap-2.5 px-2.5 py-1.5'
@@ -1154,14 +1135,14 @@ function RailContent({
           </RailTooltip>
         </nav>
 
-        {/* Compact Account Card */}
-        <div className="mt-2 border-t border-black/[0.06] pt-2 dark:border-white/[0.06]">
+        {/* Compact Account Row */}
+        <div className="mt-2 border-t border-[var(--border-hairline)] pt-2">
           <Suspense
             fallback={
               <div
                 className={cn(
-                  'animate-pulse rounded-xl bg-black/[0.05] dark:bg-white/[0.06]',
-                  collapsed ? 'mx-auto size-9' : 'h-10 w-full'
+                  'animate-pulse rounded-md bg-[var(--bg-subtle)]',
+                  collapsed ? 'mx-auto size-9' : 'h-9 w-full'
                 )}
               />
             }
@@ -1172,14 +1153,14 @@ function RailContent({
                   <UserButton />
                 </div>
               ) : (
-                <div className="flex items-center gap-2.5 rounded-xl border border-black/[0.06] bg-white/60 px-2.5 py-1.5 shadow-2xs dark:border-white/[0.07] dark:bg-white/[0.03]">
+                <div className="flex items-center gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
                   <UserButton />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-200">
-                      Looma Account
+                    <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                      Looma Studio
                     </div>
-                    <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
-                      Cloud sync enabled
+                    <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                      Synced account
                     </div>
                   </div>
                 </div>
@@ -1188,32 +1169,34 @@ function RailContent({
 
             <Show when="signed-out">
               {collapsed ? (
-                <SignInButton mode="modal">
-                  <button
-                    type="button"
-                    title="Sign in"
-                    aria-label="Sign in"
-                    className="mx-auto flex size-9 items-center justify-center rounded-xl border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                  >
-                    <LogIn className="size-4" strokeWidth={1.75} />
-                  </button>
-                </SignInButton>
+                <RailTooltip enabled label="Sign in">
+                  <SignInButton mode="modal">
+                    <button
+                      type="button"
+                      title="Sign in"
+                      aria-label="Sign in"
+                      className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    >
+                      <LogIn className="size-4" strokeWidth={1.75} />
+                    </button>
+                  </SignInButton>
+                </RailTooltip>
               ) : (
                 <SignInButton mode="modal">
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-white/60 px-2.5 py-2 text-left transition-all hover:border-indigo-500/30 hover:bg-white/90 dark:border-white/[0.08] dark:bg-white/[0.03] dark:hover:border-indigo-400/30 dark:hover:bg-white/[0.06]"
+                    className="flex w-full items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--border-strong)]"
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                      <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                         Sign in to Looma
                       </div>
-                      <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
-                        Sync threads & BYOK
+                      <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                        Sync threads & keys
                       </div>
                     </div>
                     <LogIn
-                      className="size-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
+                      className="size-3.5 shrink-0 text-[var(--accent-primary)]"
                       strokeWidth={1.75}
                     />
                   </button>
@@ -1232,7 +1215,7 @@ function RailContent({
               {editingWs ? `Edit "${editingWs.name}"` : 'New Workspace'}
             </DialogTitle>
             <DialogDescription>
-              Organize threads and configure an automatic system prompt for this
+              Organize sessions and configure an automatic system prompt for this
               workspace.
             </DialogDescription>
           </DialogHeader>
@@ -1243,45 +1226,31 @@ function RailContent({
               <Input
                 value={wsName}
                 onChange={(e) => setWsName(e.target.value)}
-                placeholder="e.g., Product Design"
+                placeholder="e.g., Systems Architecture"
                 className="h-9 text-xs"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Color & Icon</label>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {WORKSPACE_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setWsColor(color)}
-                      className={cn(
-                        'size-6 rounded-full border-2 transition-transform',
-                        wsColor === color
-                          ? 'scale-110 border-foreground'
-                          : 'border-transparent'
-                      )}
-                      style={{ backgroundColor: color }}
-                      aria-label={`Color ${color}`}
-                    />
-                  ))}
-                </div>
-                <div className="flex items-center gap-1">
-                  {Object.entries(WORKSPACE_ICON_MAP).map(([key, Icon]) => (
-                    <Button
-                      key={key}
-                      type="button"
-                      variant={wsIcon === key ? 'secondary' : 'ghost'}
-                      size="icon-xs"
-                      onClick={() => setWsIcon(key)}
-                      aria-label={`Icon ${key}`}
-                    >
-                      <Icon className="size-3.5" />
-                    </Button>
-                  ))}
-                </div>
+              <label className="text-xs font-medium">
+                Geometric Color Swatch
+              </label>
+              <div className="flex items-center gap-2">
+                {WORKSPACE_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => setWsColor(color)}
+                    className={cn(
+                      'size-6 rounded-[4px] border-2 transition-transform',
+                      wsColor === color
+                        ? 'scale-110 border-[var(--text-primary)]'
+                        : 'border-transparent'
+                    )}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Color ${color}`}
+                  />
+                ))}
               </div>
             </div>
 
@@ -1334,8 +1303,8 @@ export function LeftRail() {
       <aside
         aria-label="Workspace navigation"
         className={cn(
-          'hidden h-full shrink-0 border-r border-black/[0.06] transition-[width] duration-200 ease-out lg:block dark:border-white/[0.07]',
-          isLeftRailCollapsed ? 'w-[64px]' : 'w-[260px]'
+          'hidden h-full shrink-0 border-r border-[var(--border-hairline)] transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] lg:block',
+          isLeftRailCollapsed ? 'w-[60px]' : 'w-[256px]'
         )}
       >
         <RailContent collapsed={isLeftRailCollapsed} />
@@ -1346,7 +1315,7 @@ export function LeftRail() {
         <Sheet open={isMobileRailOpen} onOpenChange={setMobileRailOpen}>
           <SheetContent
             side="left"
-            className="w-[280px] border-r border-black/[0.06] bg-transparent p-0 dark:border-white/[0.07]"
+            className="w-[272px] border-r border-[var(--border-hairline)] bg-transparent p-0"
             showCloseButton={false}
           >
             <SheetTitle className="sr-only">Workspace Navigation</SheetTitle>

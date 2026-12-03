@@ -54,14 +54,14 @@ export function ThreadStage({ threadId }: { threadId: string }) {
   return (
     <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">
       <div className="mx-auto mb-4 w-full max-w-3xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-card/85 px-4 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <MessageSquare className="size-4 shrink-0 text-primary" />
+            <MessageSquare className="size-4 shrink-0 text-[var(--accent-primary)]" />
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold">
+              <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
                 {currentThread?.title ?? `Thread: ${threadId}`}
               </h1>
-              <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                 <span>Active model:</span>
                 <DropdownMenu>
                   <DropdownMenuTrigger
@@ -71,7 +71,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
                         variant="ghost"
                         size="xs"
                         aria-label="Switch thread model"
-                        className="h-5 gap-1.5 rounded-md border border-border/60 bg-background/60 px-2 text-[11px] font-medium text-foreground hover:bg-muted"
+                        className="h-5 gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                       />
                     }
                   >

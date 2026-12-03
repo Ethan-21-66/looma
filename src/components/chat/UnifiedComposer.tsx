@@ -22,7 +22,6 @@ import {
   MicOff,
   Paperclip,
   Slash,
-  Sparkles,
   Square,
   Undo2,
   UploadCloud,
@@ -37,7 +36,6 @@ import {
   resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -49,6 +47,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { LoomaMark } from '@/components/shell/LoomaMark';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { AttachmentRef } from '@/types/ai';
 import { SlashCommandMenu } from './SlashCommandMenu';
@@ -104,22 +103,22 @@ export function UnifiedComposerSkeleton() {
   return (
     <div
       data-testid="unified-composer-skeleton"
-      className="mx-auto w-full max-w-3xl rounded-2xl border border-border/80 bg-card/85 p-3 shadow-sm backdrop-blur-xl"
+      className="mx-auto w-full max-w-3xl rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5"
     >
       <div className="space-y-2.5 px-1 py-1.5">
-        <Skeleton className="h-4 w-3/4 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
-        <Skeleton className="h-4 w-1/2 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+        <Skeleton className="h-4 w-3/4 rounded-md bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
+        <Skeleton className="h-4 w-1/2 rounded-md bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
       </div>
-      <div className="mt-3 flex items-center justify-between pt-1">
+      <div className="mt-3 flex items-center justify-between border-t border-[var(--border-hairline)] pt-2.5">
         <div className="flex items-center gap-1.5">
-          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
-          <Skeleton className="h-7 w-24 rounded-full bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
-          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
-          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-7 w-7 rounded-md bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
+          <Skeleton className="h-7 w-24 rounded-full bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
+          <Skeleton className="h-7 w-7 rounded-md bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
+          <Skeleton className="h-7 w-7 rounded-md bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
         </div>
         <div className="flex items-center gap-2">
-          <Skeleton className="h-7 w-28 rounded-full bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
-          <Skeleton className="h-8 w-8 rounded-lg bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-7 w-28 rounded-full bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
+          <Skeleton className="h-8 w-8 rounded-lg bg-black/[0.08] animate-pulse dark:bg-white/[0.08]" />
         </div>
       </div>
     </div>
@@ -264,7 +263,10 @@ export function UnifiedComposer({
       };
 
       recognition.onerror = (event) => {
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        if (
+          event.error === 'not-allowed' ||
+          event.error === 'service-not-allowed'
+        ) {
           setSpeechError(
             'Microphone access was denied. Enable microphone permission in browser settings.'
           );
@@ -482,10 +484,7 @@ export function UnifiedComposer({
   };
 
   return (
-    <div
-      data-tour="composer"
-      className="relative mx-auto w-full max-w-3xl"
-    >
+    <div data-tour="composer" className="relative mx-auto w-full max-w-3xl">
       {showSlashMenu && <SlashCommandMenu onSelect={handleSelectSlash} />}
 
       {speechError && (
@@ -505,12 +504,32 @@ export function UnifiedComposer({
       )}
 
       {isListening && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-500">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="size-2 shrink-0 animate-ping rounded-full bg-rose-500" />
-            <span className="font-medium">Listening…</span>
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#E04422]/40 bg-[#E04422]/10 px-3 py-1.5 text-xs text-[var(--accent-primary)]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {/* Animated Crimson Waveform Bars */}
+            <div className="flex h-3.5 items-center gap-0.5" aria-hidden="true">
+              <span
+                className="studio-voice-bar h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+                style={{ animationDelay: '0ms' }}
+              />
+              <span
+                className="studio-voice-bar h-2 w-0.5 rounded-full bg-[var(--accent-primary)]"
+                style={{ animationDelay: '150ms' }}
+              />
+              <span
+                className="studio-voice-bar h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+                style={{ animationDelay: '300ms' }}
+              />
+              <span
+                className="studio-voice-bar h-2.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
+                style={{ animationDelay: '450ms' }}
+              />
+            </div>
+            <span className="font-mono text-[11px] font-medium">
+              LISTENING
+            </span>
             {interimTranscript && (
-              <span className="truncate italic text-muted-foreground">
+              <span className="truncate italic text-[var(--text-secondary)]">
                 “{interimTranscript}”
               </span>
             )}
@@ -518,9 +537,9 @@ export function UnifiedComposer({
           <button
             type="button"
             onClick={toggleVoiceDictation}
-            className="shrink-0 font-medium underline"
+            className="shrink-0 font-mono text-[11px] font-medium underline"
           >
-            Stop
+            STOP
           </button>
         </div>
       )}
@@ -530,12 +549,14 @@ export function UnifiedComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'relative rounded-2xl border bg-card/85 p-3 shadow-sm backdrop-blur-xl transition-all focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20',
-          isDragging ? 'border-primary ring-2 ring-primary/30' : 'border-border/80'
+          'relative rounded-2xl border bg-[var(--bg-surface)] p-3.5 shadow-[0_2px_12px_rgba(20,20,19,0.06)] transition-all focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/20 dark:shadow-[0_4px_20px_rgba(0,0,0,0.45)]',
+          isDragging
+            ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/30'
+            : 'border-[var(--border-strong)]'
         )}
       >
         {isDragging && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-background/90 text-sm font-medium text-primary backdrop-blur-xs">
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-[var(--bg-surface)]/95 text-sm font-medium text-[var(--accent-primary)]">
             <UploadCloud className="size-5" />
             <span>Drop PNG/JPEG/WEBP or PDF/CSV/TXT/MD (max 25 MB)</span>
           </div>
@@ -543,19 +564,18 @@ export function UnifiedComposer({
 
         {/* Queued Attachment Chips */}
         {queuedItems.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-1.5">
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
             {queuedItems.map((item, idx) => {
               const isImage = item.file.type.startsWith('image/');
               return (
-                <Badge
+                <span
                   key={`${item.file.name}-${idx}`}
-                  variant="secondary"
-                  className="gap-1.5 pr-1 text-xs"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1 pr-1.5 pl-2 text-xs text-[var(--text-primary)]"
                 >
                   {isImage ? (
-                    <ImageIcon className="size-3 text-primary" />
+                    <ImageIcon className="size-3 text-[var(--accent-primary)]" />
                   ) : (
-                    <FileText className="size-3 text-primary" />
+                    <FileText className="size-3 text-[var(--accent-primary)]" />
                   )}
                   <span className="max-w-[160px] truncate">
                     {item.file.name}
@@ -566,11 +586,11 @@ export function UnifiedComposer({
                     onClick={() =>
                       setQueuedItems((prev) => prev.filter((_, i) => i !== idx))
                     }
-                    className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                    className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3" />
                   </button>
-                </Badge>
+                </span>
               );
             })}
           </div>
@@ -590,10 +610,10 @@ export function UnifiedComposer({
           }
           rows={2}
           aria-label="Prompt composer"
-          className="min-h-[52px] max-h-44 resize-none border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0"
+          className="min-h-[54px] max-h-44 resize-none border-0 bg-transparent p-1 text-sm text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
         />
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
           <div className="flex items-center gap-1">
             <input
               ref={fileInputRef}
@@ -611,22 +631,22 @@ export function UnifiedComposer({
               onClick={() => fileInputRef.current?.click()}
               aria-label="Attach files"
               title="Attach images or documents (max 25 MB)"
+              className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
-              <Paperclip
-                className="size-4 text-muted-foreground"
-                strokeWidth={1.75}
-              />
+              <Paperclip className="size-4" strokeWidth={1.75} />
             </Button>
 
             <Button
               type="button"
-              variant={tavilyEnabled ? 'secondary' : 'ghost'}
+              variant="ghost"
               size="sm"
               onClick={toggleTavily}
               aria-pressed={tavilyEnabled}
               className={cn(
-                'h-7 gap-1.5 rounded-full px-2.5 text-xs',
-                tavilyEnabled && 'border border-primary/40 text-primary'
+                'h-7 gap-1.5 rounded-full border px-2.5 text-xs transition-colors',
+                tavilyEnabled
+                  ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/10 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/15'
+                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
               <Globe className="size-3.5" strokeWidth={1.75} />
@@ -639,12 +659,10 @@ export function UnifiedComposer({
               size="icon-sm"
               onClick={() => setDraft(threadKey, '/')}
               aria-label="Slash commands"
-              title="Slash commands"
+              title="Slash commands (/)"
+              className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
-              <Slash
-                className="size-3.5 text-muted-foreground"
-                strokeWidth={1.75}
-              />
+              <Slash className="size-3.5" strokeWidth={1.75} />
             </Button>
 
             <Button
@@ -660,24 +678,26 @@ export function UnifiedComposer({
                   ? 'Stop voice dictation'
                   : 'Dictate prompt (Web Speech API)'
               }
+              className={cn(
+                'size-7 rounded-md',
+                !isListening &&
+                  'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              )}
             >
               {isListening ? (
                 <MicOff className="size-4" strokeWidth={1.75} />
               ) : (
-                <Mic
-                  className="size-4 text-muted-foreground"
-                  strokeWidth={1.75}
-                />
+                <Mic className="size-4" strokeWidth={1.75} />
               )}
             </Button>
 
             {preEnhanceDraft !== null ? (
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 size="sm"
                 onClick={handleUndoEnhance}
-                className="h-7 gap-1 px-2 text-xs"
+                className="h-7 gap-1 border-[var(--border-hairline)] px-2 text-xs"
                 title="Undo prompt enhancement"
               >
                 <Undo2 className="size-3" />
@@ -692,11 +712,9 @@ export function UnifiedComposer({
                 onClick={handleMagicEnhance}
                 aria-label="Enhance prompt"
                 title="Enhance prompt structure"
+                className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
-                <Wand2
-                  className="size-3.5 text-muted-foreground"
-                  strokeWidth={1.75}
-                />
+                <Wand2 className="size-3.5" strokeWidth={1.75} />
               </Button>
             )}
           </div>
@@ -710,11 +728,21 @@ export function UnifiedComposer({
                     variant="ghost"
                     size="xs"
                     aria-label="Select model in composer"
-                    className="h-7 gap-1.5 rounded-full border border-border/60 bg-background/60 px-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                    className="h-7 gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   />
                 }
               >
-                <Sparkles className="size-3 text-primary" />
+                {activeModelDef?.isAutoRoute || !activeModelDef?.iconPath ? (
+                  <LoomaMark className="size-3 text-[var(--accent-primary)]" />
+                ) : (
+                  <Image
+                    src={activeModelDef.iconPath}
+                    alt={activeModelDef.provider}
+                    width={13}
+                    height={13}
+                    className="shrink-0"
+                  />
+                )}
                 <span className="max-w-[130px] truncate">
                   {mode === 'compare'
                     ? `${compareModels.length} Arena Models`
@@ -763,7 +791,7 @@ export function UnifiedComposer({
                           {model.name}
                         </span>
                         {isSelected && (
-                          <Check className="size-3.5 text-primary" />
+                          <Check className="size-3.5 text-[var(--accent-primary)]" />
                         )}
                       </DropdownMenuItem>
                     );
@@ -771,6 +799,7 @@ export function UnifiedComposer({
                 </div>
               </DropdownMenuContent>
             </DropdownMenu>
+
             {isStreaming ? (
               <Button
                 type="button"
@@ -779,25 +808,28 @@ export function UnifiedComposer({
                 onClick={stopStreaming}
                 aria-label="Stop streaming"
                 title="Stop generating"
-                className="rounded-lg"
+                className="size-8 rounded-lg"
               >
                 <Square className="size-3.5 fill-current" />
               </Button>
             ) : (
               <Button
                 type="button"
-                size="icon-sm"
+                size="sm"
                 onClick={() => void handleSubmit()}
                 disabled={
                   isUploading || (!value.trim() && queuedItems.length === 0)
                 }
                 aria-label="Send message"
-                className="rounded-lg"
+                className="h-8 gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
               >
                 {isUploading ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
-                  <ArrowUp className="size-4" />
+                  <>
+                    <ArrowUp className="size-3.5" strokeWidth={2.25} />
+                    <span className="font-mono text-[10px] opacity-85">↵</span>
+                  </>
                 )}
               </Button>
             )}

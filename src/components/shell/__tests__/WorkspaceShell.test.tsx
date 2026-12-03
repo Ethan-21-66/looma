@@ -68,8 +68,11 @@ describe('WorkspaceShell', () => {
       'dark'
     );
     expect(
-      screen.getByTestId('ambient-mesh').querySelectorAll('[class*="looma-orb-"]')
-    ).toHaveLength(4);
+      screen.getByTestId('ambient-mesh').querySelectorAll('[class*="studio-sweep-"]')
+    ).toHaveLength(2);
+    expect(
+      screen.getByTestId('ambient-mesh').querySelector('#studio-coord-grid')
+    ).toBeInTheDocument();
 
     const canvasToggle = screen.getByRole('button', {
       name: /toggle living canvas/i,
@@ -144,12 +147,12 @@ describe('WorkspaceShell', () => {
     expect(pickerTrigger).toBeDefined();
     fireEvent.click(pickerTrigger!);
 
-    expect(screen.getByText('Google Gemini')).toBeInTheDocument();
+    expect(screen.getByText('Google Gemini 4 & 3.8')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
     expect(useWorkspaceStore.getState().activeModel).toBe('gemini-3.8-flash');
   });
 
-  it('renders LeftRail sections, empty state, and toggles collapsed 64px icon rail', () => {
+  it('renders LeftRail sections, empty state, and toggles collapsed 60px icon rail', () => {
     render(
       <WorkspaceShell>
         <div>Stage</div>
@@ -158,8 +161,8 @@ describe('WorkspaceShell', () => {
 
     expect(screen.getByText('Workspaces')).toBeInTheDocument();
     expect(screen.getByText('Threads')).toBeInTheDocument();
-    expect(screen.getByText('No threads in General yet')).toBeInTheDocument();
-    expect(screen.getByText('Start one')).toBeInTheDocument();
+    expect(screen.getByText('No sessions in General')).toBeInTheDocument();
+    expect(screen.getByText('Start a thread')).toBeInTheDocument();
 
     const presetsToggle = screen.getByRole('button', {
       name: /prompt presets/i,
@@ -177,7 +180,7 @@ describe('WorkspaceShell', () => {
     const aside = screen.getByRole('complementary', {
       name: /workspace navigation/i,
     });
-    expect(aside.className).toContain('w-[64px]');
+    expect(aside.className).toContain('w-[60px]');
     expect(
       screen.getByRole('button', { name: /expand sidebar/i })
     ).toBeInTheDocument();

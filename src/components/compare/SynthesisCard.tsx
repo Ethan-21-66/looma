@@ -1,16 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, Sparkles } from 'lucide-react';
-import { getModelById } from '@/lib/ai/registry';
-import { Badge } from '@/components/ui/badge';
+import { Check, Copy, Layers } from 'lucide-react';
+import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { Button } from '@/components/ui/button';
 import type { UnifiedMessage } from '@/types/ai';
 import { CitationPills } from '../chat/CitationPills';
+import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 
 export function SynthesisCard({ message }: { message: UnifiedMessage }) {
   const [copied, setCopied] = useState(false);
-  const modelDef = message.modelId ? getModelById(message.modelId) : undefined;
+  const modelDef = message.modelId
+    ? getModelById(resolveActiveModelId(message.modelId))
+    : undefined;
   const totalTokens = message.tokenUsage
     ? message.tokenUsage.promptTokens + message.tokenUsage.completionTokens
     : 0;
@@ -25,24 +27,24 @@ export function SynthesisCard({ message }: { message: UnifiedMessage }) {
   return (
     <section
       aria-label="Synthesized best answer"
-      className="rounded-2xl border border-primary/40 bg-primary/5 p-4 shadow-sm"
+      className="rounded-2xl border border-[var(--accent-primary)]/40 bg-[var(--bg-surface)] p-5"
     >
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
         <div className="flex items-center gap-2">
-          <div className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Sparkles className="size-3.5" />
+          <div className="flex size-6 items-center justify-center rounded-md bg-[var(--accent-primary)] text-[var(--accent-ink)]">
+            <Layers className="size-3.5" />
           </div>
-          <span className="text-xs font-semibold text-foreground">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
             Synthesized Best Answer
           </span>
-          <Badge variant="secondary" className="text-[10px]">
+          <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
             {modelDef?.name ?? message.modelId ?? 'Synthesizer'}
-          </Badge>
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5">
           {totalTokens > 0 && (
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
               {totalTokens} tok
             </span>
           )}
@@ -50,11 +52,14 @@ export function SynthesisCard({ message }: { message: UnifiedMessage }) {
             type="button"
             variant="ghost"
             size="icon-xs"
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             aria-label="Copy synthesized answer"
           >
             {copied ? (
-              <Check className="size-3.5 text-emerald-500" />
+              <Check
+                className="size-3.5"
+                style={{ color: 'var(--status-live)' }}
+              />
             ) : (
               <Copy className="size-3.5" />
             )}
@@ -62,9 +67,7 @@ export function SynthesisCard({ message }: { message: UnifiedMessage }) {
         </div>
       </div>
 
-      <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-        {message.content}
-      </div>
+      <MarkdownRenderer content={message.content} />
 
       <CitationPills citations={message.citations} />
     </section>

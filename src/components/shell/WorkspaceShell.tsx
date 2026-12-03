@@ -24,7 +24,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <div className="relative z-10 flex h-full shrink-0">
         <Suspense
           fallback={
-            <aside className="hidden h-full w-[260px] shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl lg:block" />
+            <aside className="hidden h-full w-[256px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md lg:block" />
           }
         >
           <LeftRail />

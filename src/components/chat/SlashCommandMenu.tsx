@@ -19,8 +19,8 @@ export function SlashCommandMenu({
   onSelect: (cmd: string) => void;
 }) {
   return (
-    <div className="mb-2 rounded-xl border border-border bg-popover p-1.5 shadow-lg">
-      <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+    <div className="mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_4px_16px_rgba(20,20,19,0.08)] dark:shadow-[0_6px_24px_rgba(0,0,0,0.45)]">
+      <p className="px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
         Slash Commands
       </p>
       {SLASH_COMMANDS.map((item) => (
@@ -28,12 +28,12 @@ export function SlashCommandMenu({
           key={item.cmd}
           type="button"
           onClick={() => onSelect(item.cmd)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--bg-subtle)]"
         >
-          <span className="font-mono font-semibold text-primary">
+          <span className="font-mono font-semibold text-[var(--accent-primary)]">
             {item.cmd}
           </span>
-          <span className="text-muted-foreground">{item.hint}</span>
+          <span className="text-[var(--text-secondary)]">{item.hint}</span>
         </button>
       ))}
     </div>

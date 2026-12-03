@@ -19,6 +19,13 @@ export function AmbientBackground() {
   const isDark = mounted ? resolvedTheme !== 'light' : true;
   const animateMesh = ambientMotion !== false;
 
+  const gridLineColor = isDark
+    ? 'rgba(255, 255, 255, 0.035)'
+    : 'rgba(20, 20, 19, 0.045)';
+  const crosshairColor = isDark
+    ? 'rgba(243, 242, 238, 0.14)'
+    : 'rgba(20, 20, 19, 0.14)';
+
   return (
     <div
       aria-hidden="true"
@@ -26,68 +33,62 @@ export function AmbientBackground() {
       data-theme-mesh={isDark ? 'dark' : 'light'}
       className={cn(
         'pointer-events-none fixed inset-0 z-0 overflow-hidden transition-colors duration-300',
-        isDark ? 'bg-[#080A0F]' : 'bg-[#F8FAFC]'
+        isDark ? 'bg-[#0A0B0D]' : 'bg-[#F6F5F0]'
       )}
     >
-      {isDark ? (
-        <>
-          {/* Dark Mode: Deep obsidian base + 4 aurora mesh blobs + radial-masked 1px dot grid */}
-          <div
-            className={cn(
-              'absolute -top-40 -left-24 h-[520px] w-[520px] rounded-full bg-[#4F46E5]/28 blur-[110px]',
-              animateMesh && 'looma-orb-1'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute top-[18%] -right-28 h-[500px] w-[500px] rounded-full bg-[#7C3AED]/24 blur-[110px]',
-              animateMesh && 'looma-orb-2'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute -bottom-36 left-[24%] h-[480px] w-[480px] rounded-full bg-[#06B6D4]/20 blur-[110px]',
-              animateMesh && 'looma-orb-3'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute bottom-[12%] right-[22%] h-[420px] w-[420px] rounded-full bg-[#2563EB]/22 blur-[110px]',
-              animateMesh && 'looma-orb-4'
-            )}
-          />
-          <div className="looma-mesh-grid-dark absolute inset-0" />
-        </>
-      ) : (
-        <>
-          {/* Light Mode: Crisp alabaster base + 4 luminous pastel mesh blobs + radial-masked 1px slate dot grid */}
-          <div
-            className={cn(
-              'absolute -top-40 -left-24 h-[520px] w-[520px] rounded-full bg-[#BAE6FD]/65 blur-[110px]',
-              animateMesh && 'looma-orb-1'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute top-[16%] -right-28 h-[500px] w-[500px] rounded-full bg-[#C7D2FE]/60 blur-[110px]',
-              animateMesh && 'looma-orb-2'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute -bottom-36 left-[22%] h-[480px] w-[480px] rounded-full bg-[#A7F3D0]/50 blur-[110px]',
-              animateMesh && 'looma-orb-3'
-            )}
-          />
-          <div
-            className={cn(
-              'absolute bottom-[10%] right-[20%] h-[440px] w-[440px] rounded-full bg-[#DDD6FE]/55 blur-[110px]',
-              animateMesh && 'looma-orb-4'
-            )}
-          />
-          <div className="looma-mesh-grid-light absolute inset-0" />
-        </>
-      )}
+      {/* Layer 1: Hairline Coordinate Grid (56px x 56px) + Crosshair Ticks + Radial Vignette */}
+      <svg
+        className="studio-vignette-mask absolute inset-0 h-full w-full"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <defs>
+          <pattern
+            id="studio-coord-grid"
+            width="56"
+            height="56"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M 56 0 L 0 0 0 56"
+              fill="none"
+              stroke={gridLineColor}
+              strokeWidth="1"
+            />
+            <path
+              d="M 56 0 L 56 3 M 56 0 L 53 0 M 0 0 L 3 0 M 0 0 L 0 3"
+              fill="none"
+              stroke={crosshairColor}
+              strokeWidth="1"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#studio-coord-grid)" />
+      </svg>
+
+      {/* Layer 2: Kinetic Architectural Light-Sweep & Contour Drift (Zero neon blur blobs) */}
+      <div
+        className={cn(
+          'absolute -top-[18%] -left-[12%] h-[78vh] w-[72vw]',
+          animateMesh && 'studio-sweep-a'
+        )}
+        style={{
+          background:
+            'radial-gradient(ellipse 65% 58% at 38% 36%, rgba(224, 68, 34, 0.045) 0%, transparent 72%)',
+        }}
+      />
+      <div
+        className={cn(
+          'absolute -right-[14%] -bottom-[20%] h-[82vh] w-[76vw]',
+          animateMesh && 'studio-sweep-b'
+        )}
+        style={{
+          background:
+            'radial-gradient(ellipse 68% 60% at 62% 62%, rgba(148, 163, 184, 0.06) 0%, transparent 74%)',
+        }}
+      />
+
+      {/* Layer 3: Subtle Physical Paper / Film Grain Overlay */}
+      <div className="studio-paper-grain absolute inset-0" />
     </div>
   );
 }

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Layers, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
+import { LoomaMark } from '@/components/shell/LoomaMark';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 import { SplitArenaView } from '../compare/SplitArenaView';
@@ -104,13 +105,13 @@ export function MessageStream({ threadId }: { threadId: string }) {
       />
 
       {handoffLedger && (
-        <div className="mx-auto w-full max-w-3xl rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
+        <div className="mx-auto w-full max-w-3xl rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/5 px-3.5 py-2.5 text-xs">
           <button
             type="button"
             onClick={() => setHandoffExpanded((prev) => !prev)}
             className="flex w-full items-center justify-between gap-2 text-left"
           >
-            <span className="flex items-center gap-1.5 font-semibold text-primary">
+            <span className="flex items-center gap-1.5 font-semibold text-[var(--accent-primary)]">
               {handoffExpanded ? (
                 <ChevronDown className="size-3.5" />
               ) : (
@@ -119,37 +120,37 @@ export function MessageStream({ threadId }: { threadId: string }) {
               <Layers className="size-3.5" />
               Context Handoff Ledger Active
             </span>
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge variant="outline" className="font-mono text-[10px] tabular-nums">
               from {handoffLedger.lastModelId}
             </Badge>
           </button>
-          <p className="mt-1 text-muted-foreground">
-            <strong className="text-foreground">Goal:</strong>{' '}
+          <p className="mt-1 text-[var(--text-secondary)]">
+            <strong className="text-[var(--text-primary)]">Goal:</strong>{' '}
             {handoffLedger.goal}
           </p>
           {handoffExpanded && (
-            <div className="mt-2.5 space-y-1.5 border-t border-primary/15 pt-2 text-[11px] text-muted-foreground">
+            <div className="mt-2.5 space-y-1.5 border-t border-[var(--accent-primary)]/20 pt-2 text-[11px] text-[var(--text-secondary)]">
               {handoffLedger.currentState && (
                 <p>
-                  <strong className="text-foreground">State:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">State:</strong>{' '}
                   {handoffLedger.currentState}
                 </p>
               )}
               {handoffLedger.decisions.length > 0 && (
                 <p>
-                  <strong className="text-foreground">Decisions:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">Decisions:</strong>{' '}
                   {handoffLedger.decisions.join(' · ')}
                 </p>
               )}
               {handoffLedger.constraints.length > 0 && (
                 <p>
-                  <strong className="text-foreground">Constraints:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">Constraints:</strong>{' '}
                   {handoffLedger.constraints.join(' · ')}
                 </p>
               )}
               {handoffLedger.openQuestions.length > 0 && (
                 <p>
-                  <strong className="text-foreground">Open Questions:</strong>{' '}
+                  <strong className="text-[var(--text-primary)]">Open Questions:</strong>{' '}
                   {handoffLedger.openQuestions.join(' · ')}
                 </p>
               )}
@@ -159,10 +160,12 @@ export function MessageStream({ threadId }: { threadId: string }) {
       )}
 
       {messages.length === 0 ? (
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 p-8 text-center">
-          <Sparkles className="mb-2 size-5 text-primary" />
-          <h2 className="text-sm font-semibold">Thread Ready</h2>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 p-8 text-center">
+          <LoomaMark className="mb-2.5 size-5 text-[var(--accent-primary)]" />
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            Session Ready
+          </h2>
+          <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
             Send a prompt below to stream chat, attach multimodal files, ground
             with Tavily Web Search, or run Split Compare.
           </p>

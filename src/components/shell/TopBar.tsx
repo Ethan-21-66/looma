@@ -12,11 +12,11 @@ import {
 } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   Columns2,
   Cpu,
-  Eye,
   Layers,
   Menu,
   MessageSquare,
@@ -26,7 +26,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Sun,
   Video,
 } from 'lucide-react';
@@ -37,26 +36,18 @@ import {
   resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
+import { Input } from '@/components/ui/input';
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { AIProvider, ModelDefinition } from '@/types/ai';
 import type { ThreadMode } from '@/types/database';
+import { LoomaMark } from './LoomaMark';
 
 const MODE_OPTIONS: Array<{
   value: ThreadMode;
@@ -72,16 +63,51 @@ const PROVIDER_GROUP_ORDER: Array<{
   key: 'auto' | AIProvider;
   label: string;
 }> = [
-  { key: 'auto', label: 'Smart Routing' },
-  { key: 'gemini', label: 'Google Gemini' },
-  { key: 'anthropic', label: 'Anthropic Claude' },
+  { key: 'auto', label: 'Intelligent Routing' },
+  { key: 'gemini', label: 'Google Gemini 4 & 3.8' },
+  { key: 'anthropic', label: 'Anthropic' },
   { key: 'openai', label: 'OpenAI' },
-  { key: 'openrouter', label: 'OpenRouter & Open Weights' },
+  { key: 'openrouter', label: 'OpenRouter' },
   { key: 'custom', label: 'Custom Providers' },
   { key: 'kling', label: 'Media Studio' },
 ];
 
 const emptySubscribe = () => () => {};
+
+function formatContextTag(contextWindow: number): string {
+  if (contextWindow >= 1_000_000) {
+    return `${Math.round(contextWindow / 1_000_000)}M`;
+  }
+  return `${Math.round(contextWindow / 1000)}K`;
+}
+
+function getCapabilityTags(model: ModelDefinition): string[] {
+  const tags: string[] = [];
+  const lower = `${model.id} ${model.badge ?? ''} ${model.description}`.toLowerCase();
+  if (
+    lower.includes('reason') ||
+    lower.includes('deep') ||
+    lower.includes('carbon') ||
+    lower.includes('neon') ||
+    lower.includes('argon') ||
+    lower.includes('r1')
+  ) {
+    tags.push('Reasoning');
+  }
+  if (model.supportsVision && !model.isAutoRoute) {
+    tags.push('Vision');
+  }
+  if (
+    lower.includes('fast') ||
+    lower.includes('flash') ||
+    lower.includes('hydrogen') ||
+    lower.includes('mini') ||
+    lower.includes('lite')
+  ) {
+    tags.push('Fast');
+  }
+  return tags.slice(0, 3);
+}
 
 function ThemeToggleButton() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -91,7 +117,7 @@ function ThemeToggleButton() {
     () => false
   );
 
-  const isDark = mounted ? resolvedTheme === 'dark' : true;
+  const isDark = mounted ? resolvedTheme !== 'light' : true;
 
   return (
     <Button
@@ -99,7 +125,12 @@ function ThemeToggleButton() {
       size="icon-sm"
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
       aria-label="Toggle theme"
-      title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={
+        isDark
+          ? 'Switch to Warm Studio Paper (Light)'
+          : 'Switch to Obsidian Studio (Dark)'
+      }
+      className="size-8 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
     >
       {isDark ? (
         <Sun className="size-4" strokeWidth={1.75} />
@@ -114,6 +145,7 @@ export function TopBar() {
   const router = useRouter();
   const pathname = usePathname();
   const [modelSearch, setModelSearch] = useState('');
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
 
   const {
     activeModel,
@@ -122,6 +154,7 @@ export function TopBar() {
     connectedProviders,
     mode,
     isCanvasOpen,
+    artifactsById,
     activeThreadId,
     messagesByThread,
     sessionTokens,
@@ -232,6 +265,12 @@ export function TopBar() {
     Math.round((activeThreadEstimatedTokens / safeContextWindow) * 100)
   );
 
+  const hasArtifacts = Object.keys(artifactsById).length > 0;
+  const activeModeIdx = Math.max(
+    0,
+    MODE_OPTIONS.findIndex((o) => o.value === mode)
+  );
+
   const handleModeChange = (nextMode: ThreadMode) => {
     setMode(nextMode);
     if (nextMode === 'studio' && pathname !== '/studio') {
@@ -249,8 +288,8 @@ export function TopBar() {
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/75 px-3 backdrop-blur-xl sm:px-4">
-      {/* Left: Mobile drawer trigger + Model Picker */}
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 px-3 backdrop-blur-md sm:px-4">
+      {/* Left: Mobile Drawer Trigger + Precision Model Constellation Trigger */}
       <div className="flex min-w-0 items-center gap-2">
         <Button
           variant="ghost"
@@ -263,238 +302,261 @@ export function TopBar() {
         </Button>
 
         {mode === 'compare' ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
+          <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
+            <PopoverTrigger
               render={
                 <Button
                   data-tour="model-picker"
                   variant="outline"
                   size="sm"
                   aria-label="Select compare models"
-                  className="h-8 gap-2 border-border/80 bg-background/70 px-2.5 font-medium shadow-xs"
+                  className="h-8 gap-2 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3 font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                 />
               }
             >
-              <Columns2 className="size-3.5 text-primary" strokeWidth={1.75} />
-              <span className="max-w-[170px] truncate text-xs sm:max-w-[230px]">
-                Arena: {compareModels.length} models
+              <Columns2
+                className="size-3.5 text-[var(--accent-primary)]"
+                strokeWidth={1.75}
+              />
+              <span className="max-w-[160px] truncate text-xs sm:max-w-[220px]">
+                Arena · {compareModels.length} models
               </span>
-              <ChevronDown className="size-3.5 text-muted-foreground" />
-            </DropdownMenuTrigger>
+              <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
+            </PopoverTrigger>
 
-            <DropdownMenuContent className="w-80" align="start">
-              <DropdownMenuLabel>
-                Select 2–3 Arena Models ({compareModels.length}/3)
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <div className="max-h-72 overflow-y-auto">
+            <PopoverContent className="z-50 w-80 p-0" align="start">
+              <div className="border-b border-[var(--border-hairline)] px-3 py-2">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span>Split Arena Lineup</span>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    {compareModels.length}/3
+                  </span>
+                </div>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-1">
                 {compareEligibleModels.map((model) => {
                   const selected = compareModels.includes(model.id);
                   const connected = isProviderConnected(model.provider);
                   return (
-                    <DropdownMenuItem
+                    <button
                       key={model.id}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        toggleCompareModel(model.id);
-                      }}
-                      className="flex items-start gap-2.5 py-2"
+                      type="button"
+                      onClick={() => toggleCompareModel(model.id)}
+                      className={cn(
+                        'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+                        selected
+                          ? 'bg-[var(--bg-subtle)]'
+                          : 'hover:bg-[var(--bg-subtle)]/60'
+                      )}
                     >
                       <Image
                         src={model.iconPath}
                         alt={model.provider}
-                        width={18}
-                        height={18}
+                        width={16}
+                        height={16}
                         className="mt-0.5 shrink-0"
                       />
                       <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate font-medium">
+                          <span className="truncate text-xs font-medium">
                             {model.name}
                           </span>
                           <span
-                            className={cn(
-                              'size-1.5 shrink-0 rounded-full',
-                              connected
-                                ? 'bg-emerald-500'
-                                : 'bg-muted-foreground/40'
-                            )}
-                            title={
-                              connected
-                                ? 'Live key active'
-                                : 'Mock / unconfigured'
-                            }
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: connected
+                                ? 'var(--status-live)'
+                                : 'var(--text-muted)',
+                            }}
                           />
                         </div>
-                        <span className="line-clamp-1 text-xs text-muted-foreground">
+                        <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
                           {model.description}
                         </span>
                       </div>
                       {selected && (
-                        <Check className="mt-0.5 size-4 text-primary" />
+                        <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--accent-primary)]" />
                       )}
-                    </DropdownMenuItem>
+                    </button>
                   );
                 })}
               </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </PopoverContent>
+          </Popover>
         ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
+          <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
+            <PopoverTrigger
               render={
                 <Button
                   data-tour="model-picker"
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-2 border-border/80 bg-background/70 px-2.5 font-medium shadow-xs"
+                  className="h-8 gap-2 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3 font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                 />
               }
             >
-              <Image
-                src={currentModel.iconPath}
-                alt={currentModel.provider}
-                width={16}
-                height={16}
-                className="shrink-0"
-              />
-              <span className="max-w-[140px] truncate sm:max-w-[200px]">
+              {currentModel.isAutoRoute ? (
+                <LoomaMark className="size-3.5 text-[var(--text-primary)]" />
+              ) : (
+                <Image
+                  src={currentModel.iconPath}
+                  alt={currentModel.provider}
+                  width={15}
+                  height={15}
+                  className="shrink-0"
+                />
+              )}
+              <span className="max-w-[140px] truncate text-xs sm:max-w-[200px]">
                 {currentModel.name}
               </span>
-              <Badge
-                variant="secondary"
-                className="hidden px-1.5 py-0 text-[10px] font-mono sm:inline-flex"
-              >
+              <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)] sm:inline-flex">
                 {currentModel.isAutoRoute
                   ? 'AUTO'
-                  : `${Math.round(safeContextWindow / 1000)}K`}
-              </Badge>
-              <ChevronDown className="size-3.5 text-muted-foreground" />
-            </DropdownMenuTrigger>
+                  : formatContextTag(safeContextWindow)}
+              </span>
+              <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
+            </PopoverTrigger>
 
-            <DropdownMenuContent className="w-80 p-0" align="start">
-              <div
-                className="border-b border-border p-2"
-                onKeyDown={(e) => e.stopPropagation()}
-              >
+            <PopoverContent className="z-50 w-[356px] p-0" align="start">
+              <div className="border-b border-[var(--border-hairline)] p-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                   <Input
                     value={modelSearch}
                     onChange={(e) => setModelSearch(e.target.value)}
-                    placeholder="Filter models or providers..."
-                    className="h-7 pl-8 text-xs"
+                    placeholder="Search models, capabilities, or providers..."
+                    className="h-8 border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-8 text-xs shadow-none"
                   />
                 </div>
               </div>
 
-              <div className="max-h-80 overflow-y-auto p-1">
+              <div className="max-h-80 overflow-y-auto p-1.5">
                 {groupedModels.map((group, groupIdx) => (
-                  <div key={group.key}>
-                    {groupIdx > 0 && <DropdownMenuSeparator />}
-                    <DropdownMenuLabel className="flex items-center justify-between text-[10px] tracking-wider uppercase text-muted-foreground">
+                  <div
+                    key={group.key}
+                    className={cn(
+                      groupIdx > 0 &&
+                        'mt-1.5 border-t border-[var(--border-hairline)] pt-1.5'
+                    )}
+                  >
+                    <div className="flex items-center justify-between px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       <span>{group.label}</span>
                       {group.key !== 'auto' && group.key !== 'kling' && (
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1 font-normal normal-case',
-                            isProviderConnected(group.key)
-                              ? 'text-emerald-500'
-                              : 'text-muted-foreground/70'
-                          )}
-                        >
+                        <span className="inline-flex items-center gap-1 font-normal normal-case">
                           <span
-                            className={cn(
-                              'size-1.5 rounded-full',
-                              isProviderConnected(group.key)
-                                ? 'bg-emerald-500'
-                                : 'bg-muted-foreground/40'
-                            )}
+                            className="size-1.5 rounded-full"
+                            style={{
+                              backgroundColor: isProviderConnected(group.key)
+                                ? 'var(--status-live)'
+                                : 'var(--text-muted)',
+                            }}
                           />
                           {isProviderConnected(group.key)
-                            ? 'Connected'
-                            : 'Dev stream'}
+                            ? 'Live'
+                            : 'Fallback ready'}
                         </span>
                       )}
-                    </DropdownMenuLabel>
-                    {group.models.map((model) => {
-                      const selected = model.id === currentModel.id;
-                      return (
-                        <DropdownMenuItem
-                          key={model.id}
-                          onClick={() => {
-                            void switchModelWithHandoff(model.id);
-                            if (
-                              model.modes.includes('studio') &&
-                              !model.modes.includes('chat')
-                            ) {
-                              handleModeChange('studio');
-                            }
-                          }}
-                          className="flex items-start gap-2.5 py-2"
-                        >
-                          <Image
-                            src={model.iconPath}
-                            alt={model.provider}
-                            width={18}
-                            height={18}
-                            className="mt-0.5 shrink-0"
-                          />
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate font-medium">
-                                {model.name}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      {group.models.map((model) => {
+                        const selected = model.id === currentModel.id;
+                        const caps = getCapabilityTags(model);
+                        return (
+                          <button
+                            key={model.id}
+                            type="button"
+                            onClick={() => {
+                              void switchModelWithHandoff(model.id);
+                              if (
+                                model.modes.includes('studio') &&
+                                !model.modes.includes('chat')
+                              ) {
+                                handleModeChange('studio');
+                              }
+                              setModelPopoverOpen(false);
+                            }}
+                            className={cn(
+                              'flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors',
+                              selected
+                                ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
+                                : 'border border-transparent hover:bg-[var(--bg-subtle)]/65'
+                            )}
+                          >
+                            {model.isAutoRoute ? (
+                              <LoomaMark className="mt-0.5 size-4 text-[var(--text-primary)]" />
+                            ) : (
+                              <Image
+                                src={model.iconPath}
+                                alt={model.provider}
+                                width={16}
+                                height={16}
+                                className="mt-0.5 shrink-0"
+                              />
+                            )}
+                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+                                  {model.name}
+                                </span>
+                                {caps.map((cap) => (
+                                  <span
+                                    key={cap}
+                                    className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] text-[var(--text-secondary)]"
+                                  >
+                                    {cap}
+                                  </span>
+                                ))}
+                              </div>
+                              <span className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
+                                {model.description}
                               </span>
-                              {model.badge && (
-                                <Badge
-                                  variant="secondary"
-                                  className="h-4 px-1 text-[10px]"
-                                >
-                                  {model.badge}
-                                </Badge>
-                              )}
-                              {model.supportsVision && !model.isAutoRoute && (
-                                <Eye
-                                  className="size-3 text-muted-foreground"
-                                  aria-label="Vision capable"
-                                />
-                              )}
                             </div>
-                            <span className="line-clamp-1 text-xs text-muted-foreground">
-                              {model.description}
+                            <span className="mt-0.5 shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                              {model.isAutoRoute
+                                ? 'SMART'
+                                : formatContextTag(model.contextWindow)}
                             </span>
-                          </div>
-                          {selected && (
-                            <Check className="mt-0.5 size-4 text-primary" />
-                          )}
-                        </DropdownMenuItem>
-                      );
-                    })}
+                            {selected && (
+                              <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 ))}
               </div>
 
-              <DropdownMenuSeparator />
-              <div className="p-1">
+              <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
                 <Link
                   href="/settings#custom-models"
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-primary hover:bg-muted"
+                  onClick={() => setModelPopoverOpen(false)}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
                 >
-                  <Plus className="size-3.5" />
-                  <span>Add Custom OpenAI-Compatible Model</span>
+                  <span className="flex items-center gap-1.5">
+                    <Plus className="size-3.5" />
+                    <span>Add Custom Model / API Key</span>
+                  </span>
+                  <ArrowRight className="size-3.5" />
                 </Link>
               </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </PopoverContent>
+          </Popover>
         )}
       </div>
 
-      {/* Center: Mode Switcher */}
+      {/* Center: Segmented Mode Switcher with Sliding Active Surface */}
       <nav
         data-tour="mode-toggle"
         aria-label="Workspace mode"
-        className="hidden items-center rounded-lg border border-border/80 bg-muted/60 p-0.5 sm:flex"
+        className="relative hidden grid-cols-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.06)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+          style={{ transform: `translateX(${activeModeIdx * 100}%)` }}
+        />
         {MODE_OPTIONS.map((option) => {
           const Icon = option.icon;
           const active = mode === option.value;
@@ -504,33 +566,41 @@ export function TopBar() {
               type="button"
               onClick={() => handleModeChange(option.value)}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all',
+                'relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
                 active
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               )}
             >
-              <Icon className="size-3.5" strokeWidth={1.75} />
+              <Icon
+                className={cn(
+                  'size-3.5',
+                  active && 'text-[var(--accent-primary)]'
+                )}
+                strokeWidth={1.75}
+              />
               <span>{option.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* Right: Command Palette, Interactive Token HUD, Theme, Canvas & Auth */}
+      {/* Right: Command Palette, Telemetry Pill, Theme, Canvas & Auth */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <Button
           variant="outline"
           size="sm"
           onClick={() => setCommandPaletteOpen(true)}
           aria-label="Open command palette"
-          className="hidden h-8 gap-1.5 border-border/80 bg-background/60 px-2 text-xs text-muted-foreground md:inline-flex"
+          className="hidden h-8 gap-2 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:inline-flex"
         >
           <Search className="size-3.5" strokeWidth={1.75} />
-          <kbd className="rounded bg-muted px-1 font-mono text-[10px]">⌘K</kbd>
+          <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-[var(--text-primary)]">
+            ⌘K
+          </kbd>
         </Button>
 
-        {/* Interactive Token, Context & Cost HUD Popover */}
+        {/* Interactive Session Telemetry Pill */}
         <Popover>
           <PopoverTrigger
             render={
@@ -540,20 +610,23 @@ export function TopBar() {
                 variant="outline"
                 size="sm"
                 title="Inspect session tokens, cost & context window"
-                className="hidden h-8 items-center gap-1.5 rounded-full border-border/80 bg-muted/50 px-2.5 font-mono text-[11px] text-muted-foreground hover:text-foreground md:inline-flex"
+                className="hidden h-8 items-center gap-1.5 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:inline-flex"
               />
             }
           >
-            <Cpu className="size-3 text-primary" strokeWidth={1.75} />
+            <Cpu
+              className="size-3 text-[var(--accent-primary)]"
+              strokeWidth={1.75}
+            />
             <span>{safeSessionTokens.toLocaleString()} tok</span>
             <span className="opacity-40">·</span>
             <span>${safeCostUsd.toFixed(4)}</span>
           </PopoverTrigger>
 
-          <PopoverContent className="w-80 p-3" align="end">
+          <PopoverContent className="z-50 w-80 p-3.5" align="end">
             <LocalErrorBoundary title="Usage HUD Fallback">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
                   Session Usage & Context
                 </span>
                 <Button
@@ -561,49 +634,51 @@ export function TopBar() {
                   variant="ghost"
                   size="sm"
                   onClick={resetSessionUsage}
-                  className="h-6 gap-1 px-2 text-[11px]"
+                  className="h-6 gap-1 px-2 text-[11px] text-[var(--text-secondary)]"
                 >
                   <RotateCcw className="size-3" />
                   Reset
                 </Button>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/40 p-2 text-center text-[11px]">
+              <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-2.5 text-center text-[11px]">
                 <div>
-                  <div className="text-muted-foreground">Input</div>
-                  <div className="font-mono font-semibold">
+                  <div className="text-[var(--text-muted)]">Input</div>
+                  <div className="font-mono font-semibold tabular-nums">
                     {safeInputTokens.toLocaleString()}
                   </div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Output</div>
-                  <div className="font-mono font-semibold">
+                  <div className="text-[var(--text-muted)]">Output</div>
+                  <div className="font-mono font-semibold tabular-nums">
                     {safeOutputTokens.toLocaleString()}
                   </div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Est. Cost</div>
-                  <div className="font-mono font-semibold text-primary">
+                  <div className="text-[var(--text-muted)]">Est. Cost</div>
+                  <div className="font-mono font-semibold tabular-nums text-[var(--accent-primary)]">
                     ${safeCostUsd.toFixed(4)}
                   </div>
                 </div>
               </div>
 
-              <div className="mt-3 space-y-1">
+              <div className="mt-3 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="truncate text-muted-foreground">
+                  <span className="truncate text-[var(--text-secondary)]">
                     Thread Context ({currentModel?.name ?? normalizedActiveModel})
                   </span>
-                  <span className="shrink-0 font-mono">
+                  <span className="shrink-0 font-mono tabular-nums text-[var(--text-primary)]">
                     {activeThreadEstimatedTokens.toLocaleString()} /{' '}
-                    {Math.round(safeContextWindow / 1000)}K ({contextRatio}%)
+                    {formatContextTag(safeContextWindow)} ({contextRatio}%)
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                   <div
                     className={cn(
                       'h-full rounded-full transition-all',
-                      contextRatio > 80 ? 'bg-amber-500' : 'bg-primary'
+                      contextRatio > 80
+                        ? 'bg-amber-500'
+                        : 'bg-[var(--accent-primary)]'
                     )}
                     style={{ width: `${Math.max(4, contextRatio)}%` }}
                   />
@@ -611,8 +686,8 @@ export function TopBar() {
               </div>
 
               {safeModelUsageList.length > 0 && (
-                <div className="mt-3 space-y-1 border-t border-border pt-2">
-                  <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                <div className="mt-3 space-y-1 border-t border-[var(--border-hairline)] pt-2">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     By Model
                   </div>
                   {safeModelUsageList.map((entry) => {
@@ -629,7 +704,7 @@ export function TopBar() {
                           {getModelById(resolvedEntryId, customModels)?.name ??
                             entry.modelId}
                         </span>
-                        <span className="font-mono text-muted-foreground">
+                        <span className="font-mono tabular-nums text-[var(--text-muted)]">
                           {(entryIn + entryOut).toLocaleString()} · $
                           {entryCost.toFixed(4)}
                         </span>
@@ -639,18 +714,19 @@ export function TopBar() {
                 </div>
               )}
 
-              {activeThreadId && activeThreadMessages.length > 0 && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void compressThreadContextNow(activeThreadId)}
-                  className="mt-3 w-full gap-1.5 text-xs"
-                >
-                  <Layers className="size-3.5 text-primary" />
-                  Compress Context Now
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!activeThreadId || activeThreadMessages.length === 0}
+                onClick={() =>
+                  activeThreadId && void compressThreadContextNow(activeThreadId)
+                }
+                className="mt-3 w-full gap-1.5 border-[var(--border-hairline)] text-xs"
+              >
+                <Layers className="size-3.5 text-[var(--accent-primary)]" />
+                Compress Context Ledger
+              </Button>
             </LocalErrorBoundary>
           </PopoverContent>
         </Popover>
@@ -663,19 +739,32 @@ export function TopBar() {
           size="sm"
           onClick={toggleCanvas}
           aria-label="Toggle Living Canvas"
-          className="h-8 gap-1.5 px-2"
+          className={cn(
+            'relative h-8 gap-1.5 rounded-md px-2',
+            isCanvasOpen &&
+              'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
+          )}
         >
           {isCanvasOpen ? (
-            <PanelRightClose className="size-4 text-primary" strokeWidth={1.75} />
+            <PanelRightClose
+              className="size-4 text-[var(--accent-primary)]"
+              strokeWidth={1.75}
+            />
           ) : (
             <PanelRightOpen className="size-4" strokeWidth={1.75} />
           )}
           <span className="hidden text-xs lg:inline">Canvas</span>
+          {hasArtifacts && (
+            <span
+              aria-label="Active Canvas artifact"
+              className="size-1.5 rounded-full bg-[var(--accent-primary)]"
+            />
+          )}
         </Button>
 
         <Suspense
           fallback={
-            <div className="h-8 w-16 animate-pulse rounded-md bg-muted" />
+            <div className="h-8 w-16 animate-pulse rounded-md bg-[var(--bg-subtle)]" />
           }
         >
           <Show when="signed-out">
@@ -686,8 +775,10 @@ export function TopBar() {
                 </Button>
               </SignInButton>
               <SignUpButton mode="modal">
-                <Button size="sm" className="hidden h-8 gap-1 text-xs sm:inline-flex">
-                  <Sparkles className="size-3" />
+                <Button
+                  size="sm"
+                  className="hidden h-8 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] sm:inline-flex"
+                >
                   Get started
                 </Button>
               </SignUpButton>

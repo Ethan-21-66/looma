@@ -1,53 +1,45 @@
 'use client';
 
 import { useEffect } from 'react';
-import Image from 'next/image';
-import { useRouter } from 'next/navigation';
-import {
-  Columns2,
-  FileCode2,
-  Globe,
-  Layers,
-  Sparkles,
-  Video,
-  Wand2,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { ArrowLeftRight, Globe, PanelRight } from 'lucide-react';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
-const STARTER_CARDS = [
+const STARTER_PILLS = [
   {
-    title: 'Split Compare Critique',
-    description: 'Benchmark Gemini 4 Hydrogen vs Claude Sonnet 4 on an API design.',
+    id: 'compare-design',
+    label: 'Compare Gemini 4 vs Claude on system design',
+    glyph: ArrowLeftRight,
     prompt:
-      '/compare Design a rate-limiting strategy for multi-tenant SSE streams.',
-    icon: Columns2,
+      '/compare Compare Gemini 4 Hydrogen vs Claude Sonnet 4 on designing a resilient multi-tenant streaming backend.',
     mode: 'compare' as const,
+    openCanvas: false,
+    enableSearch: false,
   },
   {
-    title: 'Living Canvas Prototype',
-    description: 'Draft an interactive React dashboard or Mermaid system diagram.',
+    id: 'canvas-dashboard',
+    label: 'Prototype an interactive dashboard in Canvas',
+    glyph: PanelRight,
     prompt:
-      '/canvas Build a Mermaid sequence diagram for Clerk JWT + Supabase RLS.',
-    icon: FileCode2,
+      '/canvas Prototype a clean, interactive telemetry dashboard widget in HTML/CSS/JS.',
     mode: 'chat' as const,
+    openCanvas: true,
+    enableSearch: false,
   },
   {
-    title: 'Web-Grounded Brief',
-    description: 'Research current benchmarks with real-time Tavily citations.',
+    id: 'web-brief',
+    label: 'Synthesize a live web brief with citations',
+    glyph: Globe,
     prompt:
-      'Summarize the latest multimodal context window benchmarks with citations.',
-    icon: Globe,
+      'Synthesize a concise web-grounded brief with citations on current multimodal frontier benchmarks.',
     mode: 'chat' as const,
+    openCanvas: false,
+    enableSearch: true,
   },
 ];
 
 export default function NewThreadPage() {
-  const router = useRouter();
   const {
-    mode,
     hasCompletedOnboarding,
     setDraft,
     setMode,
@@ -63,101 +55,62 @@ export default function NewThreadPage() {
     }
   }, [hasCompletedOnboarding, startFeatureTour]);
 
-  const handleStarterClick = (card: (typeof STARTER_CARDS)[number]) => {
-    setMode(card.mode);
-    setDraft('new', card.prompt);
-    if (card.prompt.startsWith('/canvas')) {
+  const handleStarterClick = (pill: (typeof STARTER_PILLS)[number]) => {
+    setMode(pill.mode);
+    setDraft('new', pill.prompt);
+    if (pill.openCanvas) {
       setCanvasOpen(true);
     }
-    if (card.title.includes('Web-Grounded')) {
+    if (pill.enableSearch) {
       setTavilyEnabled(true);
     }
   };
 
   return (
-    <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-8">
-        <div className="mb-4 flex items-center gap-3">
-          <Image
-            src="/logo.svg"
-            alt="Looma"
-            width={40}
-            height={40}
-            className="rounded-xl shadow-sm"
+    <div className="flex flex-1 flex-col justify-between px-4 py-6 sm:px-8 sm:py-8">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-8 text-center">
+        {/* Monospaced Studio Eyebrow Badge */}
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-[11px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
+          <span
+            className="size-1.5 rounded-full"
+            style={{ backgroundColor: 'var(--accent-primary)' }}
           />
-          <Badge variant="secondary" className="gap-1.5 px-2.5 py-1 text-xs">
-            <Sparkles className="size-3 text-primary" />
-            <span>Adaptive {mode.toUpperCase()} Workspace</span>
-          </Badge>
+          <span>LOOMA STUDIO · MULTI-MODEL WORKSPACE</span>
         </div>
 
-        <h1 className="text-center text-2xl font-semibold tracking-tight sm:text-3xl">
-          Where should we start today?
+        {/* Crisp Editorial Headline */}
+        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+          What are we building today?
         </h1>
-        <p className="mt-2 max-w-lg text-center text-sm text-muted-foreground">
-          Switch models mid-thread without losing state, compare responses side
-          by side, or iterate live artifacts in the Canvas drawer.
+
+        <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+          Route across frontier models, benchmark responses side-by-side, and
+          shape live artifacts in one workspace.
         </p>
 
-        {/* Quick Starter Cards */}
-        <div className="mt-8 grid w-full gap-3 sm:grid-cols-3">
-          {STARTER_CARDS.map((card) => {
-            const Icon = card.icon;
+        {/* 3 Horizontal Tactile Starter Pills */}
+        <div className="mt-8 flex max-w-2xl flex-wrap items-center justify-center gap-2.5">
+          {STARTER_PILLS.map((pill) => {
+            const Icon = pill.glyph;
             return (
               <button
-                key={card.title}
+                key={pill.id}
                 type="button"
-                onClick={() => handleStarterClick(card)}
-                className="group flex flex-col items-start rounded-xl border border-border/80 bg-card/80 p-4 text-left backdrop-blur-md transition-all hover:border-primary/50 hover:shadow-sm"
+                onClick={() => handleStarterClick(pill)}
+                className="group inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
-                <div className="mb-2.5 flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                  <Icon className="size-4" strokeWidth={1.75} />
-                </div>
-                <span className="text-sm font-medium">{card.title}</span>
-                <span className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  {card.description}
-                </span>
+                <Icon
+                  className="size-3.5 shrink-0 text-[var(--accent-primary)] transition-transform duration-150 group-hover:scale-105"
+                  strokeWidth={1.75}
+                />
+                <span>{pill.label}</span>
               </button>
             );
           })}
         </div>
-
-        {/* Utility Bar */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => startFeatureTour(0)}
-            className="gap-1.5 text-xs"
-          >
-            <Wand2 className="size-3.5 text-primary" />
-            5-Step Feature Tour
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setCanvasOpen(true)}
-            className="gap-1.5 text-xs"
-          >
-            <Layers className="size-3.5 text-primary" />
-            Open Living Canvas
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setMode('studio');
-              router.push('/studio');
-            }}
-            className="gap-1.5 text-xs"
-          >
-            <Video className="size-3.5 text-primary" />
-            Open Media Studio
-          </Button>
-        </div>
       </div>
 
-      {/* Pinned Composer */}
+      {/* Floating Dock Composer */}
       <div className="pt-2">
         <UnifiedComposer threadKey="new" />
       </div>

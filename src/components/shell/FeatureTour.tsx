@@ -10,13 +10,12 @@ import {
   Globe,
   Layers,
   Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { LoomaMark } from './LoomaMark';
 
 export interface TourSlide {
   id: string;
@@ -31,7 +30,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     id: 'model-picker',
     targetSelector: '[data-tour="model-picker"]',
     title: 'Multi-Model Routing & Smart Auto-Route',
-    badge: '1 / 5 · Routing',
+    badge: '01 / 05 · ROUTING',
     description:
       'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while preserving context.',
   },
@@ -39,7 +38,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     id: 'mode-toggle',
     targetSelector: '[data-tour="mode-toggle"]',
     title: 'Split Compare Arena & Synthesis',
-    badge: '2 / 5 · Compare',
+    badge: '02 / 05 · COMPARE',
     description:
       'Benchmark 2–3 models side by side in parallel columns and merge the strongest insights into one unified answer with 1-click Synthesis.',
   },
@@ -47,7 +46,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     id: 'canvas-toggle',
     targetSelector: '[data-tour="canvas-toggle"]',
     title: 'Living Canvas & Version History',
-    badge: '3 / 5 · Canvas',
+    badge: '03 / 05 · CANVAS',
     description:
       'Code blocks, HTML widgets, Markdown briefs, and Mermaid diagrams auto-open here with a sandboxed preview, inline AI refine, and 1-click Google Docs export.',
   },
@@ -55,7 +54,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     id: 'composer',
     targetSelector: '[data-tour="composer"]',
     title: 'Multimodal Composer, Search & Dictation',
-    badge: '4 / 5 · Composer',
+    badge: '04 / 05 · COMPOSER',
     description:
       'Drop images or 25 MB documents for vision & pgvector RAG, toggle live Tavily web citations, dictate with Web Speech API, or type / for power commands.',
   },
@@ -63,7 +62,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     id: 'usage-hud',
     targetSelector: '[data-tour="usage-hud"]',
     title: 'Workspaces, Token HUD & BYOK Vault',
-    badge: '5 / 5 · Control',
+    badge: '05 / 05 · TELEMETRY',
     description:
       'Track live session tokens, context saturation, and cost per model, filter threads across custom Workspaces, and store AES-256-GCM encrypted keys in Settings.',
   },
@@ -169,8 +168,8 @@ export function FeatureTour() {
     const viewportWidth = window.innerWidth;
     const placeAbove = cutout.top > viewportHeight * 0.55;
     const top = placeAbove
-      ? Math.max(16, cutout.top - 245)
-      : Math.min(viewportHeight - 250, cutout.top + cutout.height + 14);
+      ? Math.max(16, cutout.top - 252)
+      : Math.min(viewportHeight - 256, cutout.top + cutout.height + 14);
     const left = Math.min(
       Math.max(16, cutout.left + cutout.width / 2 - 190),
       Math.max(16, viewportWidth - 396)
@@ -185,24 +184,24 @@ export function FeatureTour() {
       aria-label="Looma Interactive Feature Tour"
       className="pointer-events-none fixed inset-0 z-50"
     >
-      {/* 4-Panel Surrounding Overlay: 35% dim outside targetRect, ZERO tint & ZERO blur inside targetRect */}
+      {/* 4-Panel Surrounding Overlay: 42% dim outside targetRect, ZERO blur inside or around */}
       {cutout ? (
         <>
           <div
             data-testid="tour-scrim-top"
-            className="pointer-events-auto fixed top-0 right-0 left-0 bg-[#090B10]/35 transition-all duration-200"
+            className="pointer-events-auto fixed top-0 right-0 left-0 bg-black/[0.42] transition-all duration-200"
             style={{ height: cutout.top }}
             onClick={completeFeatureTour}
           />
           <div
             data-testid="tour-scrim-bottom"
-            className="pointer-events-auto fixed right-0 bottom-0 left-0 bg-[#090B10]/35 transition-all duration-200"
+            className="pointer-events-auto fixed right-0 bottom-0 left-0 bg-black/[0.42] transition-all duration-200"
             style={{ top: cutout.top + cutout.height }}
             onClick={completeFeatureTour}
           />
           <div
             data-testid="tour-scrim-left"
-            className="pointer-events-auto fixed left-0 bg-[#090B10]/35 transition-all duration-200"
+            className="pointer-events-auto fixed left-0 bg-black/[0.42] transition-all duration-200"
             style={{
               top: cutout.top,
               width: cutout.left,
@@ -212,7 +211,7 @@ export function FeatureTour() {
           />
           <div
             data-testid="tour-scrim-right"
-            className="pointer-events-auto fixed right-0 bg-[#090B10]/35 transition-all duration-200"
+            className="pointer-events-auto fixed right-0 bg-black/[0.42] transition-all duration-200"
             style={{
               top: cutout.top,
               left: cutout.left + cutout.width,
@@ -221,57 +220,64 @@ export function FeatureTour() {
             onClick={completeFeatureTour}
           />
 
-          {/* Crisp Animated Highlight Border tightly framing unblurred target */}
+          {/* Crisp 2px Signal Vermilion Corner-Accented Highlight Frame */}
           <div
             aria-hidden="true"
             data-testid="tour-spotlight-ring"
-            className="pointer-events-none fixed z-50 rounded-xl border-2 border-primary shadow-[0_0_0_2px_rgba(99,102,241,0.35),0_0_24px_rgba(99,102,241,0.45)] transition-all duration-200"
+            className="pointer-events-none fixed z-50 rounded-xl border-2 border-[var(--accent-primary)] transition-all duration-200"
             style={{
               top: cutout.top,
               left: cutout.left,
               width: cutout.width,
               height: cutout.height,
             }}
-          />
+          >
+            <span className="absolute -top-1 -left-1 size-2.5 border-t-2 border-l-2 border-[var(--accent-primary)]" />
+            <span className="absolute -top-1 -right-1 size-2.5 border-t-2 border-r-2 border-[var(--accent-primary)]" />
+            <span className="absolute -bottom-1 -left-1 size-2.5 border-b-2 border-l-2 border-[var(--accent-primary)]" />
+            <span className="absolute -right-1 -bottom-1 size-2.5 border-r-2 border-b-2 border-[var(--accent-primary)]" />
+          </div>
         </>
       ) : (
         <div
           data-testid="tour-scrim"
-          className="pointer-events-auto fixed inset-0 bg-[#090B10]/35 transition-opacity"
+          className="pointer-events-auto fixed inset-0 bg-black/[0.42] transition-opacity"
           onClick={completeFeatureTour}
         />
       )}
 
-      {/* Spotlight Card */}
+      {/* Floating Editorial Spec Card */}
       <div
         style={cardStyle}
         className={cn(
-          'pointer-events-auto fixed z-[55] w-[min(380px,calc(100vw-2rem))] rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur-xl transition-all duration-200',
+          'pointer-events-auto fixed z-[55] w-[min(380px,calc(100vw-2rem))] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-[var(--text-primary)] shadow-[0_12px_32px_rgba(20,20,19,0.22)] transition-all duration-200 dark:shadow-[0_14px_36px_rgba(0,0,0,0.6)]',
           !cardStyle && 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
         )}
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <Badge variant="secondary" className="gap-1 text-[10px]">
-            <Sparkles className="size-3 text-primary" />
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider tabular-nums text-[var(--accent-primary)]">
             {slide.badge}
-          </Badge>
+          </span>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             onClick={completeFeatureTour}
             aria-label="Skip Tour"
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="size-3.5" />
           </Button>
         </div>
 
-        <h3 className="text-sm font-semibold">{slide.title}</h3>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+        <h3 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+          {slide.title}
+        </h3>
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
           {slide.description}
         </p>
 
-        {/* Live interactive control per slide */}
+        {/* Interactive Preview Action per Slide */}
         <div className="mt-3 flex flex-wrap gap-1.5">
           {slide.id === 'model-picker' && (
             <Button
@@ -279,9 +285,9 @@ export function FeatureTour() {
               variant="outline"
               size="sm"
               onClick={() => setActiveModel('auto')}
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 border-[var(--border-hairline)] text-xs"
             >
-              <Sparkles className="size-3 text-primary" />
+              <LoomaMark className="size-3 text-[var(--accent-primary)]" />
               Try Auto-Route
             </Button>
           )}
@@ -291,9 +297,9 @@ export function FeatureTour() {
               variant="outline"
               size="sm"
               onClick={() => setMode('compare')}
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 border-[var(--border-hairline)] text-xs"
             >
-              <Columns2 className="size-3 text-primary" />
+              <Columns2 className="size-3 text-[var(--accent-primary)]" />
               Preview Compare Mode
             </Button>
           )}
@@ -303,9 +309,9 @@ export function FeatureTour() {
               variant="outline"
               size="sm"
               onClick={() => setCanvasOpen(true)}
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 border-[var(--border-hairline)] text-xs"
             >
-              <Layers className="size-3 text-primary" />
+              <Layers className="size-3 text-[var(--accent-primary)]" />
               Open Living Canvas
             </Button>
           )}
@@ -315,9 +321,9 @@ export function FeatureTour() {
               variant="outline"
               size="sm"
               onClick={() => setTavilyEnabled(true)}
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 border-[var(--border-hairline)] text-xs"
             >
-              <Globe className="size-3 text-primary" />
+              <Globe className="size-3 text-[var(--accent-primary)]" />
               Enable Web Search
             </Button>
           )}
@@ -330,16 +336,16 @@ export function FeatureTour() {
                 completeFeatureTour();
                 router.push('/settings');
               }}
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 border-[var(--border-hairline)] text-xs"
             >
-              <Settings className="size-3 text-primary" />
+              <Settings className="size-3 text-[var(--accent-primary)]" />
               Open Settings Vault
             </Button>
           )}
         </div>
 
         {/* Step Dots + Controls */}
-        <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+        <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3">
           <div className="flex items-center gap-1.5">
             {TOUR_SLIDES.map((s, idx) => (
               <button
@@ -350,8 +356,8 @@ export function FeatureTour() {
                 className={cn(
                   'h-1.5 rounded-full transition-all',
                   idx === tourStep
-                    ? 'w-5 bg-primary'
-                    : 'w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60'
+                    ? 'w-5 bg-[var(--accent-primary)]'
+                    : 'w-1.5 bg-[var(--text-muted)]/40 hover:bg-[var(--text-secondary)]'
                 )}
               />
             ))}
@@ -363,7 +369,7 @@ export function FeatureTour() {
               variant="ghost"
               size="sm"
               onClick={completeFeatureTour}
-              className="h-7 px-2 text-xs text-muted-foreground"
+              className="h-7 px-2 text-xs text-[var(--text-secondary)]"
             >
               Skip Tour
             </Button>
@@ -373,7 +379,7 @@ export function FeatureTour() {
                 variant="outline"
                 size="sm"
                 onClick={() => setTourStep(tourStep - 1)}
-                className="h-7 gap-1 px-2 text-xs"
+                className="h-7 gap-1 border-[var(--border-hairline)] px-2 text-xs"
               >
                 <ArrowLeft className="size-3" />
                 Back
@@ -389,7 +395,7 @@ export function FeatureTour() {
                   setTourStep(tourStep + 1);
                 }
               }}
-              className="h-7 gap-1 px-2.5 text-xs"
+              className="h-7 gap-1 bg-[var(--accent-primary)] px-2.5 text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)]"
             >
               {isLast ? (
                 <>

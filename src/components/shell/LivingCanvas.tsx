@@ -16,10 +16,10 @@ import { VersionSlider } from '@/components/canvas/VersionSlider';
 
 const SAMPLE_ARTIFACT = `<!DOCTYPE html>
 <html>
-  <body style="font-family:system-ui;padding:24px;background:#0e1015;color:#f1f5f9;">
-    <div style="border:1px solid #252936;background:#171a21;padding:20px;border-radius:14px;">
-      <h2 style="margin:0 0 8px;color:#818cf8;">Looma Sandboxed Widget</h2>
-      <p style="margin:0;font-size:14px;color:#94a3b8;">
+  <body style="font-family:system-ui;padding:24px;background:#0A0B0D;color:#F3F2EE;">
+    <div style="border:1px solid rgba(243,242,238,0.12);background:#111317;padding:20px;border-radius:12px;">
+      <h2 style="margin:0 0 8px;color:#FF5630;">Looma Sandboxed Widget</h2>
+      <p style="margin:0;font-size:14px;color:#9E9D97;">
         Rendered inside a CSP-isolated iframe with zero host access.
       </p>
     </div>
@@ -40,15 +40,15 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
     : artifacts[artifacts.length - 1];
 
   return (
-    <div className="flex h-full flex-col bg-card/80 text-card-foreground backdrop-blur-xl">
+    <div className="flex h-full flex-col bg-[var(--bg-surface)]/95 text-[var(--text-primary)] backdrop-blur-md">
       {/* Drawer Header */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Layers className="size-4 shrink-0 text-primary" />
+          <Layers className="size-4 shrink-0 text-[var(--accent-primary)]" />
           <span className="truncate text-sm font-semibold">
             {activeArtifact?.title ?? 'Living Canvas'}
           </span>
-          <Badge variant="secondary" className="text-[10px] font-mono">
+          <Badge variant="secondary" className="font-mono text-[10px] tabular-nums">
             {activeArtifact
               ? `${activeArtifact.artifactType} · v${activeArtifact.selectedVersion}`
               : 'Ready'}

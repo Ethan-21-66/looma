@@ -14,6 +14,95 @@ type ParsedBlock =
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'paragraph'; text: string };
 
+const CODE_TOKEN_REGEX =
+  /(\/\/[^\n]*|#[^\n]*|"[^"\n]*"|'[^'\n]*'|`[^`\n]*`|\b(?:const|let|var|function|return|import|export|from|type|interface|async|await|if|else|for|while|class|extends|new|try|catch|throw|default|true|false|null|undefined|def|elif|SELECT|FROM|WHERE|INSERT|INTO|VALUES)\b|\b\d+(?:\.\d+)?\b)/g;
+
+const CODE_KEYWORDS = new Set([
+  'const',
+  'let',
+  'var',
+  'function',
+  'return',
+  'import',
+  'export',
+  'from',
+  'type',
+  'interface',
+  'async',
+  'await',
+  'if',
+  'else',
+  'for',
+  'while',
+  'class',
+  'extends',
+  'new',
+  'try',
+  'catch',
+  'throw',
+  'default',
+  'true',
+  'false',
+  'null',
+  'undefined',
+  'def',
+  'elif',
+  'SELECT',
+  'FROM',
+  'WHERE',
+  'INSERT',
+  'INTO',
+  'VALUES',
+]);
+
+function highlightCodeLine(line: string, lineIdx: number): React.ReactNode {
+  const parts = line.split(CODE_TOKEN_REGEX);
+  return (
+    <Fragment key={lineIdx}>
+      {parts.map((part, idx) => {
+        if (!part) return null;
+        if (part.startsWith('//') || part.startsWith('#')) {
+          return (
+            <span key={idx} className="italic text-[var(--text-muted)]">
+              {part}
+            </span>
+          );
+        }
+        if (
+          (part.startsWith('"') && part.endsWith('"')) ||
+          (part.startsWith("'") && part.endsWith("'")) ||
+          (part.startsWith('`') && part.endsWith('`'))
+        ) {
+          return (
+            <span
+              key={idx}
+              className="text-emerald-700 dark:text-emerald-400"
+            >
+              {part}
+            </span>
+          );
+        }
+        if (CODE_KEYWORDS.has(part)) {
+          return (
+            <span key={idx} className="font-medium text-[var(--accent-primary)]">
+              {part}
+            </span>
+          );
+        }
+        if (/^\d+(?:\.\d+)?$/.test(part)) {
+          return (
+            <span key={idx} className="text-amber-700 dark:text-amber-300">
+              {part}
+            </span>
+          );
+        }
+        return <Fragment key={idx}>{part}</Fragment>;
+      })}
+      {'\n'}
+    </Fragment>
+  );
+}
+
 function renderInlineFormatting(text: string): React.ReactNode[] {
   const tokenRegex =
     /(\*\*[^*]+\*\*|`[^`]+`|\$[^$\n]+\$|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
@@ -23,7 +112,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
     if (!part) return null;
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-semibold text-foreground">
+        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -39,7 +128,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-primary"
+          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-primary)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -49,7 +138,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 font-mono text-[12px] text-primary"
+          className="rounded border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-primary)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -63,7 +152,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
           href={linkMatch[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-primary underline underline-offset-2 hover:opacity-85"
+          className="font-medium text-[var(--accent-primary)] underline underline-offset-2 hover:opacity-85"
         >
           {linkMatch[1]}
         </a>
@@ -99,7 +188,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Empty line
     if (!line.trim()) {
       i += 1;
       continue;
@@ -120,7 +208,7 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
           .map((c) => c.trim());
 
       const headers = splitRow(line);
-      i += 2; // skip header and separator
+      i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].trim().startsWith('|')) {
         rows.push(splitRow(lines[i]));
@@ -130,7 +218,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Headings
     if (line.startsWith('### ')) {
       blocks.push({ type: 'heading', level: 3, text: line.slice(4).trim() });
       i += 1;
@@ -147,7 +234,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Blockquote
     if (line.startsWith('> ')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].startsWith('> ')) {
@@ -158,7 +244,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Bullet list
     if (/^[-*]\s+/.test(line.trimStart())) {
       const items: string[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i].trimStart())) {
@@ -169,7 +254,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(line.trimStart())) {
       const items: string[] = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trimStart())) {
@@ -180,7 +264,6 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
-    // Paragraph (gather contiguous non-special lines)
     const paraLines: string[] = [line];
     i += 1;
     while (
@@ -231,11 +314,13 @@ function CodeBlockCard({
     return 'code';
   };
 
+  const lines = content.split('\n');
+
   return (
-    <div className="my-2 overflow-hidden rounded-xl border border-border bg-background/90">
-      <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5 text-[11px]">
-        <span className="flex items-center gap-1.5 font-mono text-muted-foreground">
-          <Code2 className="size-3.5 text-primary" />
+    <div className="my-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75">
+      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px]">
+        <span className="flex items-center gap-1.5 font-mono uppercase tracking-wider text-[var(--text-secondary)]">
+          <Code2 className="size-3.5 text-[var(--accent-primary)]" />
           {language}
         </span>
         <div className="flex items-center gap-1">
@@ -252,9 +337,9 @@ function CodeBlockCard({
                   content,
                 })
               }
-              className="h-6 gap-1 px-2 text-[11px]"
+              className="h-6 gap-1 px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
-              <Layers className="size-3 text-primary" />
+              <Layers className="size-3 text-[var(--accent-primary)]" />
               Open in Canvas
             </Button>
           )}
@@ -263,11 +348,14 @@ function CodeBlockCard({
             variant="ghost"
             size="xs"
             onClick={() => void handleCopy()}
-            className="h-6 gap-1 px-2 text-[11px]"
+            className="h-6 gap-1 px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             {copied ? (
               <>
-                <Check className="size-3 text-emerald-500" />
+                <Check
+                  className="size-3"
+                  style={{ color: 'var(--status-live)' }}
+                />
                 Copied
               </>
             ) : (
@@ -279,8 +367,8 @@ function CodeBlockCard({
           </Button>
         </div>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-foreground">
-        <code>{content}</code>
+      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
+        <code>{lines.map((line, idx) => highlightCodeLine(line, idx))}</code>
       </pre>
     </div>
   );
@@ -301,7 +389,7 @@ export function MarkdownRenderer({
   const blocks = parseMarkdownBlocks(content);
 
   return (
-    <div className="space-y-2.5 text-sm leading-relaxed text-foreground">
+    <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
       {blocks.map((block, idx) => {
         if (block.type === 'code') {
           return (
@@ -330,7 +418,10 @@ export function MarkdownRenderer({
             );
           }
           return (
-            <h3 key={idx} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3
+              key={idx}
+              className="font-mono text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
+            >
               {renderInlineFormatting(block.text)}
             </h3>
           );
@@ -340,7 +431,7 @@ export function MarkdownRenderer({
           return (
             <blockquote
               key={idx}
-              className="border-l-2 border-primary/50 pl-3 text-xs italic text-muted-foreground"
+              className="border-l-2 border-[var(--accent-primary)]/60 pl-3 text-xs italic text-[var(--text-secondary)]"
             >
               {renderInlineFormatting(block.text)}
             </blockquote>
@@ -368,15 +459,15 @@ export function MarkdownRenderer({
           return (
             <div
               key={idx}
-              className="my-2 overflow-x-auto rounded-lg border border-border"
+              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)]"
             >
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="bg-muted/60 font-semibold">
+                <thead className="bg-[var(--bg-subtle)] font-semibold">
                   <tr>
                     {block.headers.map((header, hIdx) => (
                       <th
                         key={hIdx}
-                        className="border-b border-border px-3 py-2"
+                        className="border-b border-[var(--border-hairline)] px-3 py-2"
                       >
                         {renderInlineFormatting(header)}
                       </th>
@@ -387,7 +478,7 @@ export function MarkdownRenderer({
                   {block.rows.map((row, rIdx) => (
                     <tr
                       key={rIdx}
-                      className="border-b border-border/60 last:border-b-0"
+                      className="border-b border-[var(--border-hairline)] last:border-b-0"
                     >
                       {row.map((cell, cIdx) => (
                         <td key={cIdx} className="px-3 py-2">
