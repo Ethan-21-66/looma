@@ -148,4 +148,38 @@ describe('WorkspaceShell', () => {
     fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
     expect(useWorkspaceStore.getState().activeModel).toBe('gemini-3.8-flash');
   });
+
+  it('renders LeftRail sections, empty state, and toggles collapsed 64px icon rail', () => {
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    expect(screen.getByText('Workspaces')).toBeInTheDocument();
+    expect(screen.getByText('Threads')).toBeInTheDocument();
+    expect(screen.getByText('No threads in General yet')).toBeInTheDocument();
+    expect(screen.getByText('Start one')).toBeInTheDocument();
+
+    const presetsToggle = screen.getByRole('button', {
+      name: /prompt presets/i,
+    });
+    expect(presetsToggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(presetsToggle);
+    expect(presetsToggle).toHaveAttribute('aria-expanded', 'false');
+
+    const collapseBtn = screen.getByRole('button', {
+      name: /toggle sidebar/i,
+    });
+    fireEvent.click(collapseBtn);
+
+    expect(useWorkspaceStore.getState().isLeftRailCollapsed).toBe(true);
+    const aside = screen.getByRole('complementary', {
+      name: /workspace navigation/i,
+    });
+    expect(aside.className).toContain('w-[64px]');
+    expect(
+      screen.getByRole('button', { name: /expand sidebar/i })
+    ).toBeInTheDocument();
+  });
 });

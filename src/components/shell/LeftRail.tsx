@@ -1,17 +1,27 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import {
+  type ReactElement,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { Show, SignInButton, UserButton } from '@clerk/nextjs';
 import {
   Briefcase,
   Check,
+  ChevronDown,
   Code2,
   Compass,
   Folder,
   FolderInput,
   HelpCircle,
+  LogIn,
   MessageSquare,
   MoreHorizontal,
   PanelLeftClose,
@@ -23,12 +33,11 @@ import {
   Search,
   Settings,
   Sparkles,
-  Terminal,
   Trash2,
   Video,
   X,
 } from 'lucide-react';
-import { getModelById } from '@/lib/ai/registry';
+import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -49,12 +58,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { WorkspaceItem } from '@/types/ai';
+import { useWorkspaceStore, type WorkspaceThread } from '@/stores/useWorkspaceStore';
+import type { CustomModelItem, WorkspaceItem } from '@/types/ai';
 
 const WORKSPACE_ICON_MAP = {
   folder: Folder,
@@ -65,29 +78,330 @@ const WORKSPACE_ICON_MAP = {
 } as const;
 
 const WORKSPACE_COLORS = [
-  '#6366F1',
-  '#10B981',
-  '#F59E0B',
-  '#EC4899',
-  '#0EA5E9',
-];
+  '#6366f1',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#8b5cf6',
+] as const;
 
-const PROMPT_PRESETS = [
-  { command: '/compare', label: 'Side-by-side critique' },
-  { command: '/summarize', label: 'Executive brief' },
-  { command: '/canvas', label: 'Interactive artifact' },
+interface PromptPreset {
+  id: string;
+  command: string;
+  title: string;
+  mode: 'chat' | 'compare';
+  prompt: string;
+}
+
+const PROMPT_PRESETS: PromptPreset[] = [
+  {
+    id: 'compare-architecture',
+    command: '/compare',
+    title: 'Architecture Trade-offs',
+    mode: 'compare',
+    prompt:
+      '/compare Evaluate architectural trade-offs, latency, cost, and operational complexity for: ',
+  },
+  {
+    id: 'summarize-brief',
+    command: '/summarize',
+    title: 'Executive Brief',
+    mode: 'chat',
+    prompt:
+      '/summarize Distill this into an executive summary with key decisions, risks, and next steps:\n\n',
+  },
+  {
+    id: 'canvas-spec',
+    command: '/canvas',
+    title: 'Interactive Prototype',
+    mode: 'chat',
+    prompt:
+      '/canvas Create a clean, responsive interactive HTML/CSS/JS prototype for: ',
+  },
 ];
 
 function WorkspaceIcon({
-  iconName,
-  color,
+  icon,
+  className,
 }: {
-  iconName: string;
-  color: string;
+  icon: string;
+  className?: string;
 }) {
   const Icon =
-    WORKSPACE_ICON_MAP[iconName as keyof typeof WORKSPACE_ICON_MAP] ?? Folder;
-  return <Icon className="size-4 shrink-0" strokeWidth={1.75} style={{ color }} />;
+    WORKSPACE_ICON_MAP[icon as keyof typeof WORKSPACE_ICON_MAP] ?? Folder;
+  return <Icon className={className} strokeWidth={1.75} />;
+}
+
+function formatRelativeTime(isoDate: string, nowMs: number): string {
+  const timestamp = Date.parse(isoDate);
+  if (!Number.isFinite(timestamp)) return 'now';
+  const diffSec = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
+  if (diffSec < 60) return 'now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 7) return `${diffDays}d`;
+  const diffWeeks = Math.floor(diffDays / 7);
+  return `${diffWeeks}w`;
+}
+
+function RailTooltip({
+  enabled,
+  label,
+  children,
+}: {
+  enabled: boolean;
+  label: string;
+  children: ReactElement;
+}) {
+  if (!enabled) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="right" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+interface ThreadRowProps {
+  thread: WorkspaceThread;
+  isActive: boolean;
+  isRenaming: boolean;
+  renameValue: string;
+  nowMs: number;
+  workspaces: WorkspaceItem[];
+  customModels: CustomModelItem[];
+  onSelect: () => void;
+  onTogglePin: () => void;
+  onStartRename: () => void;
+  onChangeRename: (val: string) => void;
+  onConfirmRename: () => void;
+  onCancelRename: () => void;
+  onMove: (workspaceId: string) => void;
+  onDelete: () => void;
+}
+
+function ThreadRow({
+  thread,
+  isActive,
+  isRenaming,
+  renameValue,
+  nowMs,
+  workspaces,
+  customModels,
+  onSelect,
+  onTogglePin,
+  onStartRename,
+  onChangeRename,
+  onConfirmRename,
+  onCancelRename,
+  onMove,
+  onDelete,
+}: ThreadRowProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const modelDef = getModelById(
+    resolveActiveModelId(thread.activeModel),
+    customModels
+  );
+  const relativeTime = formatRelativeTime(thread.updatedAt, nowMs);
+
+  if (isRenaming) {
+    return (
+      <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.04] px-2 py-1 dark:bg-white/[0.06]">
+        <Input
+          value={renameValue}
+          onChange={(e) => onChangeRename(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onConfirmRename();
+            if (e.key === 'Escape') onCancelRename();
+          }}
+          className="h-7 flex-1 text-xs"
+          autoFocus
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onConfirmRename}
+          aria-label="Confirm rename"
+          className="text-emerald-600 dark:text-emerald-400"
+        >
+          <Check className="size-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onCancelRename}
+          aria-label="Cancel rename"
+        >
+          <X className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'group relative flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all',
+        isActive
+          ? 'bg-indigo-500/10 text-slate-900 ring-1 ring-indigo-500/25 dark:bg-white/[0.07] dark:text-white dark:ring-indigo-400/25'
+          : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        title={thread.title}
+      >
+        <span
+          className={cn(
+            'flex size-5 shrink-0 items-center justify-center rounded-md ring-1',
+            isActive
+              ? 'bg-indigo-500/15 ring-indigo-500/25 dark:bg-indigo-400/15 dark:ring-indigo-400/30'
+              : 'bg-black/[0.04] ring-black/[0.06] dark:bg-white/[0.06] dark:ring-white/[0.08]'
+          )}
+        >
+          {modelDef?.iconPath ? (
+            <Image
+              src={modelDef.iconPath}
+              alt={modelDef.name}
+              width={13}
+              height={13}
+              className="size-3.5 shrink-0 opacity-90"
+            />
+          ) : (
+            <MessageSquare
+              className="size-3 text-slate-500 dark:text-slate-400"
+              strokeWidth={1.75}
+            />
+          )}
+        </span>
+        <span className="truncate font-medium leading-tight">
+          {thread.title}
+        </span>
+      </button>
+
+      {/* Idle Timestamp & Pin status (hidden cleanly on hover/menu open) */}
+      <div
+        className={cn(
+          'shrink-0 items-center gap-1 text-[10px] tabular-nums text-slate-400 dark:text-slate-500',
+          menuOpen
+            ? 'hidden'
+            : 'flex group-focus-within:hidden group-hover:hidden'
+        )}
+      >
+        {thread.isPinned && (
+          <Pin
+            className="size-2.5 text-indigo-500 dark:text-indigo-400"
+            strokeWidth={2}
+          />
+        )}
+        <span>{relativeTime}</span>
+      </div>
+
+      {/* Quick Actions revealed on hover/focus/menu open */}
+      <div
+        className={cn(
+          'shrink-0 items-center gap-0.5',
+          menuOpen
+            ? 'flex'
+            : 'hidden group-focus-within:flex group-hover:flex'
+        )}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onTogglePin}
+          title={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
+          aria-label={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
+          className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+        >
+          {thread.isPinned ? (
+            <PinOff className="size-3" />
+          ) : (
+            <Pin className="size-3" />
+          )}
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onStartRename}
+          title="Rename thread"
+          aria-label="Rename thread"
+          className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+        >
+          <Pencil className="size-3" />
+        </Button>
+
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`More actions for ${thread.title}`}
+                className="size-6 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={onStartRename}>
+              <Pencil className="size-3.5" />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onTogglePin}>
+              {thread.isPinned ? (
+                <>
+                  <PinOff className="size-3.5" />
+                  Unpin thread
+                </>
+              ) : (
+                <>
+                  <Pin className="size-3.5" />
+                  Pin to top
+                </>
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+              Move to workspace
+            </DropdownMenuLabel>
+            {workspaces
+              .filter((ws) => ws.id !== thread.workspaceId)
+              .map((ws) => (
+                <DropdownMenuItem key={ws.id} onClick={() => onMove(ws.id)}>
+                  <FolderInput className="size-3.5" />
+                  <span className="truncate">{ws.name}</span>
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={onDelete}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+              Delete thread
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
 }
 
 function RailContent({
@@ -97,14 +411,15 @@ function RailContent({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
+  const router = useRouter();
   const {
     workspaces,
     activeWorkspaceId,
     activeThreadId,
     threads,
     customModels,
+    connectedProviders,
     isLeftRailCollapsed,
     setActiveWorkspaceId,
     setActiveThreadId,
@@ -121,46 +436,109 @@ function RailContent({
     startFeatureTour,
   } = useWorkspaceStore();
 
-  const [threadSearch, setThreadSearch] = useState('');
-  const [filterByWorkspace, setFilterByWorkspace] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
+  const [presetsExpanded, setPresetsExpanded] = useState(true);
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [confirmDeleteThreadId, setConfirmDeleteThreadId] = useState<
-    string | null
-  >(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Workspace modal state
   const [wsModalOpen, setWsModalOpen] = useState(false);
   const [editingWs, setEditingWs] = useState<WorkspaceItem | null>(null);
   const [wsName, setWsName] = useState('');
-  const [wsIcon, setWsIcon] = useState<string>('folder');
-  const [wsColor, setWsColor] = useState<string>('#6366F1');
+  const [wsIcon, setWsIcon] = useState('folder');
+  const [wsColor, setWsColor] = useState<string>(WORKSPACE_COLORS[0]);
   const [wsSystemPrompt, setWsSystemPrompt] = useState('');
 
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0],
+    [workspaces, activeWorkspaceId]
+  );
+
+  const threadCountsByWorkspace = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const thread of threads) {
+      counts[thread.workspaceId] = (counts[thread.workspaceId] ?? 0) + 1;
+    }
+    return counts;
+  }, [threads]);
+
   const visibleThreads = useMemo(() => {
-    const q = threadSearch.trim().toLowerCase();
-    return [...threads]
-      .filter((t) => !filterByWorkspace || t.workspaceId === activeWorkspaceId)
-      .filter((t) => !q || t.title.toLowerCase().includes(q))
+    const q = searchQuery.trim().toLowerCase();
+    return threads
+      .filter((t) =>
+        showAllWorkspaces ? true : t.workspaceId === activeWorkspaceId
+      )
+      .filter((t) => (!q ? true : t.title.toLowerCase().includes(q)))
       .sort((a, b) => {
         if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
           return a.isPinned ? -1 : 1;
         }
-        return b.updatedAt.localeCompare(a.updatedAt);
+        return (
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
       });
-  }, [activeWorkspaceId, filterByWorkspace, threadSearch, threads]);
+  }, [threads, showAllWorkspaces, activeWorkspaceId, searchQuery]);
 
-  const handleNewThread = () => {
+  const pinnedThreads = useMemo(
+    () => visibleThreads.filter((t) => Boolean(t.isPinned)),
+    [visibleThreads]
+  );
+
+  const recentThreads = useMemo(
+    () => visibleThreads.filter((t) => !t.isPinned),
+    [visibleThreads]
+  );
+
+  const handleNewThread = useCallback(() => {
     setActiveThreadId(null);
     setMode('chat');
-    router.push('/');
+    if (pathname !== '/') {
+      router.push('/');
+    }
     onNavigate?.();
-  };
+  }, [setActiveThreadId, setMode, pathname, router, onNavigate]);
 
-  const handlePresetClick = (command: string) => {
-    const key = activeThreadId ?? 'new';
-    setDraft(key, `${command} `);
-    if (pathname !== '/' && !pathname.startsWith('/c/')) {
+  // Register Mod+N shortcut once from desktop rail instance
+  useEffect(() => {
+    if (onNavigate) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'n'
+      ) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        handleNewThread();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleNewThread, onNavigate]);
+
+  const handlePresetClick = (preset: PromptPreset) => {
+    const draftKey = activeThreadId ?? 'new';
+    setDraft(draftKey, preset.prompt);
+    setMode(preset.mode);
+    if (pathname !== '/') {
       router.push('/');
     }
     onNavigate?.();
@@ -170,7 +548,7 @@ function RailContent({
     setEditingWs(null);
     setWsName('');
     setWsIcon('folder');
-    setWsColor('#6366F1');
+    setWsColor(WORKSPACE_COLORS[0]);
     setWsSystemPrompt('');
     setWsModalOpen(true);
   };
@@ -185,18 +563,19 @@ function RailContent({
   };
 
   const handleSaveWorkspace = async () => {
-    if (!wsName.trim()) return;
+    const trimmed = wsName.trim();
+    if (!trimmed) return;
     if (editingWs) {
       await updateWorkspace({
         id: editingWs.id,
-        name: wsName.trim(),
+        name: trimmed,
         icon: wsIcon,
         color: wsColor,
         systemPrompt: wsSystemPrompt.trim() || null,
       });
     } else {
       await createWorkspace({
-        name: wsName.trim(),
+        name: trimmed,
         icon: wsIcon,
         color: wsColor,
         systemPrompt: wsSystemPrompt.trim() || null,
@@ -205,459 +584,644 @@ function RailContent({
     setWsModalOpen(false);
   };
 
+  const hasLiveApi = connectedProviders.length > 0;
+
   return (
-    <div
-      data-tour="left-rail"
-      className="flex h-full flex-col bg-sidebar/85 text-sidebar-foreground backdrop-blur-xl"
-    >
+    <div className="flex h-full flex-col bg-white/75 text-sidebar-foreground backdrop-blur-xl dark:bg-[#0B0D13]/80">
       {/* Brand Header */}
       <div
         className={cn(
-          'flex h-14 items-center border-b border-sidebar-border px-3',
-          collapsed ? 'justify-center' : 'justify-between'
+          'flex h-14 shrink-0 items-center border-b border-black/[0.06] dark:border-white/[0.06]',
+          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
         )}
       >
-        <Link
-          href="/"
-          onClick={onNavigate}
-          className="flex items-center gap-2.5 font-semibold tracking-tight"
-        >
-          <Image
-            src="/logo.svg"
-            alt="Looma"
-            width={26}
-            height={26}
-            className="shrink-0 rounded-md"
-          />
-          {!collapsed && <span className="text-base">Looma</span>}
-        </Link>
+        {!collapsed ? (
+          <>
+            <Link
+              href="/"
+              onClick={onNavigate}
+              className="group flex items-center gap-2.5"
+            >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-violet-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_2px_8px_rgba(99,102,241,0.3)] transition-transform duration-150 group-hover:scale-[1.03]">
+                <Sparkles className="size-4" strokeWidth={2} />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  Looma
+                </span>
+              </div>
+            </Link>
 
-        {!collapsed && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={toggleLeftRail}
-            aria-label="Collapse sidebar"
-            className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
-          >
-            <PanelLeftClose className="size-4" strokeWidth={1.75} />
-          </Button>
-        )}
-      </div>
-
-      {/* New Thread CTA */}
-      <div className="p-3">
-        {collapsed ? (
-          <Button
-            variant="default"
-            size="icon"
-            onClick={handleNewThread}
-            aria-label="New thread"
-            className="w-full"
-          >
-            <Plus className="size-4" strokeWidth={1.75} />
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={toggleLeftRail}
+              title={
+                isLeftRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+              }
+              aria-label="Toggle sidebar"
+              className="hidden size-7 rounded-lg text-slate-500 hover:bg-black/[0.05] hover:text-slate-900 lg:inline-flex dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white"
+            >
+              <PanelLeftClose className="size-4" strokeWidth={1.75} />
+            </Button>
+          </>
         ) : (
-          <Button
-            variant="default"
-            onClick={handleNewThread}
-            className="w-full justify-start gap-2 font-medium shadow-xs"
-          >
-            <Plus className="size-4" strokeWidth={1.75} />
-            <span>New Thread</span>
-          </Button>
-        )}
-        {collapsed && isLeftRailCollapsed && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={toggleLeftRail}
-            aria-label="Expand sidebar"
-            className="mt-2 hidden w-full text-muted-foreground hover:text-foreground lg:inline-flex"
-          >
-            <PanelLeftOpen className="size-4" strokeWidth={1.75} />
-          </Button>
+          <RailTooltip enabled={collapsed} label="Expand sidebar">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={toggleLeftRail}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="size-9 rounded-xl text-slate-600 hover:bg-black/[0.05] hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.07] dark:hover:text-white"
+            >
+              <PanelLeftOpen className="size-4" strokeWidth={1.75} />
+            </Button>
+          </RailTooltip>
         )}
       </div>
 
-      <ScrollArea className="flex-1 px-2">
-        {/* Workspaces */}
-        <div className="mb-4">
-          {!collapsed && (
-            <div className="flex items-center justify-between px-2 pb-1.5">
-              <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                Workspaces
-              </span>
-              <button
-                type="button"
-                onClick={openCreateWsModal}
-                aria-label="New workspace"
-                title="Create new workspace"
-                className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <Plus className="size-3.5" strokeWidth={1.75} />
-              </button>
-            </div>
-          )}
-          <div className="space-y-0.5">
-            {workspaces.map((ws) => {
-              const isSelected = activeWorkspaceId === ws.id;
-              return (
-                <div
-                  key={ws.id}
-                  className={cn(
-                    'group flex items-center gap-1 rounded-lg transition-colors',
-                    isSelected
-                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  )}
+      {/* Primary New Thread CTA */}
+      <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'px-2' : 'px-3.5')}>
+        <RailTooltip enabled={collapsed} label="New Thread (⌘N)">
+          <button
+            type="button"
+            onClick={handleNewThread}
+            title="New Thread (⌘N)"
+            aria-label="New Thread"
+            className={cn(
+              'flex w-full items-center rounded-xl bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_8px_rgba(79,70,229,0.28)] transition-all duration-150 hover:from-indigo-500/95 hover:to-indigo-600/95 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_4px_12px_rgba(79,70,229,0.34)] active:scale-[0.98]',
+              collapsed
+                ? 'mx-auto size-10 justify-center p-0'
+                : 'h-9 justify-between px-3 text-[13px] font-medium'
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <Plus className="size-4 shrink-0" strokeWidth={2.2} />
+              {!collapsed && <span>New Thread</span>}
+            </span>
+            {!collapsed && (
+              <kbd className="rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/95 ring-1 ring-white/20">
+                ⌘N
+              </kbd>
+            )}
+          </button>
+        </RailTooltip>
+      </div>
+
+      {/* Main Scrollable Area */}
+      <ScrollArea className="min-h-0 flex-1">
+        <div className={cn('space-y-4 py-2', collapsed ? 'px-2' : 'px-3.5')}>
+          {/* Section 1: Workspaces */}
+          <div>
+            {!collapsed && (
+              <div className="mb-1.5 flex items-center justify-between px-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Workspaces
+                  </span>
+                  <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
+                    {workspaces.length}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={openCreateWsModal}
+                  title="Create workspace"
+                  aria-label="Create workspace"
+                  className="size-5 rounded-md text-slate-400 hover:bg-black/[0.05] hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/[0.07] dark:hover:text-white"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setActiveWorkspaceId(ws.id)}
-                    title={ws.systemPrompt ? `${ws.name}: ${ws.systemPrompt}` : ws.name}
-                    className={cn(
-                      'flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-sm',
-                      collapsed && 'justify-center px-0',
-                      isSelected && 'font-medium'
-                    )}
-                  >
-                    <WorkspaceIcon iconName={ws.icon} color={ws.color} />
-                    {!collapsed && <span className="truncate">{ws.name}</span>}
-                  </button>
-                  {!collapsed && (
-                    <div className="hidden shrink-0 items-center gap-0.5 pr-1 group-hover:flex">
+                  <Plus className="size-3.5" />
+                </Button>
+              </div>
+            )}
+
+            <div className={cn('space-y-1', collapsed && 'flex flex-col items-center')}>
+              {workspaces.map((ws) => {
+                const isActive = ws.id === activeWorkspaceId;
+                const count = threadCountsByWorkspace[ws.id] ?? 0;
+
+                if (collapsed) {
+                  return (
+                    <RailTooltip
+                      key={ws.id}
+                      enabled
+                      label={`${ws.name} (${count})`}
+                    >
                       <button
                         type="button"
-                        onClick={() => openEditWsModal(ws)}
-                        aria-label={`Edit ${ws.name}`}
-                        className="rounded p-1 text-muted-foreground hover:bg-background/80 hover:text-foreground"
-                      >
-                        <Pencil className="size-3" />
-                      </button>
-                      {workspaces.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => void deleteWorkspace(ws.id)}
-                          aria-label={`Delete ${ws.name}`}
-                          className="rounded p-1 text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {!collapsed && (
-          <>
-            <Separator className="my-2 opacity-60" />
-
-            {/* Thread Search + Recent Threads */}
-            <div className="mb-4">
-              <div className="mb-1.5 flex items-center justify-between px-2">
-                <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                  Threads
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setFilterByWorkspace((prev) => !prev)}
-                  className="text-[10px] font-medium text-primary hover:underline"
-                >
-                  {filterByWorkspace ? 'Workspace only' : 'All workspaces'}
-                </button>
-              </div>
-
-              <div className="relative mb-2 px-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={threadSearch}
-                  onChange={(e) => setThreadSearch(e.target.value)}
-                  placeholder="Search threads..."
-                  className="h-7 bg-background/60 pl-7 text-xs"
-                />
-              </div>
-
-              {visibleThreads.length === 0 ? (
-                <p className="px-2 py-2 text-[11px] text-muted-foreground">
-                  {threadSearch
-                    ? 'No matching threads.'
-                    : 'No threads in this workspace yet.'}
-                </p>
-              ) : (
-                <div className="space-y-0.5">
-                  {visibleThreads.map((thread) => {
-                    const isActive =
-                      activeThreadId === thread.id ||
-                      pathname === `/c/${thread.id}`;
-                    const modelLabel =
-                      getModelById(thread.activeModel, customModels)?.name ??
-                      thread.activeModel;
-
-                    return (
-                      <div
-                        key={thread.id}
+                        onClick={() => {
+                          setActiveWorkspaceId(ws.id);
+                          setActiveThreadId(null);
+                          if (pathname !== '/') router.push('/');
+                        }}
+                        title={ws.name}
+                        aria-label={ws.name}
                         className={cn(
-                          'group flex items-start justify-between gap-1 rounded-lg px-2 py-1.5 text-sm transition-colors',
+                          'relative flex size-9 items-center justify-center rounded-xl transition-all',
                           isActive
-                            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                            : 'text-foreground/85 hover:bg-muted/60'
+                            ? 'bg-indigo-500/12 text-slate-900 ring-1 ring-indigo-500/30 dark:bg-white/[0.08] dark:text-white dark:ring-indigo-400/30'
+                            : 'text-slate-500 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white'
                         )}
                       >
-                        {renamingThreadId === thread.id ? (
-                          <div className="flex flex-1 items-center gap-1">
-                            <Input
-                              autoFocus
-                              value={renameValue}
-                              onChange={(e) => setRenameValue(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  void renameThread(thread.id, renameValue);
-                                  setRenamingThreadId(null);
-                                } else if (e.key === 'Escape') {
-                                  setRenamingThreadId(null);
-                                }
-                              }}
-                              className="h-7 text-xs"
-                            />
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              onClick={() => {
-                                void renameThread(thread.id, renameValue);
-                                setRenamingThreadId(null);
-                              }}
-                            >
-                              <Check className="size-3" />
-                            </Button>
-                            <Button
-                              size="icon-xs"
-                              variant="ghost"
-                              onClick={() => setRenamingThreadId(null)}
-                            >
-                              <X className="size-3" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <>
-                            <Link
-                              href={`/c/${thread.id}`}
-                              onClick={() => {
-                                setActiveThreadId(thread.id);
-                                onNavigate?.();
-                              }}
-                              className="flex min-w-0 flex-1 flex-col"
-                            >
-                              <span className="flex items-center gap-1.5 truncate text-xs font-medium">
-                                {thread.isPinned ? (
-                                  <Pin className="size-3 shrink-0 text-primary" />
-                                ) : (
-                                  <MessageSquare
-                                    className="size-3 shrink-0 text-muted-foreground"
-                                    strokeWidth={1.75}
-                                  />
-                                )}
-                                <span className="truncate">{thread.title}</span>
-                              </span>
-                              <span className="pl-4.5 text-[10px] text-muted-foreground">
-                                {modelLabel}
-                              </span>
-                            </Link>
+                        <WorkspaceIcon icon={ws.icon} className="size-4" />
+                        <span
+                          className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full ring-1 ring-white dark:ring-[#0B0D13]"
+                          style={{ backgroundColor: ws.color }}
+                        />
+                      </button>
+                    </RailTooltip>
+                  );
+                }
 
-                            <DropdownMenu>
-                              <DropdownMenuTrigger
-                                render={
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label={`Thread actions for ${thread.title}`}
-                                    className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                                  />
-                                }
-                              >
-                                <MoreHorizontal className="size-3.5" />
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    void togglePinThread(thread.id)
-                                  }
-                                >
-                                  {thread.isPinned ? (
-                                    <PinOff className="size-3.5" />
-                                  ) : (
-                                    <Pin className="size-3.5" />
-                                  )}
-                                  <span>
-                                    {thread.isPinned
-                                      ? 'Unpin thread'
-                                      : 'Pin thread'}
-                                  </span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    setRenamingThreadId(thread.id);
-                                    setRenameValue(thread.title);
-                                  }}
-                                >
-                                  <Pencil className="size-3.5" />
-                                  <span>Rename</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuLabel className="text-[10px] text-muted-foreground">
-                                  Move to Workspace
-                                </DropdownMenuLabel>
-                                {workspaces.map((ws) => (
-                                  <DropdownMenuItem
-                                    key={ws.id}
-                                    onClick={() =>
-                                      void moveThreadToWorkspace(
-                                        thread.id,
-                                        ws.id
-                                      )
-                                    }
-                                  >
-                                    <FolderInput className="size-3.5" />
-                                    <span className="truncate">{ws.name}</span>
-                                    {thread.workspaceId === ws.id && (
-                                      <Check className="ml-auto size-3 text-primary" />
-                                    )}
-                                  </DropdownMenuItem>
-                                ))}
-                                <DropdownMenuSeparator />
-                                {confirmDeleteThreadId === thread.id ? (
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      void deleteThread(thread.id);
-                                      setConfirmDeleteThreadId(null);
-                                      if (activeThreadId === thread.id) {
-                                        router.push('/');
-                                      }
-                                    }}
-                                    className="text-destructive focus:text-destructive"
-                                  >
-                                    <Trash2 className="size-3.5" />
-                                    <span>Confirm delete</span>
-                                  </DropdownMenuItem>
-                                ) : (
-                                  <DropdownMenuItem
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      setConfirmDeleteThreadId(thread.id);
-                                    }}
-                                    className="text-destructive focus:text-destructive"
-                                  >
-                                    <Trash2 className="size-3.5" />
-                                    <span>Delete thread</span>
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                return (
+                  <div
+                    key={ws.id}
+                    className={cn(
+                      'group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-all',
+                      isActive
+                        ? 'bg-indigo-500/10 text-slate-900 ring-1 ring-indigo-500/25 dark:bg-white/[0.07] dark:text-white dark:ring-indigo-400/25'
+                        : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveWorkspaceId(ws.id);
+                        setActiveThreadId(null);
+                        if (pathname !== '/') router.push('/');
+                        onNavigate?.();
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <span
+                        className="size-2 shrink-0 rounded-full shadow-xs"
+                        style={{ backgroundColor: ws.color }}
+                      />
+                      <WorkspaceIcon
+                        icon={ws.icon}
+                        className={cn(
+                          'size-3.5 shrink-0',
+                          isActive
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        )}
+                      />
+                      <span className="truncate font-medium">{ws.name}</span>
+                    </button>
+
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums transition-opacity',
+                        isActive
+                          ? 'bg-indigo-500/15 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300'
+                          : 'bg-black/[0.04] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400',
+                        'group-hover:hidden group-focus-within:hidden'
+                      )}
+                    >
+                      {count}
+                    </span>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`Workspace options for ${ws.name}`}
+                            className="hidden size-6 shrink-0 text-slate-500 group-focus-within:inline-flex group-hover:inline-flex hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                          >
+                            <MoreHorizontal className="size-3.5" />
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem onClick={() => openEditWsModal(ws)}>
+                          <Pencil className="size-3.5" />
+                          Edit workspace
+                        </DropdownMenuItem>
+                        {ws.id !== 'ws-general' && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => void deleteWorkspace(ws.id)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="size-3.5" />
+                              Delete workspace
+                            </DropdownMenuItem>
                           </>
                         )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                );
+              })}
             </div>
+          </div>
 
-            <Separator className="my-2 opacity-60" />
+          {/* Section 2: Threads (Expanded only) */}
+          {!collapsed && (
+            <>
+              <div className="border-t border-black/[0.06] dark:border-white/[0.06]" />
 
-            {/* Prompt Presets */}
-            <div className="mb-4">
-              <p className="px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                Prompt Presets
-              </p>
-              <div className="space-y-0.5">
-                {PROMPT_PRESETS.map((preset) => (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Threads
+                    </span>
+                    <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
+                      {visibleThreads.length}
+                    </span>
+                  </div>
                   <button
-                    key={preset.command}
                     type="button"
-                    onClick={() => handlePresetClick(preset.command)}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                    onClick={() => setShowAllWorkspaces((v) => !v)}
+                    className={cn(
+                      'rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                      showAllWorkspaces
+                        ? 'bg-indigo-500/10 text-indigo-600 ring-1 ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300'
+                        : 'text-slate-500 hover:bg-black/[0.04] hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-slate-200'
+                    )}
                   >
-                    <span className="flex items-center gap-2 truncate">
-                      <Terminal
-                        className="size-3.5 shrink-0 text-primary"
-                        strokeWidth={1.75}
-                      />
-                      <span className="truncate">{preset.label}</span>
-                    </span>
-                    <span className="font-mono text-[10px] opacity-75">
-                      {preset.command}
-                    </span>
+                    {showAllWorkspaces ? 'All Spaces' : 'This Space'}
                   </button>
-                ))}
+                </div>
+
+                {/* Inline Search Bar */}
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search threads..."
+                    aria-label="Search threads"
+                    className="h-8 w-full rounded-lg border border-black/[0.07] bg-black/[0.025] pr-7 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500/40 focus:bg-white/80 focus:outline-none focus:ring-2 focus:ring-indigo-500/15 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400/40 dark:focus:bg-white/[0.05]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear thread search"
+                      className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-black/[0.06] hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/[0.08] dark:hover:text-slate-200"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+
+                {visibleThreads.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-black/[0.08] bg-black/[0.015] px-3 py-3.5 text-center dark:border-white/[0.08] dark:bg-white/[0.015]">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {searchQuery
+                        ? 'No matching threads'
+                        : `No threads in ${activeWorkspace?.name ?? 'Workspace'} yet`}
+                    </p>
+                    {searchQuery ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        Clear search
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleNewThread}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        <Plus className="size-3" />
+                        Start one
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pinnedThreads.length > 0 && (
+                      <div className="space-y-0.5">
+                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                          Pinned
+                        </div>
+                        {pinnedThreads.map((thread) => (
+                          <ThreadRow
+                            key={thread.id}
+                            thread={thread}
+                            isActive={thread.id === activeThreadId}
+                            isRenaming={renamingThreadId === thread.id}
+                            renameValue={renameValue}
+                            nowMs={nowMs}
+                            workspaces={workspaces}
+                            customModels={customModels}
+                            onSelect={() => {
+                              setActiveThreadId(thread.id);
+                              if (pathname !== '/') router.push('/');
+                              onNavigate?.();
+                            }}
+                            onTogglePin={() => void togglePinThread(thread.id)}
+                            onStartRename={() => {
+                              setRenamingThreadId(thread.id);
+                              setRenameValue(thread.title);
+                            }}
+                            onChangeRename={setRenameValue}
+                            onConfirmRename={() => {
+                              const next = renameValue.trim();
+                              if (next) void renameThread(thread.id, next);
+                              setRenamingThreadId(null);
+                            }}
+                            onCancelRename={() => setRenamingThreadId(null)}
+                            onMove={(wsId) =>
+                              void moveThreadToWorkspace(thread.id, wsId)
+                            }
+                            onDelete={() => void deleteThread(thread.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {recentThreads.length > 0 && (
+                      <div className="space-y-0.5">
+                        {pinnedThreads.length > 0 && (
+                          <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                            Recent
+                          </div>
+                        )}
+                        {recentThreads.map((thread) => (
+                          <ThreadRow
+                            key={thread.id}
+                            thread={thread}
+                            isActive={thread.id === activeThreadId}
+                            isRenaming={renamingThreadId === thread.id}
+                            renameValue={renameValue}
+                            nowMs={nowMs}
+                            workspaces={workspaces}
+                            customModels={customModels}
+                            onSelect={() => {
+                              setActiveThreadId(thread.id);
+                              if (pathname !== '/') router.push('/');
+                              onNavigate?.();
+                            }}
+                            onTogglePin={() => void togglePinThread(thread.id)}
+                            onStartRename={() => {
+                              setRenamingThreadId(thread.id);
+                              setRenameValue(thread.title);
+                            }}
+                            onChangeRename={setRenameValue}
+                            onConfirmRename={() => {
+                              const next = renameValue.trim();
+                              if (next) void renameThread(thread.id, next);
+                              setRenamingThreadId(null);
+                            }}
+                            onCancelRename={() => setRenamingThreadId(null)}
+                            onMove={(wsId) =>
+                              void moveThreadToWorkspace(thread.id, wsId)
+                            }
+                            onDelete={() => void deleteThread(thread.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          </>
-        )}
+
+              <div className="border-t border-black/[0.06] dark:border-white/[0.06]" />
+
+              {/* Section 3: Collapsible Prompt Presets */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setPresetsExpanded((v) => !v)}
+                  aria-expanded={presetsExpanded}
+                  className="mb-1.5 flex w-full items-center justify-between px-1 text-left transition-colors hover:text-slate-700 dark:hover:text-slate-300"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Prompt Presets
+                    </span>
+                    <span className="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-[10px] font-medium tabular-nums text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
+                      {PROMPT_PRESETS.length}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3.5 text-slate-400 transition-transform duration-150 dark:text-slate-500',
+                      !presetsExpanded && '-rotate-90'
+                    )}
+                  />
+                </button>
+
+                {presetsExpanded && (
+                  <div className="space-y-1">
+                    {PROMPT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handlePresetClick(preset)}
+                        className="group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-600 transition-all hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100"
+                      >
+                        <span className="truncate font-medium">
+                          {preset.title}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-indigo-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-600 ring-1 ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:ring-indigo-400/25">
+                          {preset.command}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </ScrollArea>
 
-      {/* Bottom Navigation */}
-      <div className="space-y-1 border-t border-sidebar-border p-2">
-        <Link
-          href="/studio"
-          onClick={() => {
-            setMode('studio');
-            onNavigate?.();
-          }}
-          title="Kling AI Studio"
-          className={cn(
-            'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
-            collapsed && 'justify-center px-0',
-            pathname === '/studio'
-              ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-          )}
-        >
-          <Video className="size-4 shrink-0" strokeWidth={1.75} />
-          {!collapsed && <span>Media Studio</span>}
-          {!collapsed && (
-            <Sparkles
-              className="ml-auto size-3.5 text-primary opacity-80"
-              strokeWidth={1.75}
-            />
-          )}
-        </Link>
+      {/* Unified Footer Dock */}
+      <div
+        className={cn(
+          'mt-auto shrink-0 border-t border-black/[0.06] bg-black/[0.015] dark:border-white/[0.06] dark:bg-white/[0.015]',
+          collapsed ? 'p-2' : 'p-2.5'
+        )}
+      >
+        <nav aria-label="Secondary navigation" className="space-y-1">
+          <RailTooltip enabled={collapsed} label="Media Studio">
+            <Link
+              href="/studio"
+              onClick={() => {
+                setMode('studio');
+                onNavigate?.();
+              }}
+              title="Media Studio"
+              className={cn(
+                'flex items-center rounded-lg text-[13px] transition-all',
+                collapsed
+                  ? 'mx-auto size-9 justify-center p-0'
+                  : 'gap-2.5 px-2.5 py-2',
+                pathname === '/studio'
+                  ? 'bg-indigo-500/10 font-medium text-indigo-700 ring-1 ring-indigo-500/25 dark:bg-white/[0.08] dark:text-white dark:ring-white/[0.12]'
+                  : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+              )}
+            >
+              <Video className="size-4 shrink-0" strokeWidth={1.75} />
+              {!collapsed && (
+                <>
+                  <span className="flex-1 truncate">Media Studio</span>
+                  <Sparkles
+                    className="size-3.5 shrink-0 text-indigo-500 opacity-85 dark:text-indigo-400"
+                    strokeWidth={1.75}
+                  />
+                </>
+              )}
+            </Link>
+          </RailTooltip>
 
-        <Link
-          href="/settings"
-          onClick={onNavigate}
-          title="Settings & BYOK"
-          className={cn(
-            'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
-            collapsed && 'justify-center px-0',
-            pathname === '/settings'
-              ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-          )}
-        >
-          <Settings className="size-4 shrink-0" strokeWidth={1.75} />
-          {!collapsed && <span>Settings & BYOK</span>}
-        </Link>
+          <RailTooltip
+            enabled={collapsed}
+            label={`Settings & BYOK (${hasLiveApi ? 'BYOK Active' : 'Ready'})`}
+          >
+            <Link
+              href="/settings"
+              onClick={onNavigate}
+              title="Settings & BYOK"
+              className={cn(
+                'relative flex items-center rounded-lg text-[13px] transition-all',
+                collapsed
+                  ? 'mx-auto size-9 justify-center p-0'
+                  : 'gap-2.5 px-2.5 py-2',
+                pathname === '/settings'
+                  ? 'bg-indigo-500/10 font-medium text-indigo-700 ring-1 ring-indigo-500/25 dark:bg-white/[0.08] dark:text-white dark:ring-white/[0.12]'
+                  : 'text-slate-600 hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100'
+              )}
+            >
+              <Settings className="size-4 shrink-0" strokeWidth={1.75} />
+              {collapsed ? (
+                <span
+                  className={cn(
+                    'absolute top-1.5 right-1.5 size-1.5 rounded-full',
+                    hasLiveApi ? 'bg-emerald-500' : 'bg-amber-400'
+                  )}
+                />
+              ) : (
+                <>
+                  <span className="flex-1 truncate">Settings & BYOK</span>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+                      hasLiveApi
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'bg-black/[0.05] text-slate-500 dark:bg-white/[0.06] dark:text-slate-400'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'size-1.5 rounded-full',
+                        hasLiveApi ? 'bg-emerald-500' : 'bg-amber-400'
+                      )}
+                    />
+                    {hasLiveApi ? 'BYOK Active' : 'Ready'}
+                  </span>
+                </>
+              )}
+            </Link>
+          </RailTooltip>
 
-        <button
-          type="button"
-          onClick={() => {
-            router.push('/');
-            startFeatureTour(0);
-            onNavigate?.();
-          }}
-          title="Replay Feature Tour"
-          className={cn(
-            'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground',
-            collapsed && 'justify-center px-0'
-          )}
-        >
-          <HelpCircle className="size-4 shrink-0" strokeWidth={1.75} />
-          {!collapsed && <span>Feature Tour</span>}
-        </button>
+          <RailTooltip enabled={collapsed} label="Feature Tour">
+            <button
+              type="button"
+              onClick={() => {
+                router.push('/');
+                startFeatureTour(0);
+                onNavigate?.();
+              }}
+              title="Replay Feature Tour"
+              className={cn(
+                'flex items-center rounded-lg text-xs text-slate-500 transition-all hover:bg-black/[0.04] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.05] dark:hover:text-slate-100',
+                collapsed
+                  ? 'mx-auto size-9 justify-center p-0'
+                  : 'w-full gap-2.5 px-2.5 py-1.5'
+              )}
+            >
+              <HelpCircle className="size-4 shrink-0" strokeWidth={1.75} />
+              {!collapsed && <span>Feature Tour</span>}
+            </button>
+          </RailTooltip>
+        </nav>
+
+        {/* Compact Account Card */}
+        <div className="mt-2 border-t border-black/[0.06] pt-2 dark:border-white/[0.06]">
+          <Suspense
+            fallback={
+              <div
+                className={cn(
+                  'animate-pulse rounded-xl bg-black/[0.05] dark:bg-white/[0.06]',
+                  collapsed ? 'mx-auto size-9' : 'h-10 w-full'
+                )}
+              />
+            }
+          >
+            <Show when="signed-in">
+              {collapsed ? (
+                <div className="flex justify-center py-0.5">
+                  <UserButton />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2.5 rounded-xl border border-black/[0.06] bg-white/60 px-2.5 py-1.5 shadow-2xs dark:border-white/[0.07] dark:bg-white/[0.03]">
+                  <UserButton />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-200">
+                      Looma Account
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                      Cloud sync enabled
+                    </div>
+                  </div>
+                </div>
+              )}
+            </Show>
+
+            <Show when="signed-out">
+              {collapsed ? (
+                <SignInButton mode="modal">
+                  <button
+                    type="button"
+                    title="Sign in"
+                    aria-label="Sign in"
+                    className="mx-auto flex size-9 items-center justify-center rounded-xl border border-black/[0.07] bg-white/60 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                  >
+                    <LogIn className="size-4" strokeWidth={1.75} />
+                  </button>
+                </SignInButton>
+              ) : (
+                <SignInButton mode="modal">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between rounded-xl border border-black/[0.07] bg-white/60 px-2.5 py-2 text-left transition-all hover:border-indigo-500/30 hover:bg-white/90 dark:border-white/[0.08] dark:bg-white/[0.03] dark:hover:border-indigo-400/30 dark:hover:bg-white/[0.06]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                        Sign in to Looma
+                      </div>
+                      <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                        Sync threads & BYOK
+                      </div>
+                    </div>
+                    <LogIn
+                      className="size-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
+                      strokeWidth={1.75}
+                    />
+                  </button>
+                </SignInButton>
+              )}
+            </Show>
+          </Suspense>
+        </div>
       </div>
 
       {/* Create / Edit Workspace Dialog */}
@@ -770,8 +1334,8 @@ export function LeftRail() {
       <aside
         aria-label="Workspace navigation"
         className={cn(
-          'hidden h-full shrink-0 border-r border-sidebar-border transition-[width] duration-200 lg:block',
-          isLeftRailCollapsed ? 'w-[60px]' : 'w-[260px]'
+          'hidden h-full shrink-0 border-r border-black/[0.06] transition-[width] duration-200 ease-out lg:block dark:border-white/[0.07]',
+          isLeftRailCollapsed ? 'w-[64px]' : 'w-[260px]'
         )}
       >
         <RailContent collapsed={isLeftRailCollapsed} />
@@ -782,7 +1346,7 @@ export function LeftRail() {
         <Sheet open={isMobileRailOpen} onOpenChange={setMobileRailOpen}>
           <SheetContent
             side="left"
-            className="w-[280px] p-0"
+            className="w-[280px] border-r border-black/[0.06] bg-transparent p-0 dark:border-white/[0.07]"
             showCloseButton={false}
           >
             <SheetTitle className="sr-only">Workspace Navigation</SheetTitle>
