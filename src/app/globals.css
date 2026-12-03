@@ -124,70 +124,95 @@
   --sidebar-ring: #6366f1;
 }
 
-@keyframes looma-orb-drift-a {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
+@keyframes looma-orb-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
   }
   50% {
-    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+    transform: translate3d(6vw, 4vh, 0) scale(1.1) rotate(8deg);
+  }
+  100% {
+    transform: translate3d(-3vw, 7vh, 0) scale(0.96) rotate(-6deg);
   }
 }
 
-@keyframes looma-orb-drift-b {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
+@keyframes looma-orb-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
   }
   50% {
-    transform: translate3d(-5vw, -2vh, 0) scale(1.06);
+    transform: translate3d(-7vw, -3vh, 0) scale(1.08) rotate(-10deg);
+  }
+  100% {
+    transform: translate3d(4vw, -6vh, 0) scale(1.03) rotate(6deg);
   }
 }
 
-@keyframes looma-orb-drift-c {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
+@keyframes looma-orb-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
   }
   50% {
-    transform: translate3d(2vw, -4vh, 0) scale(1.05);
+    transform: translate3d(4vw, -5vh, 0) scale(1.12) rotate(10deg);
+  }
+  100% {
+    transform: translate3d(-5vw, 3vh, 0) scale(0.95) rotate(-8deg);
   }
 }
 
-.looma-orb-a {
-  animation: looma-orb-drift-a 24s ease-in-out infinite;
+.looma-orb-1 {
+  animation: looma-orb-1 14s ease-in-out infinite alternate;
   will-change: transform;
 }
 
-.looma-orb-b {
-  animation: looma-orb-drift-b 30s ease-in-out infinite;
+.looma-orb-2 {
+  animation: looma-orb-2 18s ease-in-out infinite alternate;
   will-change: transform;
 }
 
-.looma-orb-c {
-  animation: looma-orb-drift-c 36s ease-in-out infinite;
+.looma-orb-3 {
+  animation: looma-orb-3 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.looma-orb-4 {
+  animation: looma-orb-1 20s ease-in-out infinite alternate-reverse;
   will-change: transform;
 }
 
 .looma-mesh-grid-light {
   background-image: radial-gradient(
-    rgba(15, 23, 42, 0.08) 1px,
+    rgba(15, 23, 42, 0.055) 1px,
     transparent 1px
   );
   background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 40%,
+    black 45%,
+    transparent 95%
+  );
+  mask-image: radial-gradient(circle at 50% 40%, black 45%, transparent 95%);
 }
 
 .looma-mesh-grid-dark {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: 32px 32px;
+  background-image: radial-gradient(
+    rgba(255, 255, 255, 0.045) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 40%,
+    black 45%,
+    transparent 95%
+  );
+  mask-image: radial-gradient(circle at 50% 40%, black 45%, transparent 95%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .looma-orb-a,
-  .looma-orb-b,
-  .looma-orb-c {
+  .looma-orb-1,
+  .looma-orb-2,
+  .looma-orb-3,
+  .looma-orb-4 {
     animation: none !important;
   }
 }

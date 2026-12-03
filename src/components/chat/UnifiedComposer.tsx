@@ -104,16 +104,23 @@ export function UnifiedComposerSkeleton() {
   return (
     <div
       data-testid="unified-composer-skeleton"
-      className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-card p-3 shadow-sm"
+      className="mx-auto w-full max-w-3xl rounded-2xl border border-border/80 bg-card/85 p-3 shadow-sm backdrop-blur-xl"
     >
-      <Skeleton className="h-12 w-full rounded-lg" />
-      <div className="mt-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-7 w-7 rounded-md" />
-          <Skeleton className="h-7 w-24 rounded-full" />
-          <Skeleton className="h-7 w-7 rounded-md" />
+      <div className="space-y-2.5 px-1 py-1.5">
+        <Skeleton className="h-4 w-3/4 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+        <Skeleton className="h-4 w-1/2 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+      </div>
+      <div className="mt-3 flex items-center justify-between pt-1">
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-7 w-24 rounded-full bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-7 w-7 rounded-md bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
         </div>
-        <Skeleton className="h-8 w-8 rounded-lg" />
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-7 w-28 rounded-full bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+          <Skeleton className="h-8 w-8 rounded-lg bg-slate-300/80 dark:bg-slate-700/70 animate-pulse" />
+        </div>
       </div>
     </div>
   );

@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import {
   Columns2,
   FileCode2,
   Globe,
   Layers,
   Sparkles,
+  Video,
   Wand2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -43,7 +45,7 @@ const STARTER_CARDS = [
 ];
 
 export default function NewThreadPage() {
-  const [previewSkeleton, setPreviewSkeleton] = useState(false);
+  const router = useRouter();
   const {
     mode,
     hasCompletedOnboarding,
@@ -141,21 +143,23 @@ export default function NewThreadPage() {
             Open Living Canvas
           </Button>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
-            onClick={() => setPreviewSkeleton((prev) => !prev)}
-            className="text-xs text-muted-foreground"
+            onClick={() => {
+              setMode('studio');
+              router.push('/studio');
+            }}
+            className="gap-1.5 text-xs"
           >
-            {previewSkeleton
-              ? 'Show Live Composer'
-              : 'Preview Composer Skeleton'}
+            <Video className="size-3.5 text-primary" />
+            Open Media Studio
           </Button>
         </div>
       </div>
 
       {/* Pinned Composer */}
       <div className="pt-2">
-        <UnifiedComposer threadKey="new" isLoading={previewSkeleton} />
+        <UnifiedComposer threadKey="new" />
       </div>
     </div>
   );

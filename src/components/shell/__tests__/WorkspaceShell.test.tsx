@@ -67,6 +67,9 @@ describe('WorkspaceShell', () => {
       'data-theme-mesh',
       'dark'
     );
+    expect(
+      screen.getByTestId('ambient-mesh').querySelectorAll('[class*="looma-orb-"]')
+    ).toHaveLength(4);
 
     const canvasToggle = screen.getByRole('button', {
       name: /toggle living canvas/i,

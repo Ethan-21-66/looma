@@ -17,34 +17,38 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [hydrateFromServer]);
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-transparent text-foreground">
+    <div className="relative isolate flex h-screen w-full overflow-hidden bg-transparent text-foreground">
       <AmbientBackground />
 
       {/* Pane 1: Collapsible Left Rail */}
-      <Suspense
-        fallback={
-          <aside className="hidden h-full w-[260px] shrink-0 border-r border-sidebar-border bg-sidebar lg:block" />
-        }
-      >
-        <LeftRail />
-      </Suspense>
-
-      {/* Pane 2: Adaptive Center Stage */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="relative z-10 flex h-full shrink-0">
         <Suspense
           fallback={
-            <header className="h-14 shrink-0 border-b border-border bg-card/85" />
+            <aside className="hidden h-full w-[260px] shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl lg:block" />
+          }
+        >
+          <LeftRail />
+        </Suspense>
+      </div>
+
+      {/* Pane 2: Adaptive Center Stage */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+        <Suspense
+          fallback={
+            <header className="h-14 shrink-0 border-b border-border bg-card/75 backdrop-blur-xl" />
           }
         >
           <TopBar />
         </Suspense>
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent">
           {children}
         </main>
       </div>
 
       {/* Pane 3: Slide-over Living Canvas Drawer */}
-      <LivingCanvas />
+      <div className="relative z-10 flex h-full shrink-0">
+        <LivingCanvas />
+      </div>
 
       {/* Global Interactive Overlays */}
       <CommandPalette />
