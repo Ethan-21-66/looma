@@ -89,7 +89,9 @@ describe('UnifiedComposer', () => {
     // Disabled Send button state when composer empty
     const sendBtn = screen.getByRole('button', { name: /send message/i });
     expect(sendBtn).toBeDisabled();
-    expect(sendBtn.className).toContain('disabled:opacity-40');
+    expect(sendBtn.className).toContain('disabled:opacity-45');
+    expect(sendBtn.className).toContain('disabled:bg-[var(--bg-subtle)]');
+    expect(sendBtn.className).toContain('disabled:pointer-events-none');
 
     // Keyboard hint visible
     expect(

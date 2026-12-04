@@ -322,7 +322,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
             top: `${selectionMenu.y}px`,
             transform: 'translate(-50%, -100%)',
           }}
-          className="fixed z-[70] flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 shadow-[0_12px_32px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.8)]"
+          className="fixed z-40 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 opacity-100 shadow-[var(--shadow-popover,0_12px_32px_rgba(20,20,19,0.2))]"
         >
           <Button
             type="button"
@@ -458,7 +458,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
               idx === 0 || blocks[idx - 1].dateKey !== block.dateKey;
 
             const dateDivider = showDateHeader ? (
-              <div className="sticky top-2 z-10 mx-auto my-1 w-fit rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)] shadow-xs">
+              <div className="sticky top-2 z-20 mx-auto my-1 w-fit rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)] shadow-xs">
                 {block.dateLabel}
               </div>
             ) : null;

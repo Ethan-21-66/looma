@@ -1,0 +1,6 @@
+{
+  "name": "looma-guardrails",
+  "displayName": "Looma Guardrails & Specialist Agents",
+  "version": "1.0.0",
+  "description": "Project guardrails and custom review agents (UI Reviewer, A11y Auditor, QA Tester, Security Reviewer, Cost & Quality Auditor) for Looma."
+}

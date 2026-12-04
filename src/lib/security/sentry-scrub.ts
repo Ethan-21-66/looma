@@ -47,12 +47,16 @@ export function resolveSentryDsn(): string | null {
 export function scrubSensitiveString(input: string): string {
   return input
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/([?&](?:api_?key|key|token)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/(x-api-key|x-goog-api-key)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
     .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[REDACTED_JWT]')
     .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[REDACTED_KEY]')
     .replace(/sk-or-[A-Za-z0-9_-]{8,}/g, '[REDACTED_KEY]')
     .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]')
     .replace(/AIza[0-9A-Za-z_-]{12,}/g, '[REDACTED_KEY]')
     .replace(/tvly-[0-9A-Za-z_-]{8,}/g, '[REDACTED_KEY]')
+    .replace(/gsk_[0-9A-Za-z_-]{12,}/g, '[REDACTED_KEY]')
+    .replace(/hf_[0-9A-Za-z_-]{12,}/g, '[REDACTED_KEY]')
     .replace(/whsec_[0-9A-Za-z+/=_-]{8,}/g, '[REDACTED_SECRET]');
 }
 

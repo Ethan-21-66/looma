@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Code2,
@@ -22,6 +22,11 @@ import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { CanvasEditor } from '@/components/canvas/CanvasEditor';
@@ -101,7 +106,7 @@ function CanvasBody({
   };
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-surface)]/98 text-[var(--text-primary)]">
+    <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--text-primary)]">
       {/* Drawer Header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
         <div className="flex min-w-0 items-center gap-2">
@@ -119,29 +124,46 @@ function CanvasBody({
         <div className="flex items-center gap-1">
           {activeArtifact && <ExportMenu artifact={activeArtifact} />}
           {onToggleFullscreen && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? 'Exit full screen' : 'Full screen canvas'}
-              title={isFullscreen ? 'Exit full screen' : 'Full screen'}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="size-4" />
-              ) : (
-                <Maximize2 className="size-4" />
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onToggleFullscreen}
+                    aria-pressed={Boolean(isFullscreen)}
+                    aria-label={isFullscreen ? 'Exit full screen' : 'Full screen canvas'}
+                    title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="size-4" />
+                    ) : (
+                      <Maximize2 className="size-4" />
+                    )}
+                  </Button>
+                }
+              />
+              <TooltipContent side="bottom">
+                {isFullscreen ? 'Exit full screen' : 'Full screen canvas'}
+              </TooltipContent>
+            </Tooltip>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClose}
-            aria-label="Close Living Canvas"
-            title="Close drawer"
-          >
-            <X className="size-4" />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={onClose}
+                  aria-label="Close Living Canvas"
+                  title="Close drawer"
+                >
+                  <X className="size-4" />
+                </Button>
+              }
+            />
+            <TooltipContent side="bottom">Close drawer</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
@@ -297,6 +319,7 @@ function CanvasBody({
         <div className="flex items-center justify-between px-3 py-1.5">
           <button
             type="button"
+            aria-expanded={isConsoleOpen}
             onClick={() => setIsConsoleOpen((v) => !v)}
             className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
@@ -329,7 +352,11 @@ function CanvasBody({
         </div>
 
         {isConsoleOpen && (
-          <div className="max-h-36 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px]">
+          <div
+            role="log"
+            aria-live="polite"
+            className="max-h-36 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px]"
+          >
             {(canvasConsoleLogs ?? []).length === 0 ? (
               <div className="text-[var(--text-muted)]">
                 No console messages or runtime errors captured from preview.
@@ -365,21 +392,35 @@ function CanvasBody({
 export function LivingCanvas() {
   const { isCanvasOpen, setCanvasOpen } = useWorkspaceStore();
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const isCompactDesktop = useMediaQuery('(max-width: 1280px)');
   const [widthPx, setWidthPx] = useState(460);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const draggingRef = useRef(false);
+  const effectiveWidthPx = isCompactDesktop ? Math.min(widthPx, 340) : widthPx;
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen]);
 
   const handleResizePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
       draggingRef.current = true;
       const startX = e.clientX;
-      const startWidth = widthPx;
+      const startWidth = effectiveWidthPx;
+      const maxWidth = isCompactDesktop ? 420 : 860;
 
       const onMove = (moveEvent: PointerEvent) => {
         if (!draggingRef.current) return;
         const delta = startX - moveEvent.clientX;
-        const clamped = Math.min(860, Math.max(360, startWidth + delta));
+        const clamped = Math.min(maxWidth, Math.max(280, startWidth + delta));
         setWidthPx(clamped);
       };
 
@@ -392,7 +433,7 @@ export function LivingCanvas() {
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
     },
-    [widthPx]
+    [effectiveWidthPx, isCompactDesktop]
   );
 
   return (
@@ -401,19 +442,33 @@ export function LivingCanvas() {
       {isCanvasOpen && !isMobile && (
         <aside
           aria-label="Living Canvas drawer"
-          style={isFullscreen ? undefined : { width: `${widthPx}px` }}
+          style={isFullscreen ? undefined : { width: `${effectiveWidthPx}px` }}
           className={cn(
-            'relative hidden h-full shrink-0 border-l border-border md:block',
-            isFullscreen && 'fixed inset-0 z-50 w-screen border-l-0'
+            'relative z-30 hidden h-full shrink-0 border-l border-border md:block',
+            isFullscreen && 'fixed inset-0 z-30 w-screen border-l-0'
           )}
         >
           {!isFullscreen && (
             <div
               role="separator"
+              tabIndex={0}
               aria-orientation="vertical"
               aria-label="Resize canvas drawer"
+              aria-valuemin={280}
+              aria-valuemax={isCompactDesktop ? 420 : 860}
+              aria-valuenow={effectiveWidthPx}
               onPointerDown={handleResizePointerDown}
-              className="absolute top-0 bottom-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35"
+              onKeyDown={(e) => {
+                const maxWidth = isCompactDesktop ? 420 : 860;
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  setWidthPx((w) => Math.min(maxWidth, w + 24));
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  setWidthPx((w) => Math.max(280, w - 24));
+                }
+              }}
+              className="absolute top-0 bottom-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35 focus-visible:bg-[var(--accent-primary)]/45"
             />
           )}
           <CanvasBody

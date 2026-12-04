@@ -17,7 +17,7 @@ const STEPS = [
   {
     title: 'Multi-Model Orchestration',
     description:
-      'Switch seamlessly between Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, and DeepSeek R1 mid-thread with automatic fallback and context handoff.',
+      'Switch seamlessly between Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-6.2 Sol, and DeepSeek R1 mid-thread with automatic fallback and context handoff.',
     icon: Sparkles,
   },
   {
@@ -42,7 +42,9 @@ export function OnboardingModal({
   onOpenChange: (open: boolean) => void;
 }) {
   const [step, setStep] = useState(0);
-  const { markOnboardingCompleted } = useWorkspaceStore();
+  const markOnboardingCompleted = useWorkspaceStore(
+    (s) => s.markOnboardingCompleted
+  );
   const current = STEPS[step];
   const Icon = current.icon;
 

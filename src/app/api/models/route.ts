@@ -17,7 +17,9 @@ const CreateProviderSchema = z.object({
   kind: z.literal('provider'),
   name: z.string().min(1).max(60),
   baseUrl: z.string().min(1),
-  apiKey: z.string().optional(),
+  apiKey: z
+    .union([z.literal(''), z.string().trim().min(8).max(500)])
+    .optional(),
   initialModelSlug: z.string().optional(),
   initialModelName: z.string().optional(),
   contextWindow: z.number().int().min(1024).max(4_000_000).optional(),
@@ -72,15 +74,24 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJson] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
+  if (!rawJson.ok) {
+    return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+  }
 
   let parsed: z.infer<typeof PostSchema>;
   try {
-    parsed = PostSchema.parse(await req.json());
+    parsed = PostSchema.parse(rawJson.data);
   } catch (err) {
     return NextResponse.json(
       {

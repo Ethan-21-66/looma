@@ -26,26 +26,41 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const limitParam = Number(url.searchParams.get('limit') ?? 50);
   const offsetParam = Number(url.searchParams.get('offset') ?? 0);
+  const cursorParam = url.searchParams.get('cursor') ?? undefined;
   const searchParam = url.searchParams.get('q') ?? undefined;
 
   const threads = await listUserThreads(effectiveUserId, {
     limit: Number.isFinite(limitParam) ? limitParam : 50,
     offset: Number.isFinite(offsetParam) ? offsetParam : 0,
+    cursor: cursorParam,
     search: searchParam,
   });
   return NextResponse.json({ threads });
 }
 
 export async function PATCH(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJson] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
 
+  if (!rawJson.ok) {
+    return NextResponse.json(
+      { error: 'Invalid thread update payload', details: 'Invalid JSON body' },
+      { status: 400 }
+    );
+  }
+
   let parsed: z.infer<typeof UpdateThreadSchema>;
   try {
-    parsed = UpdateThreadSchema.parse(await req.json());
+    parsed = UpdateThreadSchema.parse(rawJson.data);
   } catch (err) {
     return NextResponse.json(
       {

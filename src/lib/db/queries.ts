@@ -26,69 +26,30 @@ import {
   DEFAULT_ORCHESTRATOR_MODEL_ID,
   normalizeModelId,
 } from '@/lib/ai/registry';
-import { TtlLruCache } from '@/lib/cache/ttl-cache';
 import { decryptApiKey, encryptApiKey } from '@/lib/security/encryption';
+import {
+  bootstrapCache,
+  byokKeyCache,
+  clearAllRuntimeCaches,
+  customKeyCache,
+  customProvidersCache,
+  invalidateCustomProviderCaches,
+  invalidateProfilePrefsCache,
+  invalidateUserApiKeyCache,
+  invalidateUserBootstrapCache,
+  type ProfilePreferences,
+  profilePrefsCache,
+} from '@/lib/server/runtime-cache';
 import { isSupabaseMockMode } from './env';
 import { createAdminSupabaseClient } from './supabase-admin';
 
-const SERVER_CACHE_TTL_MS = 60_000;
-
-export interface ProfilePreferences {
-  defaultModel: string;
-  orchestratorModel: string;
-}
-
-const bootstrapCache = new TtlLruCache<WorkspaceItem[]>({
-  maxEntries: 500,
-  ttlMs: SERVER_CACHE_TTL_MS,
-});
-const profilePrefsCache = new TtlLruCache<ProfilePreferences>({
-  maxEntries: 500,
-  ttlMs: SERVER_CACHE_TTL_MS,
-});
-const byokKeyCache = new TtlLruCache<string | null>({
-  maxEntries: 1000,
-  ttlMs: SERVER_CACHE_TTL_MS,
-});
-const customKeyCache = new TtlLruCache<string | null>({
-  maxEntries: 500,
-  ttlMs: SERVER_CACHE_TTL_MS,
-});
-const customProvidersCache = new TtlLruCache<CustomProviderItem[]>({
-  maxEntries: 500,
-  ttlMs: SERVER_CACHE_TTL_MS,
-});
-
-export function invalidateUserBootstrapCache(userId: string): void {
-  bootstrapCache.delete(userId);
-}
-
-export function invalidateProfilePrefsCache(userId: string): void {
-  profilePrefsCache.delete(userId);
-}
-
-export function invalidateUserApiKeyCache(
-  userId: string,
-  provider?: ApiKeyProvider
-): void {
-  if (provider) {
-    byokKeyCache.delete(`${userId}:${provider}`);
-  } else {
-    byokKeyCache.deleteByPrefix(`${userId}:`);
-  }
-}
-
-export function invalidateCustomProviderCaches(
-  userId: string,
-  providerId?: string
-): void {
-  customProvidersCache.delete(userId);
-  if (providerId) {
-    customKeyCache.delete(`${userId}:${providerId}`);
-  } else {
-    customKeyCache.deleteByPrefix(`${userId}:`);
-  }
-}
+export type { ProfilePreferences };
+export {
+  invalidateCustomProviderCaches,
+  invalidateProfilePrefsCache,
+  invalidateUserApiKeyCache,
+  invalidateUserBootstrapCache,
+};
 
 export interface ThreadSummary {
   id: string;
@@ -176,10 +137,7 @@ export function resetMockDbForTests(): void {
   mockDocumentChunks.clear();
   mockCustomProviders.clear();
   mockCustomModels.clear();
-  bootstrapCache.clear();
-  byokKeyCache.clear();
-  customKeyCache.clear();
-  customProvidersCache.clear();
+  clearAllRuntimeCaches();
 }
 
 export function setMockUserApiKeyForTests(
@@ -189,7 +147,7 @@ export function setMockUserApiKeyForTests(
 ): void {
   const cacheKey = `${userId}:${provider}`;
   mockApiKeys.set(cacheKey, apiKey);
-  byokKeyCache.set(cacheKey, apiKey);
+  byokKeyCache.delete(cacheKey);
 }
 
 export function getMockDbSnapshot(): {
@@ -235,37 +193,37 @@ export async function getDecryptedUserApiKey(
   provider: ApiKeyProvider
 ): Promise<string | null> {
   const cacheKey = `${userId}:${provider}`;
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const mockKey = mockApiKeys.get(cacheKey);
+    if (mockKey) {
+      return mockKey;
+    }
+
+    const mockEncrypted = mockEncryptedKeyRows.get(cacheKey);
+    if (mockEncrypted && mockEncrypted.is_valid) {
+      try {
+        return decryptApiKey({
+          encryptedKey: mockEncrypted.encrypted_key,
+          iv: mockEncrypted.iv,
+          authTag: mockEncrypted.auth_tag,
+        });
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   const cached = byokKeyCache.get(cacheKey);
   if (cached !== undefined) {
-    return cached;
-  }
-
-  const mockKey = mockApiKeys.get(cacheKey);
-  if (mockKey) {
-    byokKeyCache.set(cacheKey, mockKey);
-    return mockKey;
-  }
-
-  const mockEncrypted = mockEncryptedKeyRows.get(cacheKey);
-  if (mockEncrypted && mockEncrypted.is_valid) {
+    if (cached === null) return null;
     try {
-      const decrypted = decryptApiKey({
-        encryptedKey: mockEncrypted.encrypted_key,
-        iv: mockEncrypted.iv,
-        authTag: mockEncrypted.auth_tag,
-      });
-      byokKeyCache.set(cacheKey, decrypted);
-      return decrypted;
+      return decryptApiKey(cached);
     } catch {
-      byokKeyCache.set(cacheKey, null);
       return null;
     }
-  }
-
-  const admin = createAdminSupabaseClient();
-  if (!admin || isSupabaseMockMode()) {
-    byokKeyCache.set(cacheKey, null);
-    return null;
   }
 
   const { data, error } = await admin
@@ -275,18 +233,24 @@ export async function getDecryptedUserApiKey(
     .eq('provider', provider)
     .maybeSingle();
 
-  if (error || !data || !data.is_valid) {
+  if (error) {
+    // Transient Supabase failure: do not negative-cache null
+    return null;
+  }
+
+  if (!data || !data.is_valid) {
     byokKeyCache.set(cacheKey, null);
     return null;
   }
 
+  const entry = {
+    encryptedKey: data.encrypted_key,
+    iv: data.iv,
+    authTag: data.auth_tag,
+  };
   try {
-    const decrypted = decryptApiKey({
-      encryptedKey: data.encrypted_key,
-      iv: data.iv,
-      authTag: data.auth_tag,
-    });
-    byokKeyCache.set(cacheKey, decrypted);
+    const decrypted = decryptApiKey(entry);
+    byokKeyCache.set(cacheKey, entry);
     return decrypted;
   } catch (err) {
     console.error(`Failed to decrypt BYOK key for ${provider}:`, err);
@@ -351,7 +315,12 @@ export async function upsertUserApiKey(params: {
       is_valid: true,
       updated_at: now,
     });
-    byokKeyCache.set(`${params.userId}:${params.provider}`, params.rawKey);
+    mockApiKeys.delete(`${params.userId}:${params.provider}`);
+    byokKeyCache.set(`${params.userId}:${params.provider}`, {
+      encryptedKey: encrypted.encryptedKey,
+      iv: encrypted.iv,
+      authTag: encrypted.authTag,
+    });
     return {
       provider: params.provider,
       keyHint: encrypted.keyHint,
@@ -377,7 +346,11 @@ export async function upsertUserApiKey(params: {
     throw new Error(`Failed to store BYOK key: ${error.message}`);
   }
 
-  byokKeyCache.set(`${params.userId}:${params.provider}`, params.rawKey);
+  byokKeyCache.set(`${params.userId}:${params.provider}`, {
+    encryptedKey: encrypted.encryptedKey,
+    iv: encrypted.iv,
+    authTag: encrypted.authTag,
+  });
 
   return {
     provider: params.provider,
@@ -391,11 +364,11 @@ export async function deleteUserApiKey(
   userId: string,
   provider: ApiKeyProvider
 ): Promise<void> {
-  invalidateUserApiKeyCache(userId, provider);
   const admin = createAdminSupabaseClient();
   if (!admin || isSupabaseMockMode()) {
     mockEncryptedKeyRows.delete(`${userId}:${provider}`);
     mockApiKeys.delete(`${userId}:${provider}`);
+    invalidateUserApiKeyCache(userId, provider);
     return;
   }
 
@@ -404,6 +377,8 @@ export async function deleteUserApiKey(
     .delete()
     .eq('user_id', userId)
     .eq('provider', provider);
+
+  invalidateUserApiKeyCache(userId, provider);
 
   if (error) {
     throw new Error(`Failed to delete BYOK key: ${error.message}`);
@@ -418,14 +393,17 @@ export async function ensureThreadExists(params: {
   mode?: ThreadMode;
   title?: string;
 }): Promise<ThreadRow> {
-  await ensureUserBootstrap(params.userId);
   const now = new Date().toISOString();
   const threadId = params.threadId ?? crypto.randomUUID();
   const admin = createAdminSupabaseClient();
 
-  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(threadId)) {
+  if (!admin || isSupabaseMockMode()) {
+    await ensureUserBootstrap(params.userId);
     const existing = mockThreads.get(threadId);
     if (existing) {
+      if (existing.user_id !== params.userId) {
+        throw new Error('Forbidden: thread belongs to another user.');
+      }
       return {
         ...existing,
         active_model: normalizeModelId(existing.active_model),
@@ -449,12 +427,32 @@ export async function ensureThreadExists(params: {
     return created;
   }
 
-  const { data: existing } = await admin
-    .from('threads')
-    .select(THREAD_FULL_COLUMNS)
-    .eq('id', threadId)
-    .eq('user_id', params.userId)
-    .maybeSingle();
+  if (!UUID_REGEX.test(threadId)) {
+    throw new Error('Invalid threadId format.');
+  }
+
+  let verifiedWorkspaceId: string | null = null;
+  const workspaceCheckPromise =
+    params.workspaceId && UUID_REGEX.test(params.workspaceId)
+      ? admin
+          .from('workspaces')
+          .select('id')
+          .eq('id', params.workspaceId)
+          .eq('user_id', params.userId)
+          .maybeSingle()
+      : Promise.resolve({ data: null });
+
+  const [, { data: existing }, { data: ownedWs }] = await Promise.all([
+    ensureUserBootstrap(params.userId),
+    admin
+      .from('threads')
+      .select(THREAD_FULL_COLUMNS)
+      .eq('id', threadId)
+      .eq('user_id', params.userId)
+      .maybeSingle(),
+    workspaceCheckPromise,
+  ]);
+  verifiedWorkspaceId = ownedWs?.id ?? null;
 
   if (existing) {
     return {
@@ -469,13 +467,11 @@ export async function ensureThreadExists(params: {
     .insert({
       id: threadId,
       user_id: params.userId,
-      workspace_id:
-        params.workspaceId && UUID_REGEX.test(params.workspaceId)
-          ? params.workspaceId
-          : null,
+      workspace_id: verifiedWorkspaceId,
       title: params.title ?? 'New Conversation',
       mode: params.mode ?? 'chat',
       active_model: normalizeModelId(params.activeModel),
+      compare_models: [...DEFAULT_COMPARE_MODELS],
     })
     .select(THREAD_FULL_COLUMNS)
     .single();
@@ -510,7 +506,7 @@ export async function saveThreadMessage(params: {
     size: att.size,
   }));
 
-  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+  if (!admin || isSupabaseMockMode()) {
     const message: MessageRow = {
       id: crypto.randomUUID(),
       thread_id: params.threadId,
@@ -529,6 +525,10 @@ export async function saveThreadMessage(params: {
     const existing = mockMessages.get(params.threadId) ?? [];
     mockMessages.set(params.threadId, [...existing, message]);
     return message;
+  }
+
+  if (!UUID_REGEX.test(params.threadId)) {
+    throw new Error('Invalid threadId format.');
   }
 
   const { data, error } = await admin
@@ -564,9 +564,9 @@ export async function updateThreadModelAndHandoff(params: {
 }): Promise<void> {
   const admin = createAdminSupabaseClient();
 
-  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+  if (!admin || isSupabaseMockMode()) {
     const existing = mockThreads.get(params.threadId);
-    if (existing) {
+    if (existing && existing.user_id === params.userId) {
       mockThreads.set(params.threadId, {
         ...existing,
         active_model: params.activeModel,
@@ -575,6 +575,10 @@ export async function updateThreadModelAndHandoff(params: {
       });
     }
     return;
+  }
+
+  if (!UUID_REGEX.test(params.threadId)) {
+    throw new Error('Invalid threadId format.');
   }
 
   const { error } = await admin
@@ -599,7 +603,9 @@ export async function uploadFileToWorkspaceStorage(params: {
   bytes: Uint8Array;
 }): Promise<{ storagePath: string; mode: 'live' | 'mocked' }> {
   const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storagePath = `${params.userId}/${params.threadId}/${Date.now()}-${safeName}`;
+  const safeThreadSeg = params.threadId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeUserSeg = params.userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const storagePath = `${safeUserSeg}/${safeThreadSeg}/${Date.now()}-${safeName}`;
   const admin = createAdminSupabaseClient();
 
   if (!admin || isSupabaseMockMode()) {
@@ -636,7 +642,7 @@ export async function saveDocumentChunks(params: {
   const admin = createAdminSupabaseClient();
   const now = new Date().toISOString();
 
-  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+  if (!admin || isSupabaseMockMode()) {
     const existing = mockDocumentChunks.get(params.threadId) ?? [];
     const created: DocumentChunkRow[] = params.chunks.map((c) => ({
       id: crypto.randomUUID(),
@@ -651,6 +657,10 @@ export async function saveDocumentChunks(params: {
     }));
     mockDocumentChunks.set(params.threadId, [...existing, ...created]);
     return created.length;
+  }
+
+  if (!UUID_REGEX.test(params.threadId)) {
+    throw new Error('Invalid threadId format.');
   }
 
   const rows = params.chunks.map((c) => ({
@@ -745,7 +755,7 @@ export async function upsertProfileAndDefaultWorkspace(
             user_id: input.id,
             name: 'General',
             icon: 'folder',
-            color: '#6366F1',
+            color: '#E04422',
             system_prompt: null,
             sort_order: 0,
             created_at: now,
@@ -787,7 +797,7 @@ export async function upsertProfileAndDefaultWorkspace(
         user_id: input.id,
         name: 'General',
         icon: 'folder',
-        color: '#6366F1',
+        color: '#E04422',
         sort_order: 0,
       });
 
@@ -882,7 +892,7 @@ const DEFAULT_WORKSPACE_SEEDS: Array<{
     slug: 'general',
     name: 'General',
     icon: 'folder',
-    color: '#6366F1',
+    color: '#E04422',
     systemPrompt: 'Provide clear, well-structured, concise answers.',
     sortOrder: 0,
   },
@@ -1036,7 +1046,6 @@ export async function createUserWorkspace(params: {
   systemPrompt?: string | null;
 }): Promise<WorkspaceItem> {
   await ensureUserBootstrap(params.userId);
-  invalidateUserBootstrapCache(params.userId);
   const now = new Date().toISOString();
   const admin = createAdminSupabaseClient();
 
@@ -1054,6 +1063,7 @@ export async function createUserWorkspace(params: {
       updated_at: now,
     };
     mockWorkspaces.set(params.userId, [...existing, created]);
+    invalidateUserBootstrapCache(params.userId);
     return toWorkspaceItem(created);
   }
 
@@ -1079,6 +1089,7 @@ export async function createUserWorkspace(params: {
     throw new Error(`Failed to create workspace: ${error?.message ?? 'unknown'}`);
   }
 
+  invalidateUserBootstrapCache(params.userId);
   return toWorkspaceItem(data);
 }
 
@@ -1090,7 +1101,6 @@ export async function updateUserWorkspace(params: {
   color?: string;
   systemPrompt?: string | null;
 }): Promise<WorkspaceItem | null> {
-  invalidateUserBootstrapCache(params.userId);
   const admin = createAdminSupabaseClient();
   const now = new Date().toISOString();
 
@@ -1113,6 +1123,7 @@ export async function updateUserWorkspace(params: {
       return updatedItem;
     });
     mockWorkspaces.set(params.userId, next);
+    invalidateUserBootstrapCache(params.userId);
     return updatedItem ? toWorkspaceItem(updatedItem) : null;
   }
 
@@ -1132,6 +1143,7 @@ export async function updateUserWorkspace(params: {
     .select(WORKSPACE_COLUMNS)
     .maybeSingle();
 
+  invalidateUserBootstrapCache(params.userId);
   if (error) {
     throw new Error(`Failed to update workspace: ${error.message}`);
   }
@@ -1142,7 +1154,6 @@ export async function deleteUserWorkspace(
   userId: string,
   workspaceId: string
 ): Promise<void> {
-  invalidateUserBootstrapCache(userId);
   const admin = createAdminSupabaseClient();
   if (!admin || isSupabaseMockMode()) {
     const existing = mockWorkspaces.get(userId) ?? [];
@@ -1150,6 +1161,7 @@ export async function deleteUserWorkspace(
       userId,
       existing.filter((ws) => ws.id !== workspaceId)
     );
+    invalidateUserBootstrapCache(userId);
     return;
   }
 
@@ -1159,6 +1171,7 @@ export async function deleteUserWorkspace(
     .eq('id', workspaceId)
     .eq('user_id', userId);
 
+  invalidateUserBootstrapCache(userId);
   if (error) {
     throw new Error(`Failed to delete workspace: ${error.message}`);
   }
@@ -1166,10 +1179,11 @@ export async function deleteUserWorkspace(
 
 export async function listUserThreads(
   userId: string,
-  options?: { limit?: number; offset?: number; search?: string }
+  options?: { limit?: number; offset?: number; cursor?: string; search?: string }
 ): Promise<ThreadSummary[]> {
   const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
   const offset = Math.max(0, options?.offset ?? 0);
+  const cursor = options?.cursor?.trim();
   const q = options?.search?.trim().toLowerCase() ?? '';
 
   const normalizeSummary = (row: ThreadSummary): ThreadSummary => ({
@@ -1188,6 +1202,8 @@ export async function listUserThreads(
       .filter(
         (t) =>
           t.user_id === userId &&
+          !t.deleted_at &&
+          (!cursor || t.updated_at < cursor) &&
           (!q || t.title.toLowerCase().includes(q))
       )
       .map(normalizeSummary)
@@ -1202,10 +1218,14 @@ export async function listUserThreads(
     .from('threads')
     .select(THREAD_SIDEBAR_COLUMNS)
     .eq('user_id', userId)
+    .is('deleted_at', null)
     .order('is_pinned', { ascending: false })
     .order('updated_at', { ascending: false })
     .range(offset, offset + limit - 1);
 
+  if (cursor) {
+    query = query.lt('updated_at', cursor);
+  }
   if (q) {
     query = query.ilike('title', `%${q}%`);
   }
@@ -1228,7 +1248,7 @@ export async function updateUserThread(params: {
   const admin = createAdminSupabaseClient();
   const now = new Date().toISOString();
 
-  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+  if (!admin || isSupabaseMockMode()) {
     const existing = mockThreads.get(params.threadId);
     if (!existing || existing.user_id !== params.userId) return null;
     const updated: ThreadRow = {
@@ -1248,14 +1268,25 @@ export async function updateUserThread(params: {
     return updated;
   }
 
+  if (!UUID_REGEX.test(params.threadId)) {
+    return null;
+  }
+
   const patch: Database['public']['Tables']['threads']['Update'] = {};
   if (params.title !== undefined) patch.title = params.title.trim();
   if (params.isPinned !== undefined) patch.is_pinned = params.isPinned;
   if (params.workspaceId !== undefined) {
-    patch.workspace_id =
-      params.workspaceId && UUID_REGEX.test(params.workspaceId)
-        ? params.workspaceId
-        : null;
+    if (params.workspaceId && UUID_REGEX.test(params.workspaceId)) {
+      const { data: ownedWs } = await admin
+        .from('workspaces')
+        .select('id')
+        .eq('id', params.workspaceId)
+        .eq('user_id', params.userId)
+        .maybeSingle();
+      patch.workspace_id = ownedWs?.id ?? null;
+    } else {
+      patch.workspace_id = null;
+    }
   }
   if (params.activeModel !== undefined) patch.active_model = params.activeModel;
   if (params.mode !== undefined) patch.mode = params.mode;
@@ -1337,18 +1368,23 @@ export async function listCustomProvidersWithModels(
     return items;
   }
 
-  const [{ data: providers }, { data: models }] = await Promise.all([
-    admin
-      .from('custom_providers')
-      .select(CUSTOM_PROVIDER_COLUMNS)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: true }),
-    admin
-      .from('custom_models')
-      .select(CUSTOM_MODEL_COLUMNS)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: true }),
-  ]);
+  const [{ data: providers, error: providersErr }, { data: models, error: modelsErr }] =
+    await Promise.all([
+      admin
+        .from('custom_providers')
+        .select(CUSTOM_PROVIDER_COLUMNS)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+      admin
+        .from('custom_models')
+        .select(CUSTOM_MODEL_COLUMNS)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+    ]);
+
+  if (providersErr || modelsErr) {
+    return [];
+  }
 
   const safeProviders = providers ?? [];
   const safeModels = models ?? [];
@@ -1385,7 +1421,6 @@ export async function createCustomProvider(params: {
   rawApiKey?: string;
 }): Promise<CustomProviderItem> {
   await ensureUserBootstrap(params.userId);
-  invalidateCustomProviderCaches(params.userId);
   const now = new Date().toISOString();
   const encrypted =
     params.rawApiKey && params.rawApiKey.trim().length > 0
@@ -1408,6 +1443,7 @@ export async function createCustomProvider(params: {
       updated_at: now,
     };
     mockCustomProviders.set(params.userId, [...existing, created]);
+    invalidateCustomProviderCaches(params.userId, created.id);
     return {
       id: created.id,
       name: created.name,
@@ -1438,6 +1474,8 @@ export async function createCustomProvider(params: {
     );
   }
 
+  invalidateCustomProviderCaches(params.userId, data.id);
+
   return {
     id: data.id,
     name: data.name,
@@ -1452,7 +1490,6 @@ export async function deleteCustomProvider(
   userId: string,
   providerId: string
 ): Promise<void> {
-  invalidateCustomProviderCaches(userId, providerId);
   const admin = createAdminSupabaseClient();
   if (!admin || isSupabaseMockMode()) {
     const providers = mockCustomProviders.get(userId) ?? [];
@@ -1465,6 +1502,7 @@ export async function deleteCustomProvider(
       userId,
       models.filter((m) => m.provider_id !== providerId)
     );
+    invalidateCustomProviderCaches(userId, providerId);
     return;
   }
 
@@ -1473,6 +1511,8 @@ export async function deleteCustomProvider(
     .delete()
     .eq('id', providerId)
     .eq('user_id', userId);
+
+  invalidateCustomProviderCaches(userId, providerId);
 
   if (error) {
     throw new Error(`Failed to delete custom provider: ${error.message}`);
@@ -1487,7 +1527,6 @@ export async function createCustomModel(params: {
   contextWindow?: number;
   supportsVision?: boolean;
 }): Promise<CustomModelItem> {
-  invalidateCustomProviderCaches(params.userId);
   const now = new Date().toISOString();
   const admin = createAdminSupabaseClient();
 
@@ -1510,6 +1549,7 @@ export async function createCustomModel(params: {
       created_at: now,
     };
     mockCustomModels.set(params.userId, [...existing, created]);
+    invalidateCustomProviderCaches(params.userId);
     return {
       id: `custom:${created.id}`,
       providerId: provider.id,
@@ -1555,6 +1595,8 @@ export async function createCustomModel(params: {
     );
   }
 
+  invalidateCustomProviderCaches(params.userId);
+
   return {
     id: `custom:${data.id}`,
     providerId: provider.id,
@@ -1573,7 +1615,6 @@ export async function deleteCustomModel(
   userId: string,
   modelIdOrPrefixed: string
 ): Promise<void> {
-  invalidateCustomProviderCaches(userId);
   const rawId = modelIdOrPrefixed.startsWith('custom:')
     ? modelIdOrPrefixed.slice(7)
     : modelIdOrPrefixed;
@@ -1585,6 +1626,7 @@ export async function deleteCustomModel(
       userId,
       models.filter((m) => m.id !== rawId)
     );
+    invalidateCustomProviderCaches(userId);
     return;
   }
 
@@ -1593,6 +1635,8 @@ export async function deleteCustomModel(
     .delete()
     .eq('id', rawId)
     .eq('user_id', userId);
+
+  invalidateCustomProviderCaches(userId);
 
   if (error) {
     throw new Error(`Failed to delete custom model: ${error.message}`);
@@ -1604,11 +1648,6 @@ export async function getDecryptedCustomProviderKey(
   providerId: string
 ): Promise<string | null> {
   const cacheKey = `${userId}:${providerId}`;
-  const cached = customKeyCache.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
-  }
-
   const admin = createAdminSupabaseClient();
 
   if (!admin || isSupabaseMockMode()) {
@@ -1620,45 +1659,69 @@ export async function getDecryptedCustomProviderKey(
       !provider.iv ||
       !provider.auth_tag
     ) {
-      customKeyCache.set(cacheKey, null);
       return null;
     }
-    const decrypted = decryptApiKey({
-      encryptedKey: provider.encrypted_key,
-      iv: provider.iv,
-      authTag: provider.auth_tag,
-    });
-    customKeyCache.set(cacheKey, decrypted);
-    return decrypted;
+    try {
+      return decryptApiKey({
+        encryptedKey: provider.encrypted_key,
+        iv: provider.iv,
+        authTag: provider.auth_tag,
+      });
+    } catch {
+      return null;
+    }
   }
 
-  const { data } = await admin
+  const cached = customKeyCache.get(cacheKey);
+  if (cached !== undefined) {
+    if (cached === null) return null;
+    try {
+      return decryptApiKey(cached);
+    } catch {
+      return null;
+    }
+  }
+
+  const { data, error } = await admin
     .from('custom_providers')
     .select('encrypted_key, iv, auth_tag')
     .eq('id', providerId)
     .eq('user_id', userId)
     .maybeSingle();
 
+  if (error) {
+    return null;
+  }
+
   if (!data?.encrypted_key || !data.iv || !data.auth_tag) {
     customKeyCache.set(cacheKey, null);
     return null;
   }
 
-  const decrypted = decryptApiKey({
+  const entry = {
     encryptedKey: data.encrypted_key,
     iv: data.iv,
     authTag: data.auth_tag,
-  });
-  customKeyCache.set(cacheKey, decrypted);
-  return decrypted;
+  };
+  try {
+    const decrypted = decryptApiKey(entry);
+    customKeyCache.set(cacheKey, entry);
+    return decrypted;
+  } catch (err) {
+    console.error(`Failed to decrypt custom provider key (${providerId}):`, err);
+    return null;
+  }
 }
 
 export async function getUserProfilePreferences(
-  userId: string
+  userId: string,
+  options?: { bypassCache?: boolean }
 ): Promise<ProfilePreferences> {
-  const cached = profilePrefsCache.get(userId);
-  if (cached) {
-    return cached;
+  if (!options?.bypassCache) {
+    const cached = profilePrefsCache.get(userId);
+    if (cached) {
+      return cached;
+    }
   }
 
   const admin = createAdminSupabaseClient();
@@ -1670,7 +1733,9 @@ export async function getUserProfilePreferences(
         profile?.orchestrator_model ?? DEFAULT_ORCHESTRATOR_MODEL_ID
       ),
     };
-    profilePrefsCache.set(userId, prefs);
+    if (!options?.bypassCache) {
+      profilePrefsCache.set(userId, prefs);
+    }
     return prefs;
   }
 
@@ -1694,7 +1759,9 @@ export async function getUserProfilePreferences(
         data?.orchestrator_model ?? DEFAULT_ORCHESTRATOR_MODEL_ID
       ),
     };
-    profilePrefsCache.set(userId, prefs);
+    if (!options?.bypassCache) {
+      profilePrefsCache.set(userId, prefs);
+    }
     return prefs;
   } catch {
     return {
@@ -1709,8 +1776,10 @@ export async function updateUserProfilePreferences(params: {
   defaultModel?: string;
   orchestratorModel?: string;
 }): Promise<ProfilePreferences> {
-  invalidateProfilePrefsCache(params.userId);
-  const current = await getUserProfilePreferences(params.userId);
+  const [current] = await Promise.all([
+    getUserProfilePreferences(params.userId, { bypassCache: true }),
+    ensureUserBootstrap(params.userId),
+  ]);
   const nextDefaultModel = params.defaultModel
     ? normalizeModelId(params.defaultModel.trim())
     : current.defaultModel;
@@ -1722,7 +1791,6 @@ export async function updateUserProfilePreferences(params: {
   const now = new Date().toISOString();
 
   if (!admin || isSupabaseMockMode()) {
-    await ensureUserBootstrap(params.userId);
     const existing = mockProfiles.get(params.userId);
     if (existing) {
       mockProfiles.set(params.userId, {
@@ -1740,7 +1808,6 @@ export async function updateUserProfilePreferences(params: {
     return updated;
   }
 
-  await ensureUserBootstrap(params.userId);
   const { error } = await admin
     .from('profiles')
     .update({
@@ -1749,6 +1816,7 @@ export async function updateUserProfilePreferences(params: {
     })
     .eq('id', params.userId);
 
+  invalidateProfilePrefsCache(params.userId);
   if (error) {
     throw new Error(`Failed to update profile preferences: ${error.message}`);
   }
@@ -1759,4 +1827,43 @@ export async function updateUserProfilePreferences(params: {
   };
   profilePrefsCache.set(params.userId, updated);
   return updated;
+}
+
+export async function insertRoutingLogAsync(params: {
+  userId: string;
+  threadId?: string | null;
+  policy?: string | null;
+  selectedModel: string;
+  reason?: string | null;
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  baselineCostUsd: number;
+}): Promise<void> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return;
+  }
+  const safeThreadId =
+    params.threadId && UUID_REGEX.test(params.threadId)
+      ? params.threadId
+      : null;
+
+  try {
+    await admin.from('routing_logs').insert({
+      user_id: params.userId,
+      thread_id: safeThreadId,
+      policy: params.policy ?? null,
+      selected_model: params.selectedModel,
+      reason: params.reason ?? null,
+      latency_ms: params.latencyMs,
+      input_tokens: params.inputTokens,
+      output_tokens: params.outputTokens,
+      estimated_cost_usd: params.estimatedCostUsd,
+      baseline_cost_usd: params.baselineCostUsd,
+    });
+  } catch {
+    // Non-blocking background metric write (safe before or after SQL migration 0006)
+  }
 }

@@ -235,4 +235,30 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('Mistral Large')).toBeInTheDocument();
     expect(screen.queryByText('GPT-6.2 Sol')).not.toBeInTheDocument();
   });
+
+  it('compacts Model Picker when LivingCanvas opens, removes workspace count badge, and pins TopBar at z-20', async () => {
+    useWorkspaceStore.setState({ isCanvasOpen: true });
+
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    const header = document.querySelector('header');
+    expect(header?.className).toContain('sticky');
+    expect(header?.className).toContain('z-20');
+
+    const pickerTrigger = screen
+      .getAllByRole('button')
+      .find((b) => b.getAttribute('data-tour') === 'model-picker');
+    expect(pickerTrigger).toBeDefined();
+    expect(pickerTrigger).toHaveAttribute('data-compact', 'true');
+
+    const wsSwitcher = screen.getByRole('button', {
+      name: /workspace switcher/i,
+    });
+    expect(wsSwitcher).toHaveTextContent('General');
+    expect(wsSwitcher.textContent?.trim()).toBe('General');
+  });
 });

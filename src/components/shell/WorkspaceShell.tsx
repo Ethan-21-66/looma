@@ -86,10 +86,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <AmbientBackground />
 
       {/* Pane 1: Collapsible & Resizable Left Rail */}
-      <div className="relative z-10 flex h-full shrink-0">
+      <div className="relative flex h-full shrink-0">
         <Suspense
           fallback={
-            <aside className="hidden h-full w-[264px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/96 lg:block" />
+            <aside className="hidden h-full w-[264px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:block" />
           }
         >
           <LeftRail />
@@ -97,10 +97,10 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </div>
 
       {/* Pane 2: Adaptive Center Stage */}
-      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
         <Suspense
           fallback={
-            <header className="h-14 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/96" />
+            <header className="sticky top-0 z-20 h-14 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]" />
           }
         >
           <TopBar />
@@ -116,7 +116,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       {/* Pane 3: Lazy Slide-over Living Canvas Drawer */}
       {isCanvasOpen && (
-        <div className="relative z-10 flex h-full shrink-0">
+        <div className="relative flex h-full shrink-0">
           <DynamicLivingCanvas />
         </div>
       )}

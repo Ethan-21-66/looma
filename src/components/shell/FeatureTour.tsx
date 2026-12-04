@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -33,7 +33,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     title: 'Multi-Model Routing & Smart Auto-Route',
     badge: '01 / 05 · ROUTING',
     description:
-      'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 4, GPT-4o, OpenRouter, or custom endpoints mid-thread while preserving context.',
+      'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-6.2 Sol, OpenRouter, or custom endpoints mid-thread while preserving context.',
   },
   {
     id: 'mode-toggle',
@@ -140,11 +140,34 @@ function FeatureTourImpl() {
     };
   }, [isTourOpen, measureTarget]);
 
+  const dialogCardRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
-    if (!isTourOpen) return;
+    if (!isTourOpen || typeof document === 'undefined') return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const focusTimer = requestAnimationFrame(() => {
+      dialogCardRef.current?.focus();
+    });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         completeFeatureTour();
+      } else if (e.key === 'Tab' && dialogCardRef.current) {
+        const focusable = Array.from(
+          dialogCardRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       } else if (e.key === 'ArrowRight') {
         if (tourStep >= TOUR_SLIDES.length - 1) {
           completeFeatureTour();
@@ -156,7 +179,11 @@ function FeatureTourImpl() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      cancelAnimationFrame(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
   }, [completeFeatureTour, isTourOpen, setTourStep, tourStep]);
 
   if (!isTourOpen) return null;
@@ -193,8 +220,8 @@ function FeatureTourImpl() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Looma Interactive Feature Tour"
-      className="pointer-events-none fixed inset-0 z-50"
+      aria-labelledby="feature-tour-title"
+      className="pointer-events-none fixed inset-0 z-[60]"
     >
       {/* 4-Panel Surrounding Overlay: 42% dim outside targetRect, ZERO blur inside or around */}
       {cutout ? (
@@ -236,7 +263,7 @@ function FeatureTourImpl() {
           <div
             aria-hidden="true"
             data-testid="tour-spotlight-ring"
-            className="pointer-events-none fixed z-50 rounded-xl border-2 border-[var(--accent-primary)] transition-all duration-200"
+            className="pointer-events-none fixed z-[60] rounded-xl border-2 border-[var(--accent-primary)] transition-all duration-200"
             style={{
               top: cutout.top,
               left: cutout.left,
@@ -260,9 +287,12 @@ function FeatureTourImpl() {
 
       {/* Floating Editorial Spec Card */}
       <div
+        ref={dialogCardRef}
+        tabIndex={-1}
+        aria-live="polite"
         style={cardStyle}
         className={cn(
-          'pointer-events-auto fixed z-[55] w-[min(380px,calc(100vw-2rem))] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-[var(--text-primary)] shadow-[0_12px_32px_rgba(20,20,19,0.22)] transition-all duration-200 dark:shadow-[0_14px_36px_rgba(0,0,0,0.6)]',
+          'pointer-events-auto fixed z-[60] w-[min(380px,calc(100vw-2rem))] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-[var(--text-primary)] opacity-100 shadow-[0_12px_32px_rgba(20,20,19,0.22)] outline-none transition-all duration-200 dark:shadow-[0_14px_36px_rgba(0,0,0,0.6)]',
           !cardStyle && 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
         )}
       >
@@ -282,7 +312,10 @@ function FeatureTourImpl() {
           </Button>
         </div>
 
-        <h3 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+        <h3
+          id="feature-tour-title"
+          className="text-sm font-semibold tracking-tight text-[var(--text-primary)]"
+        >
           {slide.title}
         </h3>
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">

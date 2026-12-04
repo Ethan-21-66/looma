@@ -13,7 +13,13 @@ import {
   saveDocumentChunks,
   uploadFileToWorkspaceStorage,
 } from '@/lib/db/queries';
+import { checkRateLimit } from '@/lib/security/rate-limit';
 import type { AttachmentRef } from '@/types/ai';
+
+const UPLOAD_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_MOCK_THREAD_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_UPLOAD_FILES = 10;
 
 export async function POST(req: Request) {
   const { userId } = await auth();
@@ -21,6 +27,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
+
+  const limit = checkRateLimit(effectiveUserId, { maxRequestsPerWindow: 20 });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Upload rate limit exceeded. Please wait briefly.' },
+      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+    );
+  }
 
   let formData: FormData;
   try {
@@ -33,10 +47,20 @@ export async function POST(req: Request) {
   }
 
   const threadIdRaw = formData.get('threadId');
-  const threadId =
+  const trimmedThreadId =
     typeof threadIdRaw === 'string' && threadIdRaw.trim().length > 0
       ? threadIdRaw.trim()
-      : crypto.randomUUID();
+      : '';
+  const threadId = trimmedThreadId || crypto.randomUUID();
+
+  if (
+    trimmedThreadId &&
+    (!isSupabaseMockMode()
+      ? !UPLOAD_UUID_REGEX.test(trimmedThreadId)
+      : !SAFE_MOCK_THREAD_REGEX.test(trimmedThreadId))
+  ) {
+    return NextResponse.json({ error: 'Invalid threadId.' }, { status: 400 });
+  }
 
   const fileEntries = formData
     .getAll('files')
@@ -55,6 +79,24 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
+  if (fileEntries.length > MAX_UPLOAD_FILES) {
+    return NextResponse.json(
+      { error: `Maximum ${MAX_UPLOAD_FILES} files per upload request.` },
+      { status: 400 }
+    );
+  }
+
+  const validations = fileEntries.map((file) =>
+    validateUploadFile({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+    })
+  );
+  const firstInvalid = validations.find((v) => !v.ok);
+  if (firstInvalid && !firstInvalid.ok) {
+    return NextResponse.json({ error: firstInvalid.error }, { status: 400 });
+  }
 
   await ensureThreadExists({
     threadId,
@@ -62,41 +104,36 @@ export async function POST(req: Request) {
     activeModel: DEFAULT_MODEL_ID,
   });
 
-  const attachments: AttachmentRef[] = [];
+  const attachments: AttachmentRef[] = await Promise.all(
+    fileEntries.map(async (file, idx) => {
+      const validation = validations[idx];
+      if (!validation.ok) {
+        throw new Error(validation.error);
+      }
 
-  for (const file of fileEntries) {
-    const validation = validateUploadFile({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-    });
+      const arrayBuffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
 
-    if (!validation.ok) {
-      return NextResponse.json({ error: validation.error }, { status: 400 });
-    }
-
-    const arrayBuffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-
-    const { storagePath } = await uploadFileToWorkspaceStorage({
-      userId: effectiveUserId,
-      threadId,
-      fileName: file.name,
-      contentType: validation.mimeType,
-      bytes,
-    });
-
-    if (validation.kind === 'image') {
-      const base64 = Buffer.from(bytes).toString('base64');
-      attachments.push({
-        name: file.name,
-        type: validation.mimeType,
-        storagePath,
-        size: file.size,
-        kind: 'image',
-        dataUrl: `data:${validation.mimeType};base64,${base64}`,
+      const { storagePath } = await uploadFileToWorkspaceStorage({
+        userId: effectiveUserId,
+        threadId,
+        fileName: file.name,
+        contentType: validation.mimeType,
+        bytes,
       });
-    } else {
+
+      if (validation.kind === 'image') {
+        const base64 = Buffer.from(bytes).toString('base64');
+        return {
+          name: file.name,
+          type: validation.mimeType,
+          storagePath,
+          size: file.size,
+          kind: 'image' as const,
+          dataUrl: `data:${validation.mimeType};base64,${base64}`,
+        };
+      }
+
       const extractedText = await extractTextFromUpload({
         bytes,
         mimeType: validation.mimeType,
@@ -113,23 +150,23 @@ export async function POST(req: Request) {
         userId: effectiveUserId,
         fileName: file.name,
         filePath: storagePath,
-        chunks: textChunks.map((content, idx) => ({
-          chunkIndex: idx,
+        chunks: textChunks.map((content, chunkIdx) => ({
+          chunkIndex: chunkIdx,
           content,
-          embedding: embeddings[idx] ?? [],
+          embedding: embeddings[chunkIdx] ?? [],
         })),
       });
 
-      attachments.push({
+      return {
         name: file.name,
         type: validation.mimeType,
         storagePath,
         size: file.size,
-        kind: 'document',
+        kind: 'document' as const,
         chunkCount,
-      });
-    }
-  }
+      };
+    })
+  );
 
   return NextResponse.json({
     ok: true,

@@ -24,11 +24,13 @@ export function getSupabaseConfig(): SupabaseConfig {
     (url.startsWith('https://') || url.startsWith('http://'));
   const hasValidAnon = !isPlaceholder(anonKey, ['eyJ...', 'placeholder']);
 
+  const isProd = process.env.NODE_ENV === 'production';
+
   return {
     url,
     anonKey,
     serviceRoleKey,
-    mockMode: explicitMock || !hasValidUrl || !hasValidAnon,
+    mockMode: isProd ? false : explicitMock || !hasValidUrl || !hasValidAnon,
   };
 }
 

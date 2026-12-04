@@ -224,6 +224,7 @@ const ThreadRow = memo(function ThreadRow({
     return (
       <div className="flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-1">
         <Input
+          aria-label="Rename thread title"
           value={renameValue}
           onChange={(e) => onChangeRename(e.target.value)}
           onKeyDown={(e) => {
@@ -324,13 +325,13 @@ const ThreadRow = memo(function ThreadRow({
         <span>{relativeTime}</span>
       </div>
 
-      {/* Hover Actions Menu */}
+      {/* Hover & Keyboard-Reachable Actions Menu */}
       <div
         className={cn(
-          'shrink-0 items-center gap-0.5',
+          'shrink-0 items-center gap-0.5 flex',
           menuOpen
-            ? 'flex'
-            : 'hidden group-focus-within:flex group-hover:flex'
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
         )}
       >
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -548,14 +549,6 @@ const RailContent = memo(function RailContent({
     [workspaces, activeWorkspaceId]
   );
 
-  const threadCountsByWorkspace = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const thread of threads) {
-      counts[thread.workspaceId] = (counts[thread.workspaceId] ?? 0) + 1;
-    }
-    return counts;
-  }, [threads]);
-
   const artifactThreadIds = useMemo(() => {
     const set = new Set<string>();
     for (const art of Object.values(artifactsById)) {
@@ -664,8 +657,10 @@ const RailContent = memo(function RailContent({
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
+        if (!isLeftRailCollapsed && searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+        }
         return;
       }
       if (
@@ -689,7 +684,7 @@ const RailContent = memo(function RailContent({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNewThread, onNavigate, toggleLeftRail]);
+  }, [handleNewThread, isLeftRailCollapsed, onNavigate, toggleLeftRail]);
 
   const applyResolvedPreset = (resolvedPrompt: string, preset: PromptPresetItem) => {
     const draftKey = activeThreadId ?? 'new';
@@ -891,25 +886,27 @@ const RailContent = memo(function RailContent({
           {/* Section 1: WORKSPACE SWITCHER DROPDOWN */}
           <div>
             {collapsed ? (
-              <RailTooltip
-                enabled
-                label={`${activeWorkspace?.name ?? 'Workspace'} (${threadCountsByWorkspace[activeWorkspace?.id ?? ''] ?? 0})`}
-              >
+              <Tooltip>
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <button
-                        type="button"
-                        aria-label="Switch workspace"
-                        className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)]"
-                      >
-                        <span
-                          className="size-2.5 rounded-[2px]"
-                          style={{
-                            backgroundColor: activeWorkspace?.color ?? '#6366F1',
-                          }}
-                        />
-                      </button>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={`Switch workspace (${activeWorkspace?.name ?? 'Workspace'})`}
+                            className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)]"
+                          >
+                            <span
+                              className="size-2.5 rounded-[2px]"
+                              style={{
+                                backgroundColor:
+                                  activeWorkspace?.color ?? '#E04422',
+                              }}
+                            />
+                          </button>
+                        }
+                      />
                     }
                   />
                   <DropdownMenuContent side="right" className="w-52">
@@ -930,14 +927,14 @@ const RailContent = memo(function RailContent({
                           style={{ backgroundColor: ws.color }}
                         />
                         <span className="flex-1 truncate">{ws.name}</span>
-                        <span className="font-mono text-[10px] opacity-60">
-                          {threadCountsByWorkspace[ws.id] ?? 0}
-                        </span>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </RailTooltip>
+                <TooltipContent side="right" sideOffset={8}>
+                  {activeWorkspace?.name ?? 'Workspace'}
+                </TooltipContent>
+              </Tooltip>
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between px-1">
@@ -946,29 +943,47 @@ const RailContent = memo(function RailContent({
                   </span>
                   <div className="flex items-center gap-0.5">
                     {activeWorkspace && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => openEditWsModal(activeWorkspace)}
-                        title={`Edit ${activeWorkspace.name}`}
-                        aria-label={`Edit workspace ${activeWorkspace.name}`}
-                        className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                      >
-                        <Pencil className="size-3" />
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => openEditWsModal(activeWorkspace)}
+                              title={`Edit ${activeWorkspace.name}`}
+                              aria-label={`Edit workspace ${activeWorkspace.name}`}
+                              className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                            >
+                              <Pencil className="size-3" />
+                            </Button>
+                          }
+                        />
+                        <TooltipContent side="bottom">
+                          Edit {activeWorkspace.name}
+                        </TooltipContent>
+                      </Tooltip>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={openCreateWsModal}
-                      title="Create workspace"
-                      aria-label="Create workspace"
-                      className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                    >
-                      <Plus className="size-3.5" />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={openCreateWsModal}
+                            title="Create workspace"
+                            aria-label="Create workspace"
+                            className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                        }
+                      />
+                      <TooltipContent side="bottom">
+                        Create workspace
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
 
@@ -985,19 +1000,14 @@ const RailContent = memo(function RailContent({
                             className="size-2 shrink-0 rounded-[2px]"
                             style={{
                               backgroundColor:
-                                activeWorkspace?.color ?? '#6366F1',
+                                activeWorkspace?.color ?? '#E04422',
                             }}
                           />
                           <span className="truncate">
                             {activeWorkspace?.name ?? 'General'}
                           </span>
                         </span>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)] ring-1 ring-[var(--border-hairline)]">
-                            {threadCountsByWorkspace[activeWorkspace?.id ?? ''] ?? 0}
-                          </span>
-                          <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
-                        </span>
+                        <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
                       </button>
                     }
                   />
@@ -1008,7 +1018,6 @@ const RailContent = memo(function RailContent({
                     <DropdownMenuSeparator />
                     {workspaces.map((ws) => {
                       const isActive = ws.id === activeWorkspaceId;
-                      const count = threadCountsByWorkspace[ws.id] ?? 0;
                       return (
                         <DropdownMenuItem
                           key={ws.id}
@@ -1026,9 +1035,6 @@ const RailContent = memo(function RailContent({
                           />
                           <span className="flex-1 truncate font-medium">
                             {ws.name}
-                          </span>
-                          <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                            {count}
                           </span>
                           {isActive && (
                             <Check className="size-3.5 text-[var(--accent-primary)]" />
@@ -1510,7 +1516,7 @@ const RailContent = memo(function RailContent({
                     appearance={{
                       elements: {
                         userButtonPopoverCard:
-                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-[70]',
+                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
                       },
                     }}
                   />
@@ -1582,8 +1588,11 @@ const RailContent = memo(function RailContent({
 
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Workspace Name</label>
+              <label htmlFor="workspace-name-input" className="text-xs font-medium">
+                Workspace Name
+              </label>
               <Input
+                id="workspace-name-input"
                 value={wsName}
                 onChange={(e) => setWsName(e.target.value)}
                 placeholder="e.g., Systems Architecture"
@@ -1592,14 +1601,15 @@ const RailContent = memo(function RailContent({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">
+              <span className="text-xs font-medium">
                 Geometric Color Swatch
-              </label>
-              <div className="flex items-center gap-2">
+              </span>
+              <div className="flex items-center gap-2" role="group" aria-label="Workspace color">
                 {WORKSPACE_COLORS.map((color) => (
                   <button
                     key={color}
                     type="button"
+                    aria-pressed={wsColor === color}
                     onClick={() => setWsColor(color)}
                     className={cn(
                       'size-6 rounded-[4px] border-2 transition-transform',
@@ -1615,10 +1625,11 @@ const RailContent = memo(function RailContent({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">
+              <label htmlFor="workspace-system-prompt" className="text-xs font-medium">
                 Workspace System Prompt (optional)
               </label>
               <Textarea
+                id="workspace-system-prompt"
                 value={wsSystemPrompt}
                 onChange={(e) => setWsSystemPrompt(e.target.value)}
                 placeholder="Instructions injected automatically into every chat turn in this workspace..."
@@ -1642,6 +1653,7 @@ const RailContent = memo(function RailContent({
               size="sm"
               disabled={!wsName.trim()}
               onClick={() => void handleSaveWorkspace()}
+              className="disabled:pointer-events-none disabled:cursor-not-allowed disabled:border disabled:border-[var(--border-hairline)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--text-muted)] disabled:opacity-45 disabled:shadow-none"
             >
               {editingWs ? 'Save Changes' : 'Create Workspace'}
             </Button>
@@ -1668,7 +1680,7 @@ function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
         appearance={{
           elements: {
             userButtonPopoverCard:
-              'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-[70]',
+              'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
           },
         }}
       />
@@ -1759,10 +1771,24 @@ function LeftRailImpl() {
         {!isLeftRailCollapsed && (
           <div
             role="separator"
+            tabIndex={0}
             aria-orientation="vertical"
             aria-label="Resize sidebar"
+            aria-valuemin={220}
+            aria-valuemax={380}
+            aria-valuenow={leftRailWidthPx || 264}
             onPointerDown={handleResizePointerDown}
-            className="absolute top-0 -right-1 bottom-0 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35"
+            onKeyDown={(e) => {
+              const cur = leftRailWidthPx || 264;
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setLeftRailWidthPx(Math.min(380, cur + 16));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setLeftRailWidthPx(Math.max(220, cur - 16));
+              }
+            }}
+            className="absolute top-0 -right-1 bottom-0 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35 focus-visible:bg-[var(--accent-primary)]/45"
           />
         )}
       </aside>

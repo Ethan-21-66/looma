@@ -46,6 +46,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ThreadMode } from '@/types/database';
 import { ModelPickerPopover } from './ModelPickerPopover';
@@ -90,6 +91,7 @@ function ThemeToggleButton() {
             variant="ghost"
             size="icon-sm"
             onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            aria-pressed={isDark}
             aria-label="Toggle theme"
             title={label}
             className="size-8 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -287,41 +289,58 @@ function TopBarImpl() {
       ? 'Close Living Canvas drawer'
       : 'Open Living Canvas drawer';
 
+  const isMobile = useMediaQuery('(max-width: 639px)');
+  const isTightViewport = useMediaQuery('(max-width: 1120px)');
+  const shouldCompactModelPicker = Boolean(
+    isCanvasOpen || (isTightViewport && !isMobile)
+  );
+
   return (
-    <header className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:px-4">
+    <header className="@container/topbar sticky top-0 z-20 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-4 @[900px]/topbar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* Column 1 (Fixed flex track): Mobile Drawer Trigger + Model Picker */}
       <div className="flex min-w-0 items-center gap-2 justify-self-start">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => setMobileRailOpen(true)}
-          aria-label="Open navigation"
-          title="Open navigation"
-          className="lg:hidden"
-        >
-          <Menu className="size-4" strokeWidth={1.75} />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setMobileRailOpen(true)}
+                aria-label="Open navigation"
+                title="Open navigation"
+                className="lg:hidden"
+              >
+                <Menu className="size-4" strokeWidth={1.75} />
+              </Button>
+            }
+          />
+          <TooltipContent side="bottom" sideOffset={6}>
+            Open navigation
+          </TooltipContent>
+        </Tooltip>
 
         {pathname === '/studio' || mode === 'studio' ? (
           <div
             data-testid="studio-engine-pill"
-            className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)]"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] @[640px]/topbar:px-3"
           >
-            <Video className="size-3.5 text-[var(--accent-primary)]" />
-            <span>Studio · Kling Engine</span>
+            <Video className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+            <span className="@[640px]/topbar:hidden">Studio</span>
+            <span className="hidden @[640px]/topbar:inline">Studio · Kling Engine</span>
           </div>
         ) : (
           <ModelPickerPopover
+            compact={shouldCompactModelPicker}
             onSwitchToStudio={() => handleModeChange('studio')}
           />
         )}
       </div>
 
-      {/* Column 2 (Locked center slot): Segmented Mode Switcher never shifts */}
+      {/* Column 2 (Centered slot): Segmented Mode Switcher never collides */}
       <nav
         data-tour="mode-toggle"
         aria-label="Workspace mode"
-        className="relative hidden grid-cols-3 justify-self-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
+        className="relative isolate hidden grid-cols-3 justify-self-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
       >
         <div
           aria-hidden="true"
@@ -335,9 +354,10 @@ function TopBarImpl() {
             <button
               key={option.value}
               type="button"
+              aria-pressed={active}
               onClick={() => handleModeChange(option.value)}
               className={cn(
-                'relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                'relative inline-flex items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors @[520px]/topbar:px-2 @[640px]/topbar:gap-1.5 @[640px]/topbar:px-3 @[640px]/topbar:text-xs',
                 active
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -345,7 +365,7 @@ function TopBarImpl() {
             >
               <Icon
                 className={cn(
-                  'size-3.5',
+                  'size-3.5 shrink-0',
                   active && 'text-[var(--accent-primary)]'
                 )}
                 strokeWidth={1.75}
@@ -357,7 +377,7 @@ function TopBarImpl() {
       </nav>
 
       {/* Column 3 (Fixed right slot): Command Palette, Telemetry Pill, Theme, Canvas & Auth */}
-      <div className="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
+      <div className="flex shrink-0 items-center gap-1 justify-self-end @[640px]/topbar:gap-2">
         <Tooltip>
           <TooltipTrigger
             render={
@@ -367,7 +387,7 @@ function TopBarImpl() {
                 onClick={() => setCommandPaletteOpen(true)}
                 aria-label="Open command palette"
                 title="Open command palette (⌘K)"
-                className="hidden h-8 gap-2 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:inline-flex"
+                className="hidden h-8 gap-2 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] @[820px]/topbar:inline-flex"
               >
                 <Search className="size-3.5" strokeWidth={1.75} />
                 <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-[var(--text-primary)]">
@@ -385,7 +405,7 @@ function TopBarImpl() {
           <Link
             href="/settings?tab=privacy"
             title="Privacy Mode active — history is not saved"
-            className="hidden items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 md:inline-flex"
+            className="hidden items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 @[880px]/topbar:inline-flex"
           >
             <ShieldAlert className="size-3" />
             <span>Privacy Mode</span>
@@ -401,7 +421,7 @@ function TopBarImpl() {
                 onClick={() => setShortcutsModalOpen(true)}
                 aria-label="Keyboard shortcuts"
                 title="Keyboard shortcuts (?)"
-                className="hidden size-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:inline-flex"
+                className="hidden size-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] @[880px]/topbar:inline-flex"
               >
                 <Keyboard className="size-3.5" />
               </Button>
@@ -424,7 +444,7 @@ function TopBarImpl() {
                 size="sm"
                 aria-label="Inspect session tokens, cost & context window"
                 title="Inspect session tokens, cost & context window"
-                className="hidden h-8 items-center gap-1.5 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] md:inline-flex"
+                className="hidden h-8 items-center gap-1.5 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] @[720px]/topbar:inline-flex"
               />
             }
           >
@@ -495,15 +515,28 @@ function TopBarImpl() {
                     {formatContextTag(safeContextWindow)} ({contextRatio}%)
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                <div
+                  role="progressbar"
+                  aria-label="Thread context window usage"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={contextRatio}
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+                >
                   <div
+                    data-testid="thread-context-fill"
                     className={cn(
                       'h-full rounded-full transition-all',
                       contextRatio > 80
                         ? 'bg-amber-500'
                         : 'bg-[var(--accent-primary)]'
                     )}
-                    style={{ width: `${Math.max(4, contextRatio)}%` }}
+                    style={{
+                      width:
+                        contextRatio <= 0
+                          ? '0%'
+                          : `${Math.min(100, Math.max(4, contextRatio))}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -617,6 +650,7 @@ function TopBarImpl() {
                 variant={isCanvasOpen ? 'secondary' : 'ghost'}
                 size="sm"
                 onClick={toggleCanvas}
+                aria-pressed={isCanvasOpen}
                 aria-label="Toggle Living Canvas"
                 title={canvasTooltipLabel}
                 className={cn(
@@ -633,10 +667,10 @@ function TopBarImpl() {
                 ) : (
                   <PanelRightOpen className="size-4" strokeWidth={1.75} />
                 )}
-                <span className="hidden text-xs lg:inline">Canvas</span>
+                <span className="hidden text-xs @[780px]/topbar:inline">Canvas</span>
                 {hasArtifacts && (
                   <span
-                    aria-label="Active artifact ready in Canvas"
+                    aria-hidden="true"
                     className="size-1.5 rounded-full bg-[var(--accent-primary)]"
                   />
                 )}
@@ -663,7 +697,7 @@ function TopBarImpl() {
               <SignUpButton mode="modal">
                 <Button
                   size="sm"
-                  className="hidden h-8 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] sm:inline-flex"
+                  className="hidden h-8 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] @[700px]/topbar:inline-flex"
                 >
                   Get started
                 </Button>
@@ -675,7 +709,7 @@ function TopBarImpl() {
               appearance={{
                 elements: {
                   userButtonPopoverCard:
-                    'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-[70]',
+                    'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
                 },
               }}
             />

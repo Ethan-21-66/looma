@@ -71,6 +71,11 @@ export type ThreadRow = {
   compare_models: string[];
   handoff_summary: Json | null;
   is_pinned: boolean;
+  system_prompt?: string | null;
+  pinned_context?: Json;
+  deleted_at?: string | null;
+  share_token?: string | null;
+  share_include_attachments?: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -88,6 +93,17 @@ export type MessageRow = {
   citations: Json;
   token_usage: Json | null;
   error_info: Json | null;
+  parent_message_id?: string | null;
+  branch_index?: number;
+  feedback_rating?: number | null;
+  feedback_reason?: string | null;
+  reasoning_text?: string | null;
+  reasoning_ms?: number | null;
+  routed_from?: string | null;
+  routing_reason?: string | null;
+  tool_calls?: Json;
+  latency_ms?: number | null;
+  cost_usd?: number | null;
   created_at: string;
 };
 
@@ -134,7 +150,55 @@ export type PromptPresetRow = {
   title: string;
   prompt_template: string;
   preferred_model: string | null;
+  mode?: ThreadMode;
+  variables?: Json;
+  sort_order?: number;
   created_at: string;
+};
+
+export type ArenaEvalRow = {
+  id: string;
+  user_id: string;
+  thread_id: string | null;
+  compare_group_id: string | null;
+  blind_mode: boolean;
+  winner_model: string | null;
+  judge_model: string | null;
+  judge_scores: Json;
+  notes: string | null;
+  lineup_name: string | null;
+  created_at: string;
+};
+
+export type RoutingLogRow = {
+  id: string;
+  user_id: string;
+  thread_id: string | null;
+  policy: string | null;
+  selected_model: string;
+  reason: string | null;
+  latency_ms: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: number;
+  baseline_cost_usd: number;
+  created_at: string;
+};
+
+export type StudioJobRow = {
+  id: string;
+  user_id: string;
+  provider: string;
+  mode: 't2i' | 'i2v' | 'i2i';
+  prompt: string;
+  settings: Json;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  progress: number;
+  result_url: string | null;
+  error_message: string | null;
+  cost_usd: number | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type CustomProviderRow = {
@@ -257,6 +321,11 @@ export type Database = {
           compare_models?: string[];
           handoff_summary?: Json | null;
           is_pinned?: boolean;
+          system_prompt?: string | null;
+          pinned_context?: Json;
+          deleted_at?: string | null;
+          share_token?: string | null;
+          share_include_attachments?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -270,6 +339,11 @@ export type Database = {
           compare_models?: string[];
           handoff_summary?: Json | null;
           is_pinned?: boolean;
+          system_prompt?: string | null;
+          pinned_context?: Json;
+          deleted_at?: string | null;
+          share_token?: string | null;
+          share_include_attachments?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -290,6 +364,17 @@ export type Database = {
           citations?: Json;
           token_usage?: Json | null;
           error_info?: Json | null;
+          parent_message_id?: string | null;
+          branch_index?: number;
+          feedback_rating?: number | null;
+          feedback_reason?: string | null;
+          reasoning_text?: string | null;
+          reasoning_ms?: number | null;
+          routed_from?: string | null;
+          routing_reason?: string | null;
+          tool_calls?: Json;
+          latency_ms?: number | null;
+          cost_usd?: number | null;
           created_at?: string;
         };
         Update: {
@@ -305,6 +390,17 @@ export type Database = {
           citations?: Json;
           token_usage?: Json | null;
           error_info?: Json | null;
+          parent_message_id?: string | null;
+          branch_index?: number;
+          feedback_rating?: number | null;
+          feedback_reason?: string | null;
+          reasoning_text?: string | null;
+          reasoning_ms?: number | null;
+          routed_from?: string | null;
+          routing_reason?: string | null;
+          tool_calls?: Json;
+          latency_ms?: number | null;
+          cost_usd?: number | null;
           created_at?: string;
         };
         Relationships: [];
@@ -396,6 +492,9 @@ export type Database = {
           title: string;
           prompt_template: string;
           preferred_model?: string | null;
+          mode?: ThreadMode;
+          variables?: Json;
+          sort_order?: number;
           created_at?: string;
         };
         Update: {
@@ -405,7 +504,106 @@ export type Database = {
           title?: string;
           prompt_template?: string;
           preferred_model?: string | null;
+          mode?: ThreadMode;
+          variables?: Json;
+          sort_order?: number;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      arena_evals: {
+        Row: ArenaEvalRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          thread_id?: string | null;
+          compare_group_id?: string | null;
+          blind_mode?: boolean;
+          winner_model?: string | null;
+          judge_model?: string | null;
+          judge_scores?: Json;
+          notes?: string | null;
+          lineup_name?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          thread_id?: string | null;
+          compare_group_id?: string | null;
+          blind_mode?: boolean;
+          winner_model?: string | null;
+          judge_model?: string | null;
+          judge_scores?: Json;
+          notes?: string | null;
+          lineup_name?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      routing_logs: {
+        Row: RoutingLogRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          thread_id?: string | null;
+          policy?: string | null;
+          selected_model: string;
+          reason?: string | null;
+          latency_ms?: number | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          estimated_cost_usd?: number;
+          baseline_cost_usd?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          thread_id?: string | null;
+          policy?: string | null;
+          selected_model?: string;
+          reason?: string | null;
+          latency_ms?: number | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          estimated_cost_usd?: number;
+          baseline_cost_usd?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      studio_jobs: {
+        Row: StudioJobRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          provider?: string;
+          mode: 't2i' | 'i2v' | 'i2i';
+          prompt: string;
+          settings?: Json;
+          status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+          progress?: number;
+          result_url?: string | null;
+          error_message?: string | null;
+          cost_usd?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          provider?: string;
+          mode?: 't2i' | 'i2v' | 'i2i';
+          prompt?: string;
+          settings?: Json;
+          status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+          progress?: number;
+          result_url?: string | null;
+          error_message?: string | null;
+          cost_usd?: number | null;
+          created_at?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };

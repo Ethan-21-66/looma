@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Looma — Multi-Model & Multimodal AI Workspace',
   description:
-    'Adaptive AI workspace uniting Gemini, Claude, GPT-4o, OpenRouter, Kling AI Studio, and Living Canvas.',
+    'Adaptive AI workspace uniting Gemini 4, Claude 5.5, GPT-6, OpenRouter, Kling AI Studio, and Living Canvas.',
 };
 
 export default function RootLayout({
@@ -45,7 +45,12 @@ export default function RootLayout({
           <ClerkProvider appearance={{ theme: shadcn }}>
             <TooltipProvider>
               {children}
-              <Toaster richColors position="bottom-right" />
+              <Toaster
+                richColors
+                position="bottom-right"
+                className="!z-[70]"
+                style={{ zIndex: 70 }}
+              />
             </TooltipProvider>
           </ClerkProvider>
         </ThemeProvider>

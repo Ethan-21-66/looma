@@ -16,6 +16,8 @@ import {
 import { isSupabaseMockMode } from '@/lib/db/env';
 import { ensureThreadExists, saveThreadMessage } from '@/lib/db/queries';
 import { checkRateLimit, recordTokenUsage } from '@/lib/security/rate-limit';
+import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
+import { recordModelCallTrace } from '@/lib/telemetry/tracer';
 import type {
   AttachmentRef,
   CitationRef,
@@ -23,13 +25,19 @@ import type {
   TokenUsage,
 } from '@/types/ai';
 
+const COMPARE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const AttachmentSchema = z.object({
   name: z.string(),
   type: z.string(),
   storagePath: z.string(),
   size: z.number(),
   kind: z.enum(['image', 'document']).optional(),
-  dataUrl: z.string().optional(),
+  dataUrl: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i)
+    .optional(),
   chunkCount: z.number().optional(),
 });
 
@@ -151,6 +159,17 @@ export async function POST(req: Request) {
         error: 'Invalid compare request payload',
         details: err instanceof Error ? err.message : 'Validation failed',
       },
+      { status: 400 }
+    );
+  }
+
+  if (
+    !isSupabaseMockMode() &&
+    body.threadId &&
+    !COMPARE_UUID_REGEX.test(body.threadId)
+  ) {
+    return NextResponse.json(
+      { error: 'Invalid threadId format.' },
       { status: 400 }
     );
   }
@@ -506,20 +525,52 @@ export async function POST(req: Request) {
                   modelId: requestedModelId,
                   usage,
                 });
+                const latencyMs = Date.now() - startedAt;
                 emit({
                   type: 'column-done',
                   modelId: requestedModelId,
                   fallbackUsed: result.fallbackUsed,
-                  latencyMs: Date.now() - startedAt,
+                  latencyMs,
+                });
+                recordModelCallTrace({
+                  userId: effectiveUserId,
+                  threadId: thread.id,
+                  policy: 'compare',
+                  requestedModelId,
+                  selectedModelId: result.modelId,
+                  provider: result.provider,
+                  reason: result.fallbackReason ?? null,
+                  latencyMs,
+                  inputTokens: usage.promptTokens,
+                  outputTokens: usage.completionTokens,
+                  estimatedCostUsd: usage.estimatedCostUsd,
+                  status: 'ok',
                 });
               }
             } catch (err) {
-              emit({
-                type: 'column-error',
-                modelId: requestedModelId,
-                message:
-                  err instanceof Error ? err.message : 'Column stream failed',
-              });
+              if (!req.signal.aborted) {
+                const safeErrMessage = scrubSensitiveString(
+                  err instanceof Error ? err.message : 'Column stream failed'
+                );
+                recordModelCallTrace({
+                  userId: effectiveUserId,
+                  threadId: thread.id,
+                  policy: 'compare',
+                  requestedModelId,
+                  selectedModelId: requestedModelId,
+                  latencyMs: Date.now() - startedAt,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  estimatedCostUsd: 0,
+                  status: 'error',
+                  errorMessage: safeErrMessage,
+                });
+                emit({
+                  type: 'column-error',
+                  modelId: requestedModelId,
+                  message: safeErrMessage,
+                });
+              }
             }
           })
         );

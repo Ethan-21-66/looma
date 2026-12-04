@@ -193,7 +193,7 @@ const DEFAULT_WORKSPACES: WorkspaceItem[] = [
     id: 'ws-general',
     name: 'General',
     icon: 'folder',
-    color: '#6366F1',
+    color: '#E04422',
     systemPrompt: 'Provide clear, well-structured, concise answers.',
     sortOrder: 0,
   },

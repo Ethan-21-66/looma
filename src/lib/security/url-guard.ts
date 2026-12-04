@@ -79,8 +79,12 @@ export function validateProviderBaseUrl(rawUrl: string): UrlValidationResult {
   if (
     BLOCKED_HOSTNAMES.has(hostname) ||
     hostname.endsWith('.internal') ||
+    hostname === '[::1]' ||
+    hostname === '::1' ||
+    hostname.startsWith('[fc') ||
     hostname.startsWith('[fd') ||
     hostname.startsWith('[fe80') ||
+    hostname.startsWith('[::ffff:') ||
     isBlockedPrivateIpv4(hostname)
   ) {
     return {

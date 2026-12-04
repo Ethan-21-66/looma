@@ -26,6 +26,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   type StudioReuseSettings,
   useWorkspaceStore,
 } from '@/stores/useWorkspaceStore';
@@ -245,13 +250,18 @@ function MediaGeneratorFormInner({
       <section
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDropReference}
-        className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+        className="@container/studio space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
       >
         {/* Mode & Aspect Ratios */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 p-0.5">
+          <div
+            role="group"
+            aria-label="Generation mode"
+            className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 p-0.5"
+          >
             <button
               type="button"
+              aria-pressed={mediaType === 'image'}
               onClick={() => setMediaType('image')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
@@ -265,6 +275,7 @@ function MediaGeneratorFormInner({
             </button>
             <button
               type="button"
+              aria-pressed={mediaType === 'video'}
               onClick={() => setMediaType('video')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
@@ -294,8 +305,8 @@ function MediaGeneratorFormInner({
                   className={cn(
                     'rounded-md border px-2 py-1 font-mono text-[11px] transition-colors',
                     selected
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/35'
-                      : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   {ratio}
@@ -306,7 +317,7 @@ function MediaGeneratorFormInner({
         </div>
 
         {/* Model Version, Style, Outputs, Resolution */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 @[520px]/studio:grid-cols-4">
           <label className="space-y-1 text-[11px]">
             <span className="font-mono uppercase tracking-wider text-muted-foreground">
               Model
@@ -400,10 +411,10 @@ function MediaGeneratorFormInner({
                   aria-pressed={duration === sec}
                   onClick={() => setDuration(sec)}
                   className={cn(
-                    'rounded-md border px-2.5 py-1 font-mono text-[11px]',
+                    'rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors',
                     duration === sec
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)]'
-                      : 'border-border text-muted-foreground hover:text-foreground'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   {sec}s
@@ -461,15 +472,23 @@ function MediaGeneratorFormInner({
             Upload Ref
           </Button>
           {sourceImageUrl && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setSourceImageUrl('')}
-              aria-label="Clear reference image"
-            >
-              <X className="size-3.5" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setSourceImageUrl('')}
+                    aria-label="Clear reference image"
+                    title="Clear reference image"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">Clear reference image</TooltipContent>
+            </Tooltip>
           )}
         </div>
 
@@ -514,20 +533,27 @@ function MediaGeneratorFormInner({
                   aria-label="Generation seed"
                   className="h-8 font-mono text-xs"
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Randomize seed"
-                  title="Randomize seed"
-                  onClick={() =>
-                    setSeedText(
-                      String(Math.floor(Math.random() * 999_999) + 1)
-                    )
-                  }
-                >
-                  <Dices className="size-3.5" />
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label="Randomize seed"
+                        title="Randomize seed"
+                        onClick={() =>
+                          setSeedText(
+                            String(Math.floor(Math.random() * 999_999) + 1)
+                          )
+                        }
+                      >
+                        <Dices className="size-3.5" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="top">Randomize seed</TooltipContent>
+                </Tooltip>
               </div>
             </div>
           </div>
@@ -536,6 +562,7 @@ function MediaGeneratorFormInner({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
+            aria-expanded={showAdvanced}
             onClick={() => setShowAdvanced((v) => !v)}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
@@ -547,20 +574,38 @@ function MediaGeneratorFormInner({
             </span>
           </button>
 
-          <Button
-            type="button"
-            onClick={() => void handleGenerate()}
-            disabled={isGenerateDisabled}
-            aria-label={`Generate ${mediaType === 'image' ? 'Image' : 'Video'}`}
-            className="gap-2 bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {submitting ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Sparkles className="size-4" />
-            )}
-            <span>Generate {mediaType === 'image' ? 'Image' : 'Video'}</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className={cn(
+                    'inline-flex',
+                    isGenerateDisabled && 'cursor-not-allowed'
+                  )}
+                >
+                  <Button
+                    type="button"
+                    onClick={() => void handleGenerate()}
+                    disabled={isGenerateDisabled}
+                    aria-label={`Generate ${mediaType === 'image' ? 'Image' : 'Video'}`}
+                    className="gap-2 bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] disabled:pointer-events-none disabled:cursor-not-allowed disabled:border disabled:border-[var(--border-hairline)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--text-muted)] disabled:opacity-45 disabled:shadow-none"
+                  >
+                    {submitting ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-4" />
+                    )}
+                    <span>Generate {mediaType === 'image' ? 'Image' : 'Video'}</span>
+                  </Button>
+                </span>
+              }
+            />
+            <TooltipContent side="top">
+              {isGenerateDisabled
+                ? 'Enter a creative prompt to generate media'
+                : `Generate ${mediaType === 'image' ? 'image' : 'video'}`}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </section>
 
@@ -647,7 +692,14 @@ function MediaGeneratorFormInner({
                     </div>
                   </div>
                   {isActive && (
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      role="progressbar"
+                      aria-label={`Render progress for ${job.prompt.slice(0, 40)}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.max(8, progress))}
+                      className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                    >
                       <div
                         className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
                         style={{ width: `${Math.min(100, Math.max(8, progress))}%` }}

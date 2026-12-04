@@ -53,14 +53,28 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJsonResult] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
+
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  if (!rawJsonResult.ok) {
+    return NextResponse.json(
+      { error: 'Invalid BYOK key payload', details: 'Invalid JSON body' },
+      { status: 400 }
+    );
+  }
+
   let body;
   try {
-    body = SaveKeySchema.parse(await req.json());
+    body = SaveKeySchema.parse(rawJsonResult.data);
   } catch (err) {
     return NextResponse.json(
       {

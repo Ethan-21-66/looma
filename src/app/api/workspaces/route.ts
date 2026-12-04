@@ -12,7 +12,7 @@ import {
 const CreateWorkspaceSchema = z.object({
   name: z.string().min(1).max(50),
   icon: z.string().max(32).default('folder'),
-  color: z.string().max(24).default('#6366F1'),
+  color: z.string().max(24).default('#E04422'),
   systemPrompt: z.string().max(4000).nullable().optional(),
 });
 
@@ -35,15 +35,24 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJson] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
+  if (!rawJson.ok) {
+    return NextResponse.json({ error: 'Invalid workspace payload' }, { status: 400 });
+  }
 
   let parsed: z.infer<typeof CreateWorkspaceSchema>;
   try {
-    parsed = CreateWorkspaceSchema.parse(await req.json());
+    parsed = CreateWorkspaceSchema.parse(rawJson.data);
   } catch (err) {
     return NextResponse.json(
       {
@@ -66,15 +75,27 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const { userId } = await auth();
+  const [{ userId }, rawJson] = await Promise.all([
+    auth(),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
+  if (!rawJson.ok) {
+    return NextResponse.json(
+      { error: 'Invalid workspace update payload' },
+      { status: 400 }
+    );
+  }
 
   let parsed: z.infer<typeof UpdateWorkspaceSchema>;
   try {
-    parsed = UpdateWorkspaceSchema.parse(await req.json());
+    parsed = UpdateWorkspaceSchema.parse(rawJson.data);
   } catch (err) {
     return NextResponse.json(
       {

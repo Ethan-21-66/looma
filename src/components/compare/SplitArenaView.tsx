@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { computeLineDiff } from '@/lib/ai/diff';
-import { getModelById } from '@/lib/ai/registry';
+import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -855,8 +855,11 @@ export function SplitArenaView({
       {/* Parallel Comparison Columns Grid */}
       <div className={cn('grid grid-cols-1 gap-3.5', gridColsClass)}>
         {visibleCols.map((col, idx) => {
-          const model = col.modelId
-            ? getModelById(col.modelId, customModels, liveFetchedModels)
+          const resolvedColModelId = col.modelId
+            ? resolveActiveModelId(col.modelId)
+            : '';
+          const model = resolvedColModelId
+            ? getModelById(resolvedColModelId, customModels, liveFetchedModels)
             : undefined;
           const displayName = getDisplayName(col.modelId, idx);
           const isColError = Boolean(col.isError || col.content.startsWith('Error:'));

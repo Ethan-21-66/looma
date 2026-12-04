@@ -12,7 +12,12 @@ import {
 import { isSupabaseMockMode } from '@/lib/db/env';
 import { ensureThreadExists, saveThreadMessage } from '@/lib/db/queries';
 import { checkRateLimit, recordTokenUsage } from '@/lib/security/rate-limit';
+import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
+import { recordModelCallTrace } from '@/lib/telemetry/tracer';
 import type { AttachmentRef, ChatSSEEvent, CitationRef } from '@/types/ai';
+
+const CHAT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const AttachmentSchema = z.object({
   name: z.string(),
@@ -20,7 +25,10 @@ const AttachmentSchema = z.object({
   storagePath: z.string(),
   size: z.number(),
   kind: z.enum(['image', 'document']).optional(),
-  dataUrl: z.string().optional(),
+  dataUrl: z
+    .string()
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i)
+    .optional(),
   chunkCount: z.number().optional(),
 });
 
@@ -136,6 +144,17 @@ export async function POST(req: Request) {
     );
   }
 
+  if (
+    !isSupabaseMockMode() &&
+    parsedBody.threadId &&
+    !CHAT_UUID_REGEX.test(parsedBody.threadId)
+  ) {
+    return NextResponse.json(
+      { error: 'Invalid threadId format.' },
+      { status: 400 }
+    );
+  }
+
   const lastUserMessage = [...parsedBody.messages]
     .reverse()
     .find((m) => m.role === 'user');
@@ -150,6 +169,10 @@ export async function POST(req: Request) {
     async start(controller) {
       let accumulatedText = '';
       let userSavePromise: Promise<unknown> = Promise.resolve();
+      const startedAt = Date.now();
+      let resolvedModelId = parsedBody.modelId;
+      let resolvedProvider: string | undefined;
+      let resolvedReason: string | undefined;
 
       try {
         // Immediate byte-0 ping transitions client UI into streaming state in <50ms
@@ -237,6 +260,11 @@ export async function POST(req: Request) {
           topP: parsedBody.modelParams?.topP,
           abortSignal: req.signal,
         });
+
+        resolvedModelId = activeStream.modelId;
+        resolvedProvider = activeStream.provider;
+        resolvedReason =
+          activeStream.routingReason ?? activeStream.fallbackReason;
 
         controller.enqueue(
           encoder.encode(
@@ -338,19 +366,50 @@ export async function POST(req: Request) {
               })
             )
           );
+
+          recordModelCallTrace({
+            userId: effectiveUserId,
+            threadId: thread.id,
+            policy: activeStream.routingPolicy ?? parsedBody.routingPolicy ?? 'direct',
+            requestedModelId: parsedBody.modelId,
+            selectedModelId: activeStream.modelId,
+            provider: activeStream.provider,
+            reason: resolvedReason,
+            latencyMs: Date.now() - startedAt,
+            inputTokens: usage.promptTokens,
+            outputTokens: usage.completionTokens,
+            estimatedCostUsd: usage.estimatedCostUsd,
+            status: 'ok',
+          });
         }
       } catch (err) {
         await userSavePromise;
         if (!req.signal.aborted) {
+          const safeErrMessage = scrubSensitiveString(
+            err instanceof Error
+              ? err.message
+              : 'Stream interrupted unexpectedly'
+          );
+          recordModelCallTrace({
+            userId: effectiveUserId,
+            threadId: resolvedThreadKey,
+            policy: parsedBody.routingPolicy ?? 'direct',
+            requestedModelId: parsedBody.modelId,
+            selectedModelId: resolvedModelId,
+            provider: resolvedProvider,
+            latencyMs: Date.now() - startedAt,
+            inputTokens: 0,
+            outputTokens: 0,
+            estimatedCostUsd: 0,
+            status: 'error',
+            errorMessage: safeErrMessage,
+          });
           controller.enqueue(
             encoder.encode(
               formatSseFrame({
                 type: 'error',
                 code: 'STREAM_ERROR',
-                message:
-                  err instanceof Error
-                    ? err.message
-                    : 'Stream interrupted unexpectedly',
+                message: safeErrMessage,
               })
             )
           );

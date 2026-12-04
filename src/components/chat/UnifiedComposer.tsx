@@ -255,6 +255,7 @@ function UnifiedComposerImpl({
   } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
   const [historyCursor, setHistoryCursor] = useState(-1);
   const [variablePreset, setVariablePreset] =
     useState<PromptPresetItem | null>(null);
@@ -441,7 +442,10 @@ function UnifiedComposerImpl({
       .slice(0, 7);
   }, [mentionMatch, composerModels]);
   const showMentionMenu = Boolean(
-    mentionMatch && filteredMentionModels.length > 0 && !showSlashMenu
+    !mentionDismissed &&
+      mentionMatch &&
+      filteredMentionModels.length > 0 &&
+      !showSlashMenu
   );
 
   const resolvedInlineMention = useMemo(
@@ -946,6 +950,7 @@ function UnifiedComposerImpl({
       if (e.key === 'Escape') {
         e.preventDefault();
         setMentionIndex(0);
+        setMentionDismissed(true);
         return;
       }
     }
@@ -1009,25 +1014,27 @@ function UnifiedComposerImpl({
       {/* @-Mention Model Switcher Menu */}
       {showMentionMenu && (
         <div
+          id="composer-mention-listbox"
           role="listbox"
           aria-label="Mention model"
-          className="z-50 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_12px_36px_-6px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.75)]"
+          className="relative z-40 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 opacity-100 shadow-[var(--shadow-popover,0_12px_36px_-6px_rgba(20,20,19,0.2))]"
         >
           <p className="px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Invoke Model Mid-Thread (@mention)
           </p>
           {filteredMentionModels.map((model, idx) => (
             <button
+              id={`composer-mention-option-${idx}`}
               key={model.id}
               type="button"
               role="option"
               aria-selected={idx === mentionIndex}
               onClick={() => handleSelectMention(model)}
               className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
                 idx === mentionIndex
-                  ? 'bg-[var(--bg-subtle)]'
-                  : 'hover:bg-[var(--bg-subtle)]'
+                  ? 'border-[var(--accent-primary)]/40 bg-[var(--bg-subtle)]'
+                  : 'border-transparent hover:bg-[var(--bg-subtle)]'
               )}
             >
               <span className="flex items-center gap-2">
@@ -1152,7 +1159,11 @@ function UnifiedComposerImpl({
       )}
 
       {isListening && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#E04422]/40 bg-[#E04422]/10 px-3 py-1.5 text-xs text-[var(--accent-primary)]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-1.5 text-xs text-[var(--accent-primary)]"
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-3.5 items-center gap-0.5" aria-hidden="true">
               <span
@@ -1196,14 +1207,14 @@ function UnifiedComposerImpl({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'relative rounded-2xl border bg-[var(--bg-surface)] p-3.5 shadow-[0_2px_12px_rgba(20,20,19,0.06)] transition-all focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/20 dark:shadow-[0_4px_20px_rgba(0,0,0,0.45)]',
+          'relative isolate rounded-2xl border bg-[var(--bg-surface)] p-3.5 shadow-[0_2px_12px_rgba(20,20,19,0.06)] transition-all focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/20 dark:shadow-[0_4px_20px_rgba(0,0,0,0.45)]',
           isDragging
             ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/30'
             : 'border-[var(--border-strong)]'
         )}
       >
         {isDragging && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-[var(--bg-surface)] text-sm font-medium text-[var(--accent-primary)]">
+          <div className="absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-2xl bg-[var(--bg-surface)] text-sm font-medium text-[var(--accent-primary)]">
             <UploadCloud className="size-5" />
             <span>Drop PNG/JPEG/WEBP or PDF/CSV/TXT/MD (max 25 MB)</span>
           </div>
@@ -1266,9 +1277,25 @@ function UnifiedComposerImpl({
             if (historyCursor !== -1) setHistoryCursor(-1);
             setSlashIndex(0);
             setMentionIndex(0);
+            setMentionDismissed(false);
             setLocalDraft(next);
             scheduleDraftSync(next);
           }}
+          aria-expanded={showSlashMenu || showMentionMenu}
+          aria-controls={
+            showSlashMenu
+              ? 'composer-slash-listbox'
+              : showMentionMenu
+                ? 'composer-mention-listbox'
+                : undefined
+          }
+          aria-activedescendant={
+            showSlashMenu && filteredSlashCommands.length > 0
+              ? `composer-slash-option-${Math.min(slashIndex, filteredSlashCommands.length - 1)}`
+              : showMentionMenu && filteredMentionModels.length > 0
+                ? `composer-mention-option-${Math.min(mentionIndex, filteredMentionModels.length - 1)}`
+                : undefined
+          }
           onBlur={() => {
             if (syncTimerRef.current !== null) {
               cancelPendingDraftSync();
@@ -1618,7 +1645,7 @@ function UnifiedComposerImpl({
                             ? 'Enter a message or attach a file'
                             : 'Send message (Enter)'
                         }
-                        className="min-h-[44px] min-w-[44px] gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none sm:h-8 sm:min-h-0 sm:min-w-0"
+                        className="min-h-[44px] min-w-[44px] gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:pointer-events-none disabled:cursor-not-allowed disabled:border disabled:border-[var(--border-hairline)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--text-muted)] disabled:opacity-45 disabled:shadow-none sm:h-8 sm:min-h-0 sm:min-w-0"
                       >
                         {isUploading ? (
                           <Loader2 className="size-4 animate-spin" />

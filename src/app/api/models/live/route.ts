@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { isRetiredModelId, MODEL_CATALOG } from '@/lib/ai/registry';
 import { isUsableKey, resolveProviderApiKey } from '@/lib/ai/router';
 import { isSupabaseMockMode } from '@/lib/db/env';
+import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
 import type { LiveFetchedModel } from '@/types/ai';
 
 function isChatOpenAiSlug(id: string): boolean {
@@ -39,8 +40,11 @@ export async function GET() {
       ? (async () => {
           try {
             const res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey.apiKey)}`,
-              { signal: AbortSignal.timeout(8000) }
+              'https://generativelanguage.googleapis.com/v1beta/models',
+              {
+                headers: { 'x-goog-api-key': geminiKey.apiKey },
+                signal: AbortSignal.timeout(8000),
+              }
             );
             if (!res.ok) {
               errors.push(`Gemini models API returned HTTP ${res.status}`);
@@ -233,11 +237,11 @@ export async function GET() {
     {
       models: Array.from(deduped.values()),
       liveKeyUsed: hasLiveKeys,
-      errors,
+      errors: errors.map((msg) => scrubSensitiveString(msg)),
     },
     {
       headers: {
-        'Cache-Control': 'private, max-age=10, stale-while-revalidate=30',
+        'Cache-Control': 'no-store',
       },
     }
   );

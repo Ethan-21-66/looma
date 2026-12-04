@@ -167,8 +167,10 @@ function ProviderStatusPill({
 
 function ModelPickerPopoverImpl({
   onSwitchToStudio,
+  compact = false,
 }: {
   onSwitchToStudio: () => void;
+  compact?: boolean;
 }) {
   const [modelSearch, setModelSearch] = useState('');
   const [providerFilter, setProviderFilter] =
@@ -444,26 +446,45 @@ function ModelPickerPopoverImpl({
   if (mode === 'compare') {
     return (
       <Popover open={modelPopoverOpen} onOpenChange={handlePopoverOpenChange}>
-        <PopoverTrigger
-          render={
-            <Button
-              data-tour="model-picker"
-              variant="outline"
-              size="sm"
-              aria-label="Select compare models"
-              className="h-8 max-w-full gap-2 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+        <Tooltip>
+          <PopoverTrigger
+            render={
+              <TooltipTrigger
+                render={
+                  <Button
+                    data-tour="model-picker"
+                    data-compact={compact ? 'true' : undefined}
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Select compare models (Arena · ${compareModels.length} models)`}
+                    className={cn(
+                      'h-8 max-w-full rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
+                      compact ? 'gap-1.5 px-2.5' : 'gap-2 px-3'
+                    )}
+                  />
+                }
+              />
+            }
+          >
+            <Columns2
+              className="size-3.5 shrink-0 text-[var(--accent-primary)]"
+              strokeWidth={1.75}
             />
-          }
-        >
-          <Columns2
-            className="size-3.5 shrink-0 text-[var(--accent-primary)]"
-            strokeWidth={1.75}
-          />
-          <span className="max-w-[140px] truncate text-xs sm:max-w-[190px]">
+            <span
+              className={
+                compact
+                  ? 'sr-only'
+                  : 'max-w-[140px] truncate text-xs sm:max-w-[190px]'
+              }
+            >
+              Arena · {compareModels.length} models
+            </span>
+            <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+          </PopoverTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
             Arena · {compareModels.length} models
-          </span>
-          <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
-        </PopoverTrigger>
+          </TooltipContent>
+        </Tooltip>
 
         <PopoverContent
           className="w-[calc(100vw-2rem)] p-0 sm:w-[460px]"
@@ -542,40 +563,61 @@ function ModelPickerPopoverImpl({
 
   return (
     <Popover open={modelPopoverOpen} onOpenChange={handlePopoverOpenChange}>
-      <PopoverTrigger
-        render={
-          <Button
-            data-tour="model-picker"
-            variant="outline"
-            size="sm"
-            aria-label="Select AI model"
-            className="h-8 max-w-full gap-2 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
-          />
-        }
-      >
-        {currentModel.isAutoRoute ? (
-          <LoomaMark className="size-3.5 shrink-0 text-[var(--text-primary)]" />
-        ) : (
-          <Image
-            src={currentModel.iconPath}
-            alt={currentModel.provider}
-            width={15}
-            height={15}
-            className="shrink-0"
-          />
-        )}
-        <span className="max-w-[120px] truncate text-xs sm:max-w-[175px]">
-          {currentModel.name}
-        </span>
-        <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)] md:inline-flex">
-          {currentModel.isAutoRoute
-            ? 'AUTO'
-            : currentModel.contextWindow >= 1_000_000
-              ? `${Math.round(currentModel.contextWindow / 1_000_000)}M`
-              : `${Math.round(currentModel.contextWindow / 1000)}K`}
-        </span>
-        <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
-      </PopoverTrigger>
+      <Tooltip>
+        <PopoverTrigger
+          render={
+            <TooltipTrigger
+              render={
+                <Button
+                  data-tour="model-picker"
+                  data-compact={compact ? 'true' : undefined}
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Select AI model (${currentModel.name})`}
+                  className={cn(
+                    'h-8 max-w-full rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
+                    compact ? 'gap-1.5 px-2.5' : 'gap-2 px-3'
+                  )}
+                />
+              }
+            />
+          }
+        >
+          {currentModel.isAutoRoute ? (
+            <LoomaMark className="size-3.5 shrink-0 text-[var(--text-primary)]" />
+          ) : (
+            <Image
+              src={currentModel.iconPath}
+              alt={currentModel.provider}
+              width={15}
+              height={15}
+              className="shrink-0"
+            />
+          )}
+          <span
+            className={
+              compact
+                ? 'sr-only'
+                : 'max-w-[120px] truncate text-xs sm:max-w-[175px]'
+            }
+          >
+            {currentModel.name}
+          </span>
+          {!compact && (
+            <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)] @[740px]/topbar:inline-flex">
+              {currentModel.isAutoRoute
+                ? 'AUTO'
+                : currentModel.contextWindow >= 1_000_000
+                  ? `${Math.round(currentModel.contextWindow / 1_000_000)}M`
+                  : `${Math.round(currentModel.contextWindow / 1000)}K`}
+            </span>
+          )}
+          <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+        </PopoverTrigger>
+        <TooltipContent side="bottom" sideOffset={6}>
+          {currentModel.name} · Switch AI model
+        </TooltipContent>
+      </Tooltip>
 
       <PopoverContent
         className="w-[calc(100vw-2rem)] p-0 sm:w-[480px]"

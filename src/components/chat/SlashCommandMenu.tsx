@@ -67,9 +67,10 @@ export function SlashCommandMenu({
 
   return (
     <div
+      id="composer-slash-listbox"
       role="listbox"
       aria-label="Slash commands"
-      className="z-50 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_12px_36px_-6px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.75)]"
+      className="relative z-40 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 opacity-100 shadow-[var(--shadow-popover,0_12px_36px_-6px_rgba(20,20,19,0.2))]"
     >
       <p className="px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
         Slash Commands
@@ -78,16 +79,17 @@ export function SlashCommandMenu({
         const active = idx === selectedIndex;
         return (
           <button
+            id={`composer-slash-option-${idx}`}
             key={item.cmd}
             type="button"
             role="option"
             aria-selected={active}
             onClick={() => onSelect(item.cmd)}
             className={cn(
-              'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+              'flex w-full items-center justify-between gap-3 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
               active
-                ? 'bg-[var(--bg-subtle)]'
-                : 'hover:bg-[var(--bg-subtle)]'
+                ? 'border-[var(--accent-primary)]/40 bg-[var(--bg-subtle)]'
+                : 'border-transparent hover:bg-[var(--bg-subtle)]'
             )}
           >
             <span className="font-mono font-semibold text-[var(--accent-primary)]">

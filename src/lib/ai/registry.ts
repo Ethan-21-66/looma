@@ -45,10 +45,19 @@ const RETIRED_MODEL_REMAPS: Record<string, string> = {
 
 export function isRetiredModelId(id?: string | null): boolean {
   if (!id) return false;
-  const normalized = id.trim();
-  return (
-    normalized !== 'auto-route' &&
-    Object.prototype.hasOwnProperty.call(RETIRED_MODEL_REMAPS, normalized)
+  const trimmed = id.trim();
+  const baseId = trimmed.includes('/')
+    ? trimmed.slice(trimmed.indexOf('/') + 1)
+    : trimmed;
+  if (
+    trimmed !== 'auto-route' &&
+    (Object.prototype.hasOwnProperty.call(RETIRED_MODEL_REMAPS, trimmed) ||
+      Object.prototype.hasOwnProperty.call(RETIRED_MODEL_REMAPS, baseId))
+  ) {
+    return true;
+  }
+  return /^(gpt-4o(?:$|[-.])|claude-sonnet-4(?:$|[-.])|gemini-(?:2\.5|2\.0|1\.5|1\.0)-|gemini-4-argon)/i.test(
+    baseId
   );
 }
 
