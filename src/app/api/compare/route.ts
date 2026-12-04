@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
 import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
 import { DEFAULT_COMPARE_MODELS, DEFAULT_MODEL_ID } from '@/lib/ai/registry';
+import { resolveOrchestratorExecution } from '@/lib/ai/orchestrator';
 import { streamWithFallback } from '@/lib/ai/router';
 import {
   formatCitationsSystemContext,
@@ -40,6 +41,7 @@ const CompareRequestSchema = z.object({
   compareGroupId: z.string().optional(),
   synthesize: z.boolean().default(false),
   synthesizerModelId: z.string().optional(),
+  orchestratorModelId: z.string().optional(),
   columnResponses: z
     .array(
       z.object({
@@ -151,16 +153,27 @@ export async function POST(req: Request) {
       ),
     ].join('\n\n');
 
+    const orchestratorTarget =
+      body.synthesizerModelId ?? body.orchestratorModelId ?? undefined;
+    const resolvedSynth = await resolveOrchestratorExecution({
+      orchestratorModelId: orchestratorTarget,
+      fallbackModelId: body.models[0] ?? DEFAULT_MODEL_ID,
+      userId: effectiveUserId,
+    });
+    const effectiveSynthesizerId =
+      resolvedSynth?.modelDef.id ?? orchestratorTarget ?? DEFAULT_MODEL_ID;
+
     const [thread, streamResult] = await Promise.all([
       ensureThreadExists({
         threadId: resolvedThreadKey,
         userId: effectiveUserId,
         workspaceId: body.workspaceId ?? null,
-        activeModel: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
+        activeModel: effectiveSynthesizerId,
         mode: 'compare',
       }),
       streamWithFallback({
-        requestedModelId: body.synthesizerModelId ?? DEFAULT_MODEL_ID,
+        requestedModelId: effectiveSynthesizerId,
+        orchestratorModelId: body.orchestratorModelId,
         userId: effectiveUserId,
         systemPrompt:
           'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',

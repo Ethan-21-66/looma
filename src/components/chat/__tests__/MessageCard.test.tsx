@@ -9,7 +9,7 @@ describe('MessageCard', () => {
     threadId: 'thread-1',
     role: 'assistant',
     content: 'Here is a resilient SSE streaming plan.',
-    modelId: 'claude-sonnet-4',
+    modelId: 'claude-sonnet-5-5',
     attachments: [],
     citations: [],
     tokenUsage: {
@@ -19,7 +19,7 @@ describe('MessageCard', () => {
     },
     fallbackInfo: {
       requestedModelId: 'gemini-4-carbon',
-      resolvedModelId: 'claude-sonnet-4',
+      resolvedModelId: 'claude-sonnet-5-5',
       reason: '429 rate limit',
     },
     createdAt: '2026-11-30T12:00:00.000Z',
@@ -38,7 +38,7 @@ describe('MessageCard', () => {
       />
     );
 
-    expect(screen.getByText('Claude Sonnet 4')).toBeInTheDocument();
+    expect(screen.getByText('Claude Sonnet 5.5')).toBeInTheDocument();
     expect(screen.getByText(/fallback/i)).toBeInTheDocument();
     expect(screen.getByText(/65 tok/i)).toBeInTheDocument();
     expect(

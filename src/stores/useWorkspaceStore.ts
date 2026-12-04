@@ -8,6 +8,7 @@ import type { MediaGenerationTask } from '@/lib/ai/kling';
 import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
+  DEFAULT_ORCHESTRATOR_MODEL_ID,
   estimateCostUsd,
   getModelById,
   resolveActiveModelId,
@@ -86,6 +87,7 @@ const DEFAULT_WORKSPACES: WorkspaceItem[] = [
 
 export interface WorkspaceState {
   activeModel: string;
+  orchestratorModel: string;
   compareModels: string[];
   mode: ThreadMode;
   isLeftRailCollapsed: boolean;
@@ -130,6 +132,7 @@ export interface WorkspaceState {
   studioItems: MediaGenerationTask[];
 
   setActiveModel: (modelId: string) => void;
+  setOrchestratorModel: (modelId: string) => void;
   toggleCompareModel: (modelId: string) => void;
   setMode: (mode: ThreadMode) => void;
   toggleLeftRail: () => void;
@@ -325,6 +328,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => ({
       activeModel: DEFAULT_MODEL_ID,
+      orchestratorModel: DEFAULT_ORCHESTRATOR_MODEL_ID,
       compareModels: [...DEFAULT_COMPARE_MODELS],
       mode: 'chat',
       isLeftRailCollapsed: false,
@@ -367,6 +371,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setActiveModel: (modelId) =>
         set({ activeModel: resolveActiveModelId(modelId) }),
+
+      setOrchestratorModel: (modelId) => {
+        const normalized = resolveActiveModelId(modelId);
+        set({ orchestratorModel: normalized });
+        if (typeof fetch === 'function') {
+          void fetch('/api/profile', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orchestratorModel: normalized }),
+          }).catch(() => {});
+        }
+      },
 
       toggleCompareModel: (modelId) =>
         set((state) => {
@@ -530,11 +546,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       hydrateFromServer: async () => {
         try {
-          const [wsRes, modelsRes, threadsRes] = await Promise.all([
+          const [wsRes, modelsRes, threadsRes, profileRes] = await Promise.all([
             fetch('/api/workspaces').catch(() => null),
             fetch('/api/models').catch(() => null),
             fetch('/api/threads').catch(() => null),
+            fetch('/api/profile').catch(() => null),
           ]);
+
+          if (profileRes?.ok) {
+            const pData = (await profileRes.json()) as {
+              orchestratorModel?: string;
+            };
+            if (pData.orchestratorModel) {
+              set({
+                orchestratorModel: resolveActiveModelId(
+                  pData.orchestratorModel
+                ),
+              });
+            }
+          }
 
           if (wsRes?.ok) {
             const wsData = (await wsRes.json()) as {
@@ -1068,6 +1098,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadId,
               previousModelId: prevModel,
               nextModelId: nextModel,
+              orchestratorModelId: get().orchestratorModel,
               messages: messages.map((m) => ({
                 role: m.role,
                 content: m.content,
@@ -1135,6 +1166,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         );
 
         const priorMessages = get().messagesByThread[resolvedThreadId] ?? [];
+        const isFirstTurn = priorMessages.length === 0 && !historyOverride;
         const userMessageId = generateClientUuid();
         const assistantMessageId = generateClientUuid();
         const now = new Date().toISOString();
@@ -1202,6 +1234,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadId: resolvedThreadId,
               workspaceId: get().activeWorkspaceId,
               modelId: targetModelId,
+              orchestratorModelId: get().orchestratorModel,
               messages: payloadMessages,
               attachments,
               tavilyEnabled: get().tavilyEnabled,
@@ -1263,6 +1296,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                           ...m,
                           modelId: event.modelId,
                           autoRouted: Boolean(event.autoRouted),
+                          orchestratedBy: event.orchestratedBy,
                           fallbackInfo,
                         }
                       : m
@@ -1340,6 +1374,36 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   content: extracted.content,
                   promptNote: trimmed.slice(0, 120),
                 });
+              }
+              if (
+                isFirstTurn &&
+                accumulatedText.trim().length > 0 &&
+                typeof fetch === 'function'
+              ) {
+                void fetch('/api/title', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    threadId: resolvedThreadId,
+                    userMessage: trimmed,
+                    assistantMessage: accumulatedText.slice(0, 600),
+                    orchestratorModelId: get().orchestratorModel,
+                    fallbackModelId: resolvedModelId,
+                  }),
+                })
+                  .then((res) => (res?.ok ? res.json() : null))
+                  .then((data: { title?: string } | null) => {
+                    const nextTitle = data?.title?.trim();
+                    if (!nextTitle) return;
+                    set((prev) => ({
+                      threads: prev.threads.map((t) =>
+                        t.id === resolvedThreadId
+                          ? { ...t, title: nextTitle }
+                          : t
+                      ),
+                    }));
+                  })
+                  .catch(() => {});
               }
             }
           };
@@ -1766,7 +1830,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadId,
               compareGroupId,
               synthesize: true,
-              synthesizerModelId: get().activeModel,
+              synthesizerModelId: get().orchestratorModel,
+              orchestratorModelId: get().orchestratorModel,
               columnResponses: columns.map((c) => ({
                 modelId: c.modelId ?? 'unknown',
                 content: c.content,
@@ -1906,6 +1971,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         rehydrated.activeModel = resolveActiveModelId(
           rehydrated.activeModel || DEFAULT_MODEL_ID
         );
+        rehydrated.orchestratorModel = resolveActiveModelId(
+          rehydrated.orchestratorModel || DEFAULT_ORCHESTRATOR_MODEL_ID
+        );
         rehydrated.compareModels = Array.isArray(rehydrated.compareModels)
           ? Array.from(
               new Set(rehydrated.compareModels.map(resolveActiveModelId))
@@ -1957,6 +2025,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
         return {
           activeModel: state.activeModel,
+          orchestratorModel: state.orchestratorModel,
           compareModels: state.compareModels,
           mode: state.mode,
           isLeftRailCollapsed: state.isLeftRailCollapsed,

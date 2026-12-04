@@ -23,7 +23,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { MODEL_CATALOG } from '@/lib/ai/registry';
+import {
+  DEFAULT_ORCHESTRATOR_MODEL_ID,
+  getModelById,
+  MODEL_CATALOG,
+  RECOMMENDED_ORCHESTRATOR_MODEL_IDS,
+} from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -119,6 +124,8 @@ export default function SettingsPage() {
   const {
     activeModel,
     setActiveModel,
+    orchestratorModel,
+    setOrchestratorModel,
     ambientMotion,
     setAmbientMotion,
     customProviders,
@@ -230,7 +237,12 @@ export default function SettingsPage() {
       setSavedKeys((prev) => ({ ...prev, [provider]: data.key! }));
       setKeyInputs((prev) => ({ ...prev, [provider]: '' }));
       await refreshModelsAndProviders();
-      if (provider === 'gemini' || provider === 'openrouter') {
+      if (
+        provider === 'gemini' ||
+        provider === 'openai' ||
+        provider === 'anthropic' ||
+        provider === 'openrouter'
+      ) {
         await fetchLiveModels();
       }
       toast.success(`Encrypted and saved ${provider} BYOK key`);
@@ -311,7 +323,7 @@ export default function SettingsPage() {
           provider: 'custom',
           customBaseUrl: providerBaseUrl,
           rawApiKey: providerApiKey.trim() || undefined,
-          customModelSlug: initialModelSlug.trim() || 'gpt-4o-mini',
+          customModelSlug: initialModelSlug.trim() || 'gpt-6-luna',
         }),
       });
       const result = (await res.json()) as TestConnectionResult;
@@ -421,6 +433,33 @@ export default function SettingsPage() {
       provider: cm.providerName,
     })),
   ];
+
+  const allOrchestratorOptions = [
+    ...MODEL_CATALOG.filter((m) => m.modes.includes('chat') && !m.isAutoRoute),
+    ...customModels.map((cm) => ({
+      id: cm.id,
+      name: cm.displayName,
+      provider: cm.providerName,
+    })),
+    ...liveFetchedModels
+      .filter(
+        (lm) =>
+          !MODEL_CATALOG.some((m) => m.id === lm.id) &&
+          !customModels.some((cm) => cm.id === lm.id)
+      )
+      .map((lm) => ({
+        id: lm.id,
+        name: lm.name,
+        provider: lm.provider,
+      })),
+  ];
+  const resolvedOrchestratorId =
+    orchestratorModel || DEFAULT_ORCHESTRATOR_MODEL_ID;
+  const activeOrchestratorDef = getModelById(
+    resolvedOrchestratorId,
+    customModels,
+    liveFetchedModels
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6">
@@ -601,21 +640,130 @@ export default function SettingsPage() {
         {liveFetchedModels.length > 0 && (
           <div className="mt-4 rounded-xl border border-border bg-background/50 p-3">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Available Live Models ({liveFetchedModels.length})
+              Available Live Models ({liveFetchedModels.length}) — click to select
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {liveFetchedModels.slice(0, 18).map((lm) => (
-                <Badge
-                  key={`${lm.provider}:${lm.id}`}
-                  variant="outline"
-                  className="font-mono text-[10px]"
-                >
-                  {lm.id}
-                </Badge>
-              ))}
+              {liveFetchedModels.slice(0, 24).map((lm) => {
+                const isSelected = activeModel === lm.id;
+                return (
+                  <button
+                    key={`${lm.provider}:${lm.id}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveModel(lm.id);
+                      toast.success(`Switched active model to ${lm.name}`);
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border hover:border-primary/60 hover:bg-muted/50'
+                    )}
+                  >
+                    <span>{lm.id}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
+      </section>
+
+      {/* Orchestration Layer Model Configuration */}
+      <section
+        id="orchestrator"
+        className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-4 text-[var(--accent-primary)]" />
+            <div>
+              <h2 className="text-sm font-semibold">
+                Orchestration Layer Model
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Powers ultra-fast Smart Auto-Route classification, Context Handoff
+                compression, Split-Compare synthesis, Prompt Enhancement, and
+                Auto-Titling.
+              </p>
+            </div>
+          </div>
+          <Badge variant="secondary" className="font-mono text-[10px]">
+            Active: {activeOrchestratorDef?.name ?? resolvedOrchestratorId}
+          </Badge>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-3">
+          {RECOMMENDED_ORCHESTRATOR_MODEL_IDS.map((recId) => {
+            const def = getModelById(recId);
+            if (!def) return null;
+            const selected = resolvedOrchestratorId === def.id;
+            return (
+              <button
+                key={def.id}
+                type="button"
+                onClick={() => {
+                  setOrchestratorModel(def.id);
+                  toast.success(`Orchestration model set to ${def.name}`);
+                }}
+                className={cn(
+                  'flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors',
+                  selected
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                    : 'border-border hover:bg-muted/40'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">{def.name}</span>
+                  {selected && (
+                    <Badge variant="default" className="text-[9px]">
+                      Selected
+                    </Badge>
+                  )}
+                </div>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {def.id}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Recommended · {def.provider}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/50 p-3">
+          <label
+            htmlFor="orchestrator-model-select"
+            className="text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Or choose any built-in, custom, or live-discovered model:
+          </label>
+          <select
+            id="orchestrator-model-select"
+            value={resolvedOrchestratorId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setOrchestratorModel(nextId);
+              const nextDef = getModelById(nextId, customModels, liveFetchedModels);
+              toast.success(
+                `Orchestration model set to ${nextDef?.name ?? nextId}`
+              );
+            }}
+            className="h-8 min-w-[220px] rounded-md border border-border bg-background px-2.5 text-xs"
+          >
+            {allOrchestratorOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.name} ({opt.provider})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <p className="mt-2.5 text-[11px] text-muted-foreground">
+          Automatically falls back to your active or working configured model if
+          the selected orchestrator provider has no saved API key.
+        </p>
       </section>
 
       {/* BYOK Provider Vault with Direct Get API Key Links & Test Connection */}

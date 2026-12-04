@@ -15,6 +15,7 @@ const HandoffRequestSchema = z.object({
   threadId: z.string().min(1),
   previousModelId: z.string().min(1),
   nextModelId: z.string().min(1),
+  orchestratorModelId: z.string().optional(),
   messages: z
     .array(
       z.object({
@@ -89,6 +90,7 @@ export async function POST(req: Request) {
       nextModelId: parsedBody.nextModelId,
       messages: parsedBody.messages,
       previousLedger: parsedBody.previousLedger ?? null,
+      orchestratorModelId: parsedBody.orchestratorModelId,
       userId: effectiveUserId,
     }),
   ]);

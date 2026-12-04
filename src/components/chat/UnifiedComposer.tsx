@@ -164,6 +164,7 @@ function UnifiedComposerImpl({
 
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isEnhancing, setIsEnhancing] = useState(false);
   const [queuedItems, setQueuedItems] = useState<QueuedFileItem[]>([]);
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -177,8 +178,10 @@ function UnifiedComposerImpl({
 
   const {
     activeModel,
+    orchestratorModel,
     compareModels,
     customModels,
+    liveFetchedModels,
     mode,
     tavilyEnabled,
     setDraft,
@@ -196,8 +199,10 @@ function UnifiedComposerImpl({
   } = useWorkspaceStore(
     useShallow((s) => ({
       activeModel: s.activeModel,
+      orchestratorModel: s.orchestratorModel,
       compareModels: s.compareModels,
       customModels: s.customModels,
+      liveFetchedModels: s.liveFetchedModels,
       mode: s.mode,
       tavilyEnabled: s.tavilyEnabled,
       setDraft: s.setDraft,
@@ -308,10 +313,16 @@ function UnifiedComposerImpl({
   const resolvedActiveModel = resolveActiveModelId(
     activeModel || DEFAULT_MODEL_ID
   );
-  const activeModelDef = getModelById(resolvedActiveModel, customModels);
-  const composerModels = getModelsByMode('chat', customModels).filter(
-    (m) => !(mode === 'compare' && m.isAutoRoute)
+  const activeModelDef = getModelById(
+    resolvedActiveModel,
+    customModels,
+    liveFetchedModels
   );
+  const composerModels = getModelsByMode(
+    'chat',
+    customModels,
+    liveFetchedModels
+  ).filter((m) => !(mode === 'compare' && m.isAutoRoute));
 
   const toggleVoiceDictation = () => {
     setSpeechError(null);
@@ -391,11 +402,39 @@ function UnifiedComposerImpl({
     }
   };
 
-  const handleMagicEnhance = () => {
-    if (!value.trim()) return;
-    setPreEnhanceDraft(value);
-    commitDraftImmediately(enhancePromptText(value));
-    toast.success('Prompt structured for higher-precision output');
+  const handleMagicEnhance = async () => {
+    const draft = value.trim();
+    if (!draft || isEnhancing) return;
+    const snapshot = value;
+    setPreEnhanceDraft(snapshot);
+    setIsEnhancing(true);
+
+    try {
+      const res = await fetch('/api/enhance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: snapshot,
+          orchestratorModelId: orchestratorModel,
+          fallbackModelId: resolvedActiveModel,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { enhancedPrompt?: string };
+        if (data.enhancedPrompt?.trim()) {
+          commitDraftImmediately(data.enhancedPrompt.trim());
+          toast.success('Prompt structured via Orchestration Layer');
+          return;
+        }
+      }
+      commitDraftImmediately(enhancePromptText(snapshot));
+      toast.success('Prompt structured for higher-precision output');
+    } catch {
+      commitDraftImmediately(enhancePromptText(snapshot));
+      toast.success('Prompt structured for higher-precision output');
+    } finally {
+      setIsEnhancing(false);
+    }
   };
 
   const handleUndoEnhance = () => {
@@ -815,13 +854,17 @@ function UnifiedComposerImpl({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                disabled={!value.trim()}
-                onClick={handleMagicEnhance}
+                disabled={!value.trim() || isEnhancing}
+                onClick={() => void handleMagicEnhance()}
                 aria-label="Enhance prompt"
-                title="Enhance prompt structure"
+                title="Enhance prompt structure with Orchestration Layer"
                 className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
-                <Wand2 className="size-3.5" strokeWidth={1.75} />
+                {isEnhancing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="size-3.5" strokeWidth={1.75} />
+                )}
               </Button>
             )}
           </div>

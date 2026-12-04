@@ -8,10 +8,10 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 const STARTER_PILLS = [
   {
     id: 'compare-design',
-    label: 'Compare Gemini 4 vs Claude on system design',
+    label: 'Compare Gemini 4 vs Claude 5.5 on system design',
     glyph: ArrowLeftRight,
     prompt:
-      '/compare Compare Gemini 4 Hydrogen vs Claude Sonnet 4 on designing a resilient multi-tenant streaming backend.',
+      '/compare Compare Gemini 4 Hydrogen vs Claude Sonnet 5.5 on designing a resilient multi-tenant streaming backend.',
     mode: 'compare' as const,
     openCanvas: false,
     enableSearch: false,

@@ -31,6 +31,7 @@ export type ProfileRow = {
   avatar_url: string | null;
   onboarding_completed: boolean;
   default_model: string;
+  orchestrator_model: string;
   created_at: string;
   updated_at: string;
 };
@@ -173,6 +174,7 @@ export type Database = {
           avatar_url?: string | null;
           onboarding_completed?: boolean;
           default_model?: string;
+          orchestrator_model?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -183,6 +185,7 @@ export type Database = {
           avatar_url?: string | null;
           onboarding_completed?: boolean;
           default_model?: string;
+          orchestrator_model?: string;
           created_at?: string;
           updated_at?: string;
         };

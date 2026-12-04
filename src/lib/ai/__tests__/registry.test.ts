@@ -18,30 +18,42 @@ describe('AI Model Registry', () => {
     expect(model?.contextWindow).toBe(1_000_000);
   });
 
-  it('includes all active official Gemini models and excludes retired 1.5/2.0/2.5 IDs', () => {
-    const activeGeminiIds = [
+  it('includes all active official Gemini, OpenAI, and Anthropic 5.5 models and excludes retired IDs', () => {
+    const activeIds = [
       'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
-      'gemini-4-argon',
       'gemini-3.8-flash',
       'gemini-3.5-flash-lite',
+      'gpt-6.2-sol',
+      'gpt-6.2-astra',
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-haiku-5-5',
     ];
-    for (const id of activeGeminiIds) {
+    for (const id of activeIds) {
       expect(getModelById(id)).toBeDefined();
     }
 
     const catalogIds = MODEL_CATALOG.map((m) => m.id);
+    expect(catalogIds).not.toContain('gemini-4-argon');
     expect(catalogIds).not.toContain('gemini-2.5-pro');
     expect(catalogIds).not.toContain('gemini-2.5-flash');
     expect(catalogIds).not.toContain('gemini-2.5-flash-lite');
     expect(catalogIds).not.toContain('gemini-2.0-flash');
     expect(catalogIds).not.toContain('gemini-1.5-pro');
+    expect(catalogIds).not.toContain('claude-sonnet-4');
+    expect(catalogIds).not.toContain('gpt-4o');
   });
 
-  it('normalizes retired database model IDs cleanly', () => {
+  it('normalizes retired database model IDs cleanly to active replacements', () => {
     expect(normalizeModelId('gemini-2.5-pro')).toBe('gemini-4-hydrogen');
-    expect(normalizeModelId('gemini-2.5-flash')).toBe('gemini-3.8-flash');
+    expect(normalizeModelId('gemini-2.5-flash')).toBe('gemini-4-hydrogen');
+    expect(normalizeModelId('gemini-4-argon')).toBe('gemini-4-hydrogen');
+    expect(normalizeModelId('claude-sonnet-4')).toBe('gemini-4-hydrogen');
+    expect(normalizeModelId('gpt-4o')).toBe('gemini-4-hydrogen');
     expect(normalizeModelId('auto-route')).toBe('auto');
     expect(normalizeModelId(undefined)).toBe('gemini-4-hydrogen');
   });
@@ -60,7 +72,7 @@ describe('AI Model Registry', () => {
     expect(chatModels.some((m) => m.id === 'gemini-4-hydrogen')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-4-neon')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-4-carbon')).toBe(true);
-    expect(chatModels.some((m) => m.id === 'gemini-4-argon')).toBe(true);
+    expect(chatModels.some((m) => m.id === 'claude-sonnet-5-5')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-3.8-flash')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-3.5-flash-lite')).toBe(true);
     expect(chatModels.some((m) => m.id === 'kling-v1.6')).toBe(false);
@@ -68,9 +80,9 @@ describe('AI Model Registry', () => {
   });
 
   it('resolves non-empty fallback chains for chat models', () => {
-    const chain = getFallbackChain('claude-sonnet-4');
+    const chain = getFallbackChain('claude-sonnet-5-5');
     expect(chain.length).toBeGreaterThan(0);
-    expect(chain.every((m) => m.id !== 'claude-sonnet-4')).toBe(true);
+    expect(chain.every((m) => m.id !== 'claude-sonnet-5-5')).toBe(true);
   });
 
   it('has unique IDs and valid SVG icon paths for all catalog entries', () => {

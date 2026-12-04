@@ -32,8 +32,10 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_MODEL_ID,
+  DEFAULT_ORCHESTRATOR_MODEL_ID,
   getModelById,
   getModelsByMode,
+  RECOMMENDED_ORCHESTRATOR_MODEL_IDS,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
@@ -90,7 +92,7 @@ function getCapabilityTags(model: ModelDefinition): string[] {
     lower.includes('deep') ||
     lower.includes('carbon') ||
     lower.includes('neon') ||
-    lower.includes('argon') ||
+    lower.includes('opus') ||
     lower.includes('r1')
   ) {
     tags.push('Reasoning');
@@ -150,8 +152,10 @@ function TopBarImpl() {
 
   const {
     activeModel,
+    orchestratorModel,
     compareModels,
     customModels,
+    liveFetchedModels,
     connectedProviders,
     mode,
     isCanvasOpen,
@@ -164,6 +168,7 @@ function TopBarImpl() {
     sessionCostUsd,
     sessionUsageByModel,
     switchModelWithHandoff,
+    setOrchestratorModel,
     compressThreadContextNow,
     resetSessionUsage,
     toggleCompareModel,
@@ -174,8 +179,10 @@ function TopBarImpl() {
   } = useWorkspaceStore(
     useShallow((s) => ({
       activeModel: s.activeModel,
+      orchestratorModel: s.orchestratorModel,
       compareModels: s.compareModels,
       customModels: s.customModels,
+      liveFetchedModels: s.liveFetchedModels,
       connectedProviders: s.connectedProviders,
       mode: s.mode,
       isCanvasOpen: s.isCanvasOpen,
@@ -188,6 +195,7 @@ function TopBarImpl() {
       sessionCostUsd: s.sessionCostUsd,
       sessionUsageByModel: s.sessionUsageByModel,
       switchModelWithHandoff: s.switchModelWithHandoff,
+      setOrchestratorModel: s.setOrchestratorModel,
       compressThreadContextNow: s.compressThreadContextNow,
       resetSessionUsage: s.resetSessionUsage,
       toggleCompareModel: s.toggleCompareModel,
@@ -199,12 +207,15 @@ function TopBarImpl() {
   );
 
   const allChatModels = useMemo(
-    () => getModelsByMode('chat', customModels),
-    [customModels]
+    () => getModelsByMode('chat', customModels, liveFetchedModels),
+    [customModels, liveFetchedModels]
   );
   const allSelectableModels = useMemo(
-    () => [...allChatModels, ...getModelsByMode('studio', customModels)],
-    [allChatModels, customModels]
+    () => [
+      ...allChatModels,
+      ...getModelsByMode('studio', customModels, liveFetchedModels),
+    ],
+    [allChatModels, customModels, liveFetchedModels]
   );
   const compareEligibleModels = useMemo(
     () => allChatModels.filter((m) => !m.isAutoRoute),
@@ -215,8 +226,16 @@ function TopBarImpl() {
     activeModel || DEFAULT_MODEL_ID
   );
   const currentModel =
-    getModelById(normalizedActiveModel, customModels) ??
+    getModelById(normalizedActiveModel, customModels, liveFetchedModels) ??
     getModelById(DEFAULT_MODEL_ID)!;
+  const resolvedOrchestratorId = resolveActiveModelId(
+    orchestratorModel || DEFAULT_ORCHESTRATOR_MODEL_ID
+  );
+  const currentOrchestratorDef = getModelById(
+    resolvedOrchestratorId,
+    customModels,
+    liveFetchedModels
+  );
 
   const toFinite = (val: unknown, fallback = 0): number =>
     typeof val === 'number' && Number.isFinite(val) ? val : fallback;
@@ -242,6 +261,7 @@ function TopBarImpl() {
     const filtered = allSelectableModels.filter(
       (m) =>
         !q ||
+        m.id.toLowerCase().includes(q) ||
         m.name.toLowerCase().includes(q) ||
         m.provider.toLowerCase().includes(q) ||
         m.description.toLowerCase().includes(q) ||
@@ -554,7 +574,45 @@ function TopBarImpl() {
                 ))}
               </div>
 
-              <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
+              <div className="space-y-1 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
+                <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1">
+                  <Link
+                    href="/settings#orchestrator"
+                    onClick={() => setModelPopoverOpen(false)}
+                    className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    title="Configure Orchestration Layer Model"
+                  >
+                    <Cpu className="size-3 shrink-0 text-[var(--accent-primary)]" />
+                    <span className="truncate font-medium">
+                      Orchestrator:{' '}
+                      <span className="text-[var(--text-primary)]">
+                        {currentOrchestratorDef?.name ?? resolvedOrchestratorId}
+                      </span>
+                    </span>
+                  </Link>
+                  <select
+                    aria-label="Orchestration Layer Model"
+                    value={resolvedOrchestratorId}
+                    onChange={(e) => setOrchestratorModel(e.target.value)}
+                    className="h-6 max-w-[140px] rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 text-[10px] font-medium text-[var(--text-primary)]"
+                  >
+                    {RECOMMENDED_ORCHESTRATOR_MODEL_IDS.map((recId) => {
+                      const def = getModelById(recId);
+                      return (
+                        <option key={recId} value={recId}>
+                          {def?.name ?? recId}
+                        </option>
+                      );
+                    })}
+                    {!RECOMMENDED_ORCHESTRATOR_MODEL_IDS.includes(
+                      resolvedOrchestratorId as (typeof RECOMMENDED_ORCHESTRATOR_MODEL_IDS)[number]
+                    ) && (
+                      <option value={resolvedOrchestratorId}>
+                        {currentOrchestratorDef?.name ?? resolvedOrchestratorId}
+                      </option>
+                    )}
+                  </select>
+                </div>
                 <Link
                   href="/settings#custom-models"
                   onClick={() => setModelPopoverOpen(false)}

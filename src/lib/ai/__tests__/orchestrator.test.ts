@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  resetMockDbForTests,
+  setMockUserApiKeyForTests,
+} from '@/lib/db/queries';
+import {
+  classifyPromptWithOrchestrator,
+  enhancePromptWithOrchestrator,
+  generateThreadTitleWithOrchestrator,
+  resolveOrchestratorExecution,
+} from '../orchestrator';
+
+describe('Orchestration Layer Model', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    vi.resetModules();
+    resetMockDbForTests();
+    process.env = { ...originalEnv };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it('auto-falls back cleanly when chosen orchestrator provider has no API key', async () => {
+    setMockUserApiKeyForTests('user-orch', 'openai', 'sk-live-openai-test-key-1234');
+
+    const resolved = await resolveOrchestratorExecution({
+      orchestratorModelId: 'gemini-3.5-flash-lite',
+      fallbackModelId: 'gpt-6-luna',
+      userId: 'user-orch',
+    });
+
+    expect(resolved).not.toBeNull();
+    expect(resolved?.modelDef.id).toBe('gpt-6-luna');
+    expect(resolved?.usedFallback).toBe(true);
+    expect(resolved?.reason).toContain('fell back');
+  });
+
+  it('uses chosen orchestrator model directly when its provider key exists', async () => {
+    setMockUserApiKeyForTests(
+      'user-orch',
+      'anthropic',
+      'sk-ant-live-test-key-1234'
+    );
+
+    const resolved = await resolveOrchestratorExecution({
+      orchestratorModelId: 'claude-haiku-5-5',
+      userId: 'user-orch',
+    });
+
+    expect(resolved).not.toBeNull();
+    expect(resolved?.modelDef.id).toBe('claude-haiku-5-5');
+    expect(resolved?.usedFallback).toBe(false);
+  });
+
+  it('classifies prompts quickly with deterministic fallback when offline/unkeyed', async () => {
+    const result = await classifyPromptWithOrchestrator({
+      promptText: 'Debug my React TypeScript custom hook race condition',
+      orchestratorModelId: 'gemini-3.5-flash-lite',
+      availableProviders: new Set(),
+    });
+
+    expect(result.intent).toBe('deep_coding');
+    expect(result.orchestratedBy).toBe('gemini-3.5-flash-lite');
+    expect(result.modelId).toBeTruthy();
+  });
+
+  it('enhances prompts and generates titles deterministically without live keys', async () => {
+    const enhanced = await enhancePromptWithOrchestrator({
+      promptText: 'Compare SQLite WAL mode vs Postgres advisory locks',
+      orchestratorModelId: 'gpt-6-luna',
+    });
+    expect(enhanced.text).toContain('Objective:');
+    expect(enhanced.text).toContain('Requirements:');
+    expect(enhanced.text).toContain('Output Format:');
+
+    const titled = await generateThreadTitleWithOrchestrator({
+      userMessage: 'Implement distributed rate limiting with Redis Lua scripts',
+      orchestratorModelId: 'claude-haiku-5-5',
+    });
+    expect(titled.text.length).toBeGreaterThan(5);
+    expect(titled.text).toContain('Implement distributed rate limiting');
+  });
+});

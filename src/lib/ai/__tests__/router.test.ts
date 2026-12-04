@@ -102,7 +102,7 @@ describe('AI Router & Automatic Fallback', () => {
 
     expect(result.fallbackUsed).toBe(true);
     expect(result.requestedModelId).toBe('gemini-4-hydrogen');
-    expect(result.modelId).toBe('claude-sonnet-4');
+    expect(result.modelId).toBe('claude-sonnet-5-5');
     expect(result.fallbackReason).toContain('429 Too Many Requests');
 
     let fullText = '';

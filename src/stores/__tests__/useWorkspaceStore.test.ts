@@ -7,7 +7,7 @@ describe('useWorkspaceStore', () => {
     localStorage.clear();
     useWorkspaceStore.setState({
       activeModel: DEFAULT_MODEL_ID,
-      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-4'],
+      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,
@@ -20,12 +20,14 @@ describe('useWorkspaceStore', () => {
     });
   });
 
-  it('switches active model and workspace mode', () => {
+  it('switches active model, orchestrator model, and workspace mode', () => {
     const store = useWorkspaceStore.getState();
-    store.setActiveModel('claude-sonnet-4');
+    store.setActiveModel('claude-sonnet-5-5');
+    store.setOrchestratorModel('gpt-6-luna');
     store.setMode('compare');
 
-    expect(useWorkspaceStore.getState().activeModel).toBe('claude-sonnet-4');
+    expect(useWorkspaceStore.getState().activeModel).toBe('claude-sonnet-5-5');
+    expect(useWorkspaceStore.getState().orchestratorModel).toBe('gpt-6-luna');
     expect(useWorkspaceStore.getState().mode).toBe('compare');
   });
 
@@ -55,19 +57,19 @@ describe('useWorkspaceStore', () => {
   it('keeps at least 2 and at most 3 models in compareModels when toggling', () => {
     const store = useWorkspaceStore.getState();
     // Adding a 3rd model succeeds
-    store.toggleCompareModel('gpt-4o');
+    store.toggleCompareModel('gpt-6.2-sol');
     expect(useWorkspaceStore.getState().compareModels).toEqual([
       'gemini-4-hydrogen',
-      'claude-sonnet-4',
-      'gpt-4o',
+      'claude-sonnet-5-5',
+      'gpt-6.2-sol',
     ]);
 
     // Removing back down to 2 succeeds
-    store.toggleCompareModel('gpt-4o');
+    store.toggleCompareModel('gpt-6.2-sol');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
 
     // Attempting to drop below 2 is ignored
-    store.toggleCompareModel('claude-sonnet-4');
+    store.toggleCompareModel('claude-sonnet-5-5');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
   });
 

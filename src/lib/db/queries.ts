@@ -23,6 +23,7 @@ import type {
 import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
+  DEFAULT_ORCHESTRATOR_MODEL_ID,
   normalizeModelId,
 } from '@/lib/ai/registry';
 import { TtlLruCache } from '@/lib/cache/ttl-cache';
@@ -32,7 +33,16 @@ import { createAdminSupabaseClient } from './supabase-admin';
 
 const SERVER_CACHE_TTL_MS = 60_000;
 
+export interface ProfilePreferences {
+  defaultModel: string;
+  orchestratorModel: string;
+}
+
 const bootstrapCache = new TtlLruCache<WorkspaceItem[]>({
+  maxEntries: 500,
+  ttlMs: SERVER_CACHE_TTL_MS,
+});
+const profilePrefsCache = new TtlLruCache<ProfilePreferences>({
   maxEntries: 500,
   ttlMs: SERVER_CACHE_TTL_MS,
 });
@@ -51,6 +61,10 @@ const customProvidersCache = new TtlLruCache<CustomProviderItem[]>({
 
 export function invalidateUserBootstrapCache(userId: string): void {
   bootstrapCache.delete(userId);
+}
+
+export function invalidateProfilePrefsCache(userId: string): void {
+  profilePrefsCache.delete(userId);
 }
 
 export function invalidateUserApiKeyCache(
@@ -716,6 +730,8 @@ export async function upsertProfileAndDefaultWorkspace(
       avatar_url: input.avatarUrl,
       onboarding_completed: existing?.onboarding_completed ?? false,
       default_model: existing?.default_model ?? DEFAULT_MODEL_ID,
+      orchestrator_model:
+        existing?.orchestrator_model ?? DEFAULT_ORCHESTRATOR_MODEL_ID,
       created_at: existing?.created_at ?? now,
       updated_at: now,
     });
@@ -786,6 +802,7 @@ export async function upsertProfileAndDefaultWorkspace(
 
 export async function deleteProfileById(userId: string): Promise<void> {
   invalidateUserBootstrapCache(userId);
+  invalidateProfilePrefsCache(userId);
   invalidateUserApiKeyCache(userId);
   invalidateCustomProviderCaches(userId);
   const admin = createAdminSupabaseClient();
@@ -922,6 +939,7 @@ export async function ensureUserBootstrap(
         avatar_url: null,
         onboarding_completed: false,
         default_model: DEFAULT_MODEL_ID,
+        orchestrator_model: DEFAULT_ORCHESTRATOR_MODEL_ID,
         created_at: now,
         updated_at: now,
       });
@@ -1633,4 +1651,112 @@ export async function getDecryptedCustomProviderKey(
   });
   customKeyCache.set(cacheKey, decrypted);
   return decrypted;
+}
+
+export async function getUserProfilePreferences(
+  userId: string
+): Promise<ProfilePreferences> {
+  const cached = profilePrefsCache.get(userId);
+  if (cached) {
+    return cached;
+  }
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const profile = mockProfiles.get(userId);
+    const prefs: ProfilePreferences = {
+      defaultModel: normalizeModelId(profile?.default_model ?? DEFAULT_MODEL_ID),
+      orchestratorModel: normalizeModelId(
+        profile?.orchestrator_model ?? DEFAULT_ORCHESTRATOR_MODEL_ID
+      ),
+    };
+    profilePrefsCache.set(userId, prefs);
+    return prefs;
+  }
+
+  try {
+    const { data, error } = await admin
+      .from('profiles')
+      .select('default_model, orchestrator_model')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error) {
+      return {
+        defaultModel: DEFAULT_MODEL_ID,
+        orchestratorModel: DEFAULT_ORCHESTRATOR_MODEL_ID,
+      };
+    }
+
+    const prefs: ProfilePreferences = {
+      defaultModel: normalizeModelId(data?.default_model ?? DEFAULT_MODEL_ID),
+      orchestratorModel: normalizeModelId(
+        data?.orchestrator_model ?? DEFAULT_ORCHESTRATOR_MODEL_ID
+      ),
+    };
+    profilePrefsCache.set(userId, prefs);
+    return prefs;
+  } catch {
+    return {
+      defaultModel: DEFAULT_MODEL_ID,
+      orchestratorModel: DEFAULT_ORCHESTRATOR_MODEL_ID,
+    };
+  }
+}
+
+export async function updateUserProfilePreferences(params: {
+  userId: string;
+  defaultModel?: string;
+  orchestratorModel?: string;
+}): Promise<ProfilePreferences> {
+  invalidateProfilePrefsCache(params.userId);
+  const current = await getUserProfilePreferences(params.userId);
+  const nextDefaultModel = params.defaultModel
+    ? normalizeModelId(params.defaultModel.trim())
+    : current.defaultModel;
+  const nextOrchestratorModel = params.orchestratorModel
+    ? normalizeModelId(params.orchestratorModel.trim())
+    : current.orchestratorModel;
+
+  const admin = createAdminSupabaseClient();
+  const now = new Date().toISOString();
+
+  if (!admin || isSupabaseMockMode()) {
+    await ensureUserBootstrap(params.userId);
+    const existing = mockProfiles.get(params.userId);
+    if (existing) {
+      mockProfiles.set(params.userId, {
+        ...existing,
+        default_model: nextDefaultModel,
+        orchestrator_model: nextOrchestratorModel,
+        updated_at: now,
+      });
+    }
+    const updated: ProfilePreferences = {
+      defaultModel: nextDefaultModel,
+      orchestratorModel: nextOrchestratorModel,
+    };
+    profilePrefsCache.set(params.userId, updated);
+    return updated;
+  }
+
+  await ensureUserBootstrap(params.userId);
+  const { error } = await admin
+    .from('profiles')
+    .update({
+      default_model: nextDefaultModel,
+      orchestrator_model: nextOrchestratorModel,
+    })
+    .eq('id', params.userId);
+
+  if (error) {
+    throw new Error(`Failed to update profile preferences: ${error.message}`);
+  }
+
+  const updated: ProfilePreferences = {
+    defaultModel: nextDefaultModel,
+    orchestratorModel: nextOrchestratorModel,
+  };
+  profilePrefsCache.set(params.userId, updated);
+  return updated;
 }

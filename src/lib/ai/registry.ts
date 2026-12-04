@@ -2,6 +2,7 @@ import type {
   AIProvider,
   AttachmentRef,
   CustomModelItem,
+  LiveFetchedModel,
   ModelDefinition,
 } from '@/types/ai';
 import type { ThreadMode } from '@/types/database';
@@ -9,21 +10,37 @@ import type { ThreadMode } from '@/types/database';
 export const AUTO_ROUTE_MODEL_ID = 'auto';
 export const DEFAULT_MODEL_ID = 'gemini-4-hydrogen';
 export const DEFAULT_FAST_GEMINI_MODEL_ID = 'gemini-3.8-flash';
+export const DEFAULT_ORCHESTRATOR_MODEL_ID = 'gemini-3.5-flash-lite';
+export const RECOMMENDED_ORCHESTRATOR_MODEL_IDS = [
+  'gemini-3.5-flash-lite',
+  'gpt-6-luna',
+  'claude-haiku-5-5',
+] as const;
+
 export const DEFAULT_COMPARE_MODELS: [string, string] = [
   'gemini-4-hydrogen',
-  'claude-sonnet-4',
+  'claude-sonnet-5-5',
 ];
 
 const RETIRED_MODEL_REMAPS: Record<string, string> = {
   'auto-route': AUTO_ROUTE_MODEL_ID,
-  'gemini-2.5-pro': 'gemini-4-hydrogen',
-  'gemini-2.5-flash': 'gemini-3.8-flash',
-  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
-  'gemini-2.0-flash': 'gemini-3.8-flash',
-  'gemini-2.0-flash-001': 'gemini-3.8-flash',
-  'gemini-1.5-pro': 'gemini-4-hydrogen',
-  'gemini-1.5-flash': 'gemini-3.8-flash',
-  'gemini-1.5-flash-latest': 'gemini-3.8-flash',
+  'gemini-4-argon': DEFAULT_MODEL_ID,
+  'gemini-2.5-pro': DEFAULT_MODEL_ID,
+  'gemini-2.5-flash': DEFAULT_MODEL_ID,
+  'gemini-2.5-flash-lite': DEFAULT_MODEL_ID,
+  'gemini-2.0-flash': DEFAULT_MODEL_ID,
+  'gemini-2.0-flash-001': DEFAULT_MODEL_ID,
+  'gemini-2.0-flash-lite': DEFAULT_MODEL_ID,
+  'gemini-1.5-pro': DEFAULT_MODEL_ID,
+  'gemini-1.5-flash': DEFAULT_MODEL_ID,
+  'gemini-1.5-flash-latest': DEFAULT_MODEL_ID,
+  'gemini-pro': DEFAULT_MODEL_ID,
+  'gemini-1.0-pro': DEFAULT_MODEL_ID,
+  'claude-sonnet-4': DEFAULT_MODEL_ID,
+  'claude-sonnet-4-5': DEFAULT_MODEL_ID,
+  'claude-3-5-haiku-latest': DEFAULT_MODEL_ID,
+  'gpt-4o': DEFAULT_MODEL_ID,
+  'gpt-4o-mini': DEFAULT_MODEL_ID,
 };
 
 export function isRetiredModelId(id?: string | null): boolean {
@@ -36,7 +53,7 @@ export function isRetiredModelId(id?: string | null): boolean {
 }
 
 /**
- * Maps retired legacy Gemini IDs (or 'auto-route' aliases) to active current model IDs.
+ * Maps retired legacy model IDs (or 'auto-route' aliases) to active current model IDs.
  */
 export function normalizeModelId(id?: string | null): string {
   if (!id || !id.trim()) return DEFAULT_MODEL_ID;
@@ -53,16 +70,17 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     provider: 'gemini',
     iconPath: '/icons/looma.svg',
     contextWindow: 1_000_000,
-    inputCostPer1M: 0.5,
-    outputCostPer1M: 3.0,
+    inputCostPer1M: 0.4,
+    outputCostPer1M: 2.0,
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat'],
     badge: 'Smart',
     description:
-      'Automatically picks the fastest or deepest configured model per prompt.',
+      'Uses the Orchestration Layer Model to route every prompt to the ideal model.',
     isAutoRoute: true,
   },
+  // Google Gemini
   {
     id: 'gemini-4-hydrogen',
     name: 'Gemini 4 Hydrogen',
@@ -76,7 +94,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     modes: ['chat', 'compare'],
     badge: 'Default',
     description:
-      'Fast, default everyday coding, tool calling, and multimodal model.',
+      'Fast default everyday coding, tool calling, and multimodal model.',
   },
   {
     id: 'gemini-4-neon',
@@ -106,22 +124,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     modes: ['chat', 'compare'],
     badge: 'Research',
     description:
-      'Deep verification, rigorous research, and hard analytical reasoning.',
-  },
-  {
-    id: 'gemini-4-argon',
-    name: 'Gemini 4 Argon',
-    provider: 'gemini',
-    iconPath: '/icons/gemini.svg',
-    contextWindow: 1_000_000,
-    inputCostPer1M: 1.25,
-    outputCostPer1M: 7.5,
-    supportsVision: true,
-    supportsStreaming: true,
-    modes: ['chat', 'compare'],
-    badge: 'Frontier',
-    description:
-      'Frontier reasoning optimized for concise, lean high-precision turns.',
+      'Deep frontier reasoning, verification, and rigorous research synthesis.',
   },
   {
     id: 'gemini-3.8-flash',
@@ -135,7 +138,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsStreaming: true,
     modes: ['chat', 'compare'],
     badge: 'Agentic',
-    description: 'High-speed agentic & coding workhorse with 1M context.',
+    description: 'Fast agentic workhorse with 1M context and strong code velocity.',
   },
   {
     id: 'gemini-3.5-flash-lite',
@@ -148,53 +151,59 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat', 'compare'],
-    badge: 'Lite',
-    description: 'Ultra-fast, lowest-cost general multimodal model.',
+    badge: 'Orchestrator',
+    description:
+      'Ultra-fast, lowest-cost routing, handoff, titling, and orchestration.',
   },
+  // OpenAI
   {
-    id: 'claude-sonnet-4',
-    name: 'Claude Sonnet 4',
-    provider: 'anthropic',
-    iconPath: '/icons/anthropic.svg',
-    contextWindow: 200_000,
-    inputCostPer1M: 3.0,
-    outputCostPer1M: 15.0,
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    provider: 'openai',
+    iconPath: '/icons/openai.svg',
+    contextWindow: 400_000,
+    inputCostPer1M: 1.75,
+    outputCostPer1M: 7.0,
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat', 'compare'],
     badge: 'Coding',
-    description: 'Precision software architecture, prose, and artifact editing.',
+    description:
+      'Everyday OpenAI engineering, multi-step agents, and structured tool use.',
   },
   {
-    id: 'claude-3-5-haiku-latest',
-    name: 'Claude 3.5 Haiku',
-    provider: 'anthropic',
-    iconPath: '/icons/anthropic.svg',
-    contextWindow: 200_000,
-    inputCostPer1M: 0.8,
-    outputCostPer1M: 4.0,
-    supportsVision: true,
-    supportsStreaming: true,
-    modes: ['chat', 'compare'],
-    badge: 'Fast',
-    description: 'High-throughput coding assistance and quick summaries.',
-  },
-  {
-    id: 'gpt-4o',
-    name: 'GPT-4o',
+    id: 'gpt-6.2-astra',
+    name: 'GPT-6.2 Astra',
     provider: 'openai',
     iconPath: '/icons/openai.svg',
-    contextWindow: 128_000,
-    inputCostPer1M: 2.5,
-    outputCostPer1M: 10.0,
+    contextWindow: 400_000,
+    inputCostPer1M: 3.5,
+    outputCostPer1M: 14.0,
     supportsVision: true,
     supportsStreaming: true,
     modes: ['chat', 'compare'],
-    description: 'Balanced omni-modal reasoning and tool use.',
+    badge: 'Frontier',
+    description:
+      'Frontier analytical reasoning, system design, and deep problem solving.',
   },
   {
-    id: 'gpt-4o-mini',
-    name: 'GPT-4o Mini',
+    id: 'gpt-6.1-terra',
+    name: 'GPT-6.1 Terra',
+    provider: 'openai',
+    iconPath: '/icons/openai.svg',
+    contextWindow: 256_000,
+    inputCostPer1M: 0.8,
+    outputCostPer1M: 3.2,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Visual',
+    description:
+      'Fast visual analysis, clear prose, and balanced multimodal drafts.',
+  },
+  {
+    id: 'gpt-6-luna',
+    name: 'GPT-6 Luna',
     provider: 'openai',
     iconPath: '/icons/openai.svg',
     contextWindow: 128_000,
@@ -204,8 +213,56 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     supportsStreaming: true,
     modes: ['chat', 'compare'],
     badge: 'Fast',
-    description: 'Cost-efficient multimodal chat and structured extraction.',
+    description:
+      'Ultra-fast classification, routing, and structured orchestration turns.',
   },
+  // Anthropic Claude 5.5 Family (official SDK slugs)
+  {
+    id: 'claude-sonnet-5-5',
+    name: 'Claude Sonnet 5.5',
+    provider: 'anthropic',
+    iconPath: '/icons/anthropic.svg',
+    contextWindow: 200_000,
+    inputCostPer1M: 3.0,
+    outputCostPer1M: 15.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Coding',
+    description:
+      'Precision software architecture, prose craft, and Living Canvas editing.',
+  },
+  {
+    id: 'claude-opus-5-5',
+    name: 'Claude Opus 5.5',
+    provider: 'anthropic',
+    iconPath: '/icons/anthropic.svg',
+    contextWindow: 200_000,
+    inputCostPer1M: 10.0,
+    outputCostPer1M: 30.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Frontier',
+    description:
+      'Deepest Anthropic reasoning for complex audits, research, and refactors.',
+  },
+  {
+    id: 'claude-haiku-5-5',
+    name: 'Claude Haiku 5.5',
+    provider: 'anthropic',
+    iconPath: '/icons/anthropic.svg',
+    contextWindow: 200_000,
+    inputCostPer1M: 0.8,
+    outputCostPer1M: 4.0,
+    supportsVision: true,
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Fast',
+    description:
+      'Near-instant Anthropic coding helper, routing classifier, and summarizer.',
+  },
+  // OpenRouter & Open Weights
   {
     id: 'deepseek/deepseek-r1',
     name: 'DeepSeek R1',
@@ -234,6 +291,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     badge: 'Open',
     description: 'Fast open-weights general assistant via OpenRouter.',
   },
+  // Kling Studio
   {
     id: 'kling-v1.6',
     name: 'Kling v1.6 Studio',
@@ -255,55 +313,86 @@ export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
     'gemini-3.8-flash',
     'gemini-4-neon',
     'gemini-3.5-flash-lite',
-    'claude-sonnet-4',
-    'gpt-4o',
+    'claude-sonnet-5-5',
+    'gpt-6.2-sol',
   ],
   'gemini-4-neon': [
     'gemini-4-hydrogen',
     'gemini-4-carbon',
     'gemini-3.8-flash',
-    'claude-sonnet-4',
+    'claude-sonnet-5-5',
+    'gpt-6.2-astra',
   ],
   'gemini-4-carbon': [
-    'gemini-4-argon',
     'gemini-4-neon',
     'gemini-4-hydrogen',
-    'claude-sonnet-4',
-  ],
-  'gemini-4-argon': [
-    'gemini-4-carbon',
-    'gemini-4-hydrogen',
-    'gemini-3.8-flash',
-    'gpt-4o',
+    'claude-opus-5-5',
+    'gpt-6.2-astra',
   ],
   'gemini-3.8-flash': [
     'gemini-4-hydrogen',
     'gemini-3.5-flash-lite',
     'gemini-4-neon',
-    'gpt-4o-mini',
+    'gpt-6-luna',
+    'claude-haiku-5-5',
   ],
   'gemini-3.5-flash-lite': [
     'gemini-3.8-flash',
     'gemini-4-hydrogen',
-    'gpt-4o-mini',
+    'gpt-6-luna',
+    'claude-haiku-5-5',
   ],
-  'claude-sonnet-4': ['gemini-4-neon', 'gemini-4-hydrogen', 'gpt-4o'],
-  'claude-3-5-haiku-latest': [
+  'gpt-6.2-sol': [
+    'gpt-6.1-terra',
+    'gpt-6.2-astra',
+    'gemini-4-hydrogen',
+    'claude-sonnet-5-5',
+  ],
+  'gpt-6.2-astra': [
+    'gpt-6.2-sol',
+    'gemini-4-carbon',
+    'claude-opus-5-5',
+    'gemini-4-neon',
+  ],
+  'gpt-6.1-terra': [
+    'gpt-6.2-sol',
+    'gpt-6-luna',
+    'gemini-4-hydrogen',
+    'claude-sonnet-5-5',
+  ],
+  'gpt-6-luna': [
+    'gpt-6.1-terra',
+    'gpt-6.2-sol',
+    'gemini-3.5-flash-lite',
+    'claude-haiku-5-5',
+  ],
+  'claude-sonnet-5-5': [
+    'claude-opus-5-5',
+    'claude-haiku-5-5',
+    'gemini-4-neon',
+    'gpt-6.2-sol',
+  ],
+  'claude-opus-5-5': [
+    'claude-sonnet-5-5',
+    'gemini-4-carbon',
+    'gpt-6.2-astra',
+  ],
+  'claude-haiku-5-5': [
+    'claude-sonnet-5-5',
     'gemini-3.8-flash',
-    'claude-sonnet-4',
-    'gpt-4o-mini',
+    'gpt-6-luna',
   ],
-  'gpt-4o': ['gemini-4-hydrogen', 'gemini-4-neon', 'claude-sonnet-4'],
-  'gpt-4o-mini': ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-4o'],
   'deepseek/deepseek-r1': [
+    'meta-llama/llama-3.3-70b-instruct',
     'gemini-4-carbon',
     'gemini-4-neon',
-    'claude-sonnet-4',
+    'claude-sonnet-5-5',
   ],
   'meta-llama/llama-3.3-70b-instruct': [
+    'deepseek/deepseek-r1',
     'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
-    'gpt-4o-mini',
+    'gpt-6-luna',
   ],
   'kling-v1.6': [],
 };
@@ -329,9 +418,33 @@ export function customModelToDefinition(item: CustomModelItem): ModelDefinition 
   };
 }
 
+export function liveModelToDefinition(live: LiveFetchedModel): ModelDefinition {
+  const iconPathByProvider: Record<LiveFetchedModel['provider'], string> = {
+    gemini: '/icons/gemini.svg',
+    openai: '/icons/openai.svg',
+    anthropic: '/icons/anthropic.svg',
+    openrouter: '/icons/openrouter.svg',
+  };
+  return {
+    id: live.id,
+    name: live.name,
+    provider: live.provider,
+    iconPath: iconPathByProvider[live.provider],
+    contextWindow: live.contextWindow || 128_000,
+    inputCostPer1M: 0,
+    outputCostPer1M: 0,
+    supportsVision: live.provider !== 'openrouter',
+    supportsStreaming: true,
+    modes: ['chat', 'compare'],
+    badge: 'Live',
+    description: `Live discovered ${live.provider} endpoint (${live.id}).`,
+  };
+}
+
 export function getModelById(
   modelId: string,
-  customModels: CustomModelItem[] = []
+  customModels: CustomModelItem[] = [],
+  liveModels: LiveFetchedModel[] = []
 ): ModelDefinition | undefined {
   const builtin = MODEL_CATALOG.find((model) => model.id === modelId);
   if (builtin) return builtin;
@@ -339,19 +452,36 @@ export function getModelById(
   const custom = customModels.find(
     (item) => item.id === modelId || item.modelSlug === modelId
   );
-  return custom ? customModelToDefinition(custom) : undefined;
+  if (custom) return customModelToDefinition(custom);
+
+  const live = liveModels.find((item) => item.id === modelId);
+  return live ? liveModelToDefinition(live) : undefined;
 }
 
 export function getModelsByMode(
   mode: ThreadMode,
-  customModels: CustomModelItem[] = []
+  customModels: CustomModelItem[] = [],
+  liveModels: LiveFetchedModel[] = []
 ): ModelDefinition[] {
   const builtin = MODEL_CATALOG.filter(
     (model) =>
       model.modes.includes(mode) && !(mode === 'compare' && model.isAutoRoute)
   );
   if (mode === 'studio') return builtin;
-  return [...builtin, ...customModels.map(customModelToDefinition)];
+
+  const seen = new Set(builtin.map((m) => m.id));
+  const mergedLive = liveModels
+    .filter((lm) => !seen.has(lm.id) && !isRetiredModelId(lm.id))
+    .map((lm) => {
+      seen.add(lm.id);
+      return liveModelToDefinition(lm);
+    });
+
+  return [
+    ...builtin,
+    ...mergedLive,
+    ...customModels.map(customModelToDefinition),
+  ];
 }
 
 export function getFallbackChain(modelId: string): ModelDefinition[] {
@@ -361,8 +491,8 @@ export function getFallbackChain(modelId: string): ModelDefinition[] {
     DEFAULT_FAST_GEMINI_MODEL_ID,
     'gemini-4-neon',
     'gemini-3.5-flash-lite',
-    'claude-sonnet-4',
-    'gpt-4o',
+    'claude-sonnet-5-5',
+    'gpt-6.2-sol',
   ];
   return fallbackIds
     .map((id) => getModelById(id))
@@ -371,33 +501,18 @@ export function getFallbackChain(modelId: string): ModelDefinition[] {
     );
 }
 
-export function selectSmartRouteModel(params: {
-  promptText: string;
-  attachments?: AttachmentRef[];
+export type SmartRouteIntent =
+  | 'vision_multimodal'
+  | 'deep_coding'
+  | 'research_proof'
+  | 'quick_qa'
+  | 'general';
+
+export function selectModelForIntent(params: {
+  intent: SmartRouteIntent;
   availableProviders?: Set<AIProvider>;
 }): { modelId: string; reason: string } {
-  const trimmed = params.promptText.trim();
-  const lower = trimmed.toLowerCase();
-  const hasImages = (params.attachments ?? []).some((att) =>
-    att.type.startsWith('image/')
-  );
   const available = params.availableProviders;
-
-  const isComplexCodingOrDesign =
-    trimmed.length > 320 ||
-    trimmed.includes('```') ||
-    /\b(architect|architecture|refactor|debug|typescript|sql|algorithm|compare|design|system diagram|optimize)\b/.test(
-      lower
-    );
-
-  const isDeepResearchOrProof =
-    /\b(verify|verification|proof|math|theorem|research|deep dive|tradeoff|audit)\b/.test(
-      lower
-    );
-
-  const isShortSimplePrompt =
-    trimmed.length < 120 && !hasImages && !isComplexCodingOrDesign && !isDeepResearchOrProof;
-
   const pickAvailable = (
     preferredOrder: string[],
     fallbackId: string
@@ -412,53 +527,95 @@ export function selectSmartRouteModel(params: {
     return fallbackId;
   };
 
-  if (hasImages) {
-    return {
-      modelId: pickAvailable(
-        ['gemini-4-hydrogen', 'gemini-4-neon', 'gpt-4o', 'claude-sonnet-4'],
-        'gemini-4-hydrogen'
-      ),
-      reason: 'Selected Gemini 4 Hydrogen for multimodal image understanding.',
-    };
+  switch (params.intent) {
+    case 'vision_multimodal':
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-hydrogen', 'gpt-6.1-terra', 'claude-sonnet-5-5', 'gemini-4-neon'],
+          'gemini-4-hydrogen'
+        ),
+        reason: 'Routed to multimodal vision model.',
+      };
+    case 'deep_coding':
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-hydrogen'],
+          'gemini-4-neon'
+        ),
+        reason: 'Routed for complex software engineering and design.',
+      };
+    case 'research_proof':
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-carbon', 'claude-opus-5-5', 'gpt-6.2-astra', 'deepseek/deepseek-r1'],
+          'gemini-4-carbon'
+        ),
+        reason: 'Routed for deep frontier reasoning and verification.',
+      };
+    case 'quick_qa':
+      return {
+        modelId: pickAvailable(
+          ['gemini-3.5-flash-lite', 'gpt-6-luna', 'claude-haiku-5-5', 'gemini-3.8-flash'],
+          'gemini-3.5-flash-lite'
+        ),
+        reason: 'Routed for sub-second low-cost answer.',
+      };
+    default:
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-hydrogen', 'gpt-6.1-terra', 'claude-sonnet-5-5', 'gemini-3.8-flash'],
+          'gemini-4-hydrogen'
+        ),
+        reason: 'Routed for balanced everyday productivity.',
+      };
   }
+}
 
-  if (isComplexCodingOrDesign) {
-    return {
-      modelId: pickAvailable(
-        ['gemini-4-neon', 'claude-sonnet-4', 'gemini-4-hydrogen', 'gpt-4o'],
-        'gemini-4-neon'
-      ),
-      reason: 'Selected Gemini 4 Neon for complex code and system design.',
-    };
-  }
+export function selectSmartRouteModel(params: {
+  promptText: string;
+  attachments?: AttachmentRef[];
+  availableProviders?: Set<AIProvider>;
+}): { modelId: string; reason: string; intent: SmartRouteIntent } {
+  const trimmed = params.promptText.trim();
+  const lower = trimmed.toLowerCase();
+  const hasImages = (params.attachments ?? []).some((att) =>
+    att.type.startsWith('image/')
+  );
 
-  if (isDeepResearchOrProof) {
-    return {
-      modelId: pickAvailable(
-        ['gemini-4-carbon', 'gemini-4-argon', 'deepseek/deepseek-r1', 'claude-sonnet-4'],
-        'gemini-4-carbon'
-      ),
-      reason: 'Selected Gemini 4 Carbon for deep verification and research.',
-    };
-  }
+  const isComplexCodingOrDesign =
+    trimmed.length > 320 ||
+    trimmed.includes('```') ||
+    /\b(architect|architecture|refactor|debug|typescript|sql|algorithm|compare|design|system diagram|optimize)\b/.test(
+      lower
+    );
 
-  if (isShortSimplePrompt) {
-    return {
-      modelId: pickAvailable(
-        ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-4o-mini', 'claude-3-5-haiku-latest'],
-        'gemini-3.5-flash-lite'
-      ),
-      reason: 'Selected Gemini 3.5 Flash-Lite for ultra-fast response.',
-    };
-  }
+  const isDeepResearchOrProof =
+    /\b(verify|verification|proof|math|theorem|research|deep dive|tradeoff|audit)\b/.test(
+      lower
+    );
 
-  return {
-    modelId: pickAvailable(
-      ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gpt-4o-mini', 'claude-sonnet-4'],
-      'gemini-4-hydrogen'
-    ),
-    reason: 'Selected Gemini 4 Hydrogen for balanced everyday tasks.',
-  };
+  const isShortSimplePrompt =
+    trimmed.length < 120 &&
+    !hasImages &&
+    !isComplexCodingOrDesign &&
+    !isDeepResearchOrProof;
+
+  const intent: SmartRouteIntent = hasImages
+    ? 'vision_multimodal'
+    : isComplexCodingOrDesign
+      ? 'deep_coding'
+      : isDeepResearchOrProof
+        ? 'research_proof'
+        : isShortSimplePrompt
+          ? 'quick_qa'
+          : 'general';
+
+  const picked = selectModelForIntent({
+    intent,
+    availableProviders: params.availableProviders,
+  });
+
+  return { ...picked, intent };
 }
 
 export function estimateCostUsd(

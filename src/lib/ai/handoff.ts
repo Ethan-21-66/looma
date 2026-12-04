@@ -1,12 +1,7 @@
-import { Output, generateText } from 'ai';
 import { z } from 'zod';
 import type { HandoffLedger } from '@/types/ai';
-import { DEFAULT_MODEL_ID, getModelById } from './registry';
-import {
-  type RouterMessage,
-  buildLanguageModel,
-  resolveProviderApiKey,
-} from './router';
+import { runOrchestratorJson } from './orchestrator';
+import type { RouterMessage } from './router';
 
 export const HandoffLedgerPayloadSchema = z.object({
   goal: z.string().min(1),
@@ -116,18 +111,10 @@ export async function generateHandoffLedger(params: {
   nextModelId: string;
   messages: RouterMessage[];
   previousLedger?: HandoffLedger | null;
+  orchestratorModelId?: string | null;
   userId?: string | null;
 }): Promise<HandoffLedger> {
-  const summarizerModel =
-    getModelById(params.previousModelId) ??
-    getModelById(DEFAULT_MODEL_ID)!;
-
-  const resolvedKey = await resolveProviderApiKey(
-    summarizerModel.provider,
-    params.userId
-  );
-
-  if (!resolvedKey || params.messages.length === 0) {
+  if (params.messages.length === 0) {
     return buildDeterministicHandoffLedger({
       previousModelId: params.previousModelId,
       messages: params.messages,
@@ -141,11 +128,15 @@ export async function generateHandoffLedger(params: {
       .map((m) => `${m.role.toUpperCase()}: ${m.content}`)
       .join('\n\n');
 
-    const { output } = await generateText({
-      model: buildLanguageModel(summarizerModel, resolvedKey.apiKey),
-      output: Output.object({ schema: HandoffLedgerPayloadSchema }),
-      system:
+    const result = await runOrchestratorJson({
+      orchestratorModelId: params.orchestratorModelId,
+      fallbackModelId: params.previousModelId,
+      userId: params.userId,
+      schema: HandoffLedgerPayloadSchema,
+      systemPrompt: [
         'Compress this conversation into a concise, lossless state ledger so a different AI model can continue seamlessly.',
+        'Return strict JSON matching {"goal":string,"decisions":string[],"constraints":string[],"currentState":string,"openQuestions":string[]}.',
+      ].join(' '),
       prompt: [
         params.previousLedger
           ? `Prior Ledger: ${JSON.stringify(params.previousLedger)}`
@@ -155,10 +146,19 @@ export async function generateHandoffLedger(params: {
       ]
         .filter(Boolean)
         .join('\n\n'),
+      maxOutputTokens: 900,
     });
 
+    if (!result) {
+      return buildDeterministicHandoffLedger({
+        previousModelId: params.previousModelId,
+        messages: params.messages,
+        previousLedger: params.previousLedger,
+      });
+    }
+
     return {
-      ...output,
+      ...result.data,
       lastModelId: params.previousModelId,
       updatedAt: new Date().toISOString(),
     };

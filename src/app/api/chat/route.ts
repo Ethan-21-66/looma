@@ -28,6 +28,7 @@ const ChatRequestSchema = z.object({
   threadId: z.string().min(1).optional(),
   workspaceId: z.string().optional(),
   modelId: z.string().min(1).default(DEFAULT_MODEL_ID),
+  orchestratorModelId: z.string().optional(),
   messages: z
     .array(
       z.object({
@@ -189,6 +190,7 @@ export async function POST(req: Request) {
 
         const activeStream = await streamWithFallback({
           requestedModelId: parsedBody.modelId,
+          orchestratorModelId: parsedBody.orchestratorModelId,
           userId: effectiveUserId,
           systemPrompt: systemPromptSections.join('\n\n'),
           messages: parsedBody.messages,
@@ -206,6 +208,7 @@ export async function POST(req: Request) {
               fallbackUsed: activeStream.fallbackUsed,
               fallbackReason: activeStream.fallbackReason,
               autoRouted: activeStream.autoRouted,
+              orchestratedBy: activeStream.orchestratedBy,
               keySource: activeStream.keySource,
             })
           )

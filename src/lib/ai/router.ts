@@ -12,6 +12,7 @@ import type {
   AIProvider,
   AttachmentRef,
   CustomModelItem,
+  LiveFetchedModel,
   ModelDefinition,
   TokenUsage,
 } from '@/types/ai';
@@ -25,9 +26,9 @@ import {
   getFallbackChain,
   getModelById,
   isRetiredModelId,
+  liveModelToDefinition,
   MODEL_CATALOG,
   normalizeModelId,
-  selectSmartRouteModel,
 } from './registry';
 
 export interface RouterMessage {
@@ -47,6 +48,7 @@ export interface StreamExecutionResult {
   fallbackUsed: boolean;
   fallbackReason?: string;
   autoRouted?: boolean;
+  orchestratedBy?: string;
   keySource: 'byok' | 'env' | 'mock';
   textStream: AsyncIterable<string>;
   getUsage: () => Promise<TokenUsage>;
@@ -195,6 +197,7 @@ export function buildLanguageModel(
         name: 'openrouter',
         apiKey,
         baseURL: 'https://openrouter.ai/api/v1',
+        includeUsage: true,
       });
       return openrouter.chatModel(modelDef.id);
     }
@@ -208,6 +211,7 @@ export function buildLanguageModel(
         name: modelDef.customProviderName || 'custom',
         apiKey: apiKey || 'looma-local-key',
         baseURL: modelDef.customBaseUrl,
+        includeUsage: true,
       });
       return customProvider.chatModel(modelDef.customModelSlug);
     }
@@ -653,8 +657,33 @@ async function resolveCustomModels(
   }
 }
 
+function inferLiveModelFromSlug(rawId: string): ModelDefinition | undefined {
+  const id = rawId.trim();
+  if (!id || id.startsWith('custom:') || id === 'auto' || id === 'auto-route') {
+    return undefined;
+  }
+  let provider: LiveFetchedModel['provider'] | null = null;
+  if (id.includes('/')) {
+    provider = 'openrouter';
+  } else if (id.startsWith('gemini-')) {
+    provider = 'gemini';
+  } else if (id.startsWith('claude-')) {
+    provider = 'anthropic';
+  } else if (/^(gpt-|o1|o3|o4|chatgpt-)/i.test(id)) {
+    provider = 'openai';
+  }
+  if (!provider) return undefined;
+  return liveModelToDefinition({
+    id,
+    name: id,
+    provider,
+    contextWindow: provider === 'gemini' ? 1_000_000 : 200_000,
+  });
+}
+
 export async function streamWithFallback(options: {
   requestedModelId: string;
+  orchestratorModelId?: string | null;
   userId?: string | null;
   systemPrompt?: string;
   messages: RouterMessage[];
@@ -679,18 +708,24 @@ export async function streamWithFallback(options: {
 
   let effectiveRequestedId = rawRequested;
   let autoRouted = false;
+  let orchestratedBy: string | undefined;
   let modelRemapReason: string | undefined;
 
   if (isAutoRequested && availableProviders) {
     const lastPrompt =
       [...options.messages].reverse().find((m) => m.role === 'user')?.content ??
       '';
-    const picked = selectSmartRouteModel({
+    const { classifyPromptWithOrchestrator } = await import('./orchestrator');
+    const picked = await classifyPromptWithOrchestrator({
       promptText: lastPrompt,
       attachments: options.attachments,
       availableProviders,
+      orchestratorModelId: options.orchestratorModelId,
+      userId: options.userId,
+      abortSignal: options.abortSignal,
     });
     effectiveRequestedId = picked.modelId;
+    orchestratedBy = picked.orchestratedBy;
     autoRouted = true;
   } else if (isRetiredModelId(rawRequested)) {
     const remappedId = normalizeModelId(rawRequested);
@@ -699,7 +734,9 @@ export async function streamWithFallback(options: {
     effectiveRequestedId = remappedId;
   }
 
-  const exactModel = getModelById(effectiveRequestedId, customModels);
+  const exactModel =
+    getModelById(effectiveRequestedId, customModels) ??
+    inferLiveModelFromSlug(effectiveRequestedId);
   if (!exactModel && !modelRemapReason) {
     modelRemapReason = `Model "${rawRequested}" is not available in the active catalog; fell back to ${getModelById(DEFAULT_MODEL_ID)?.name ?? DEFAULT_MODEL_ID}.`;
   }
@@ -802,6 +839,7 @@ export async function streamWithFallback(options: {
         provider: candidate.provider,
         fallbackUsed,
         autoRouted,
+        orchestratedBy,
         fallbackReason: fallbackUsed
           ? sanitizeProviderError(errors.join('; ')) ||
             `Primary model ${options.requestedModelId} unavailable`
@@ -831,14 +869,17 @@ export async function streamWithFallback(options: {
       attachments: options.attachments,
       abortSignal: options.abortSignal,
     });
+    const withOrchestrator: StreamExecutionResult = orchestratedBy
+      ? { ...mock, orchestratedBy }
+      : mock;
     if (modelRemapReason) {
       return {
-        ...mock,
+        ...withOrchestrator,
         fallbackUsed: true,
         fallbackReason: modelRemapReason,
       };
     }
-    return mock;
+    return withOrchestrator;
   }
 
   throw new Error(
@@ -935,7 +976,7 @@ export async function testProviderConnection(params: {
 
     if (params.provider === 'custom') {
       const baseUrl = params.customBaseUrl;
-      const slug = params.customModelSlug || 'gpt-4o-mini';
+      const slug = params.customModelSlug || 'gpt-6-luna';
       if (!baseUrl) {
         throw new Error('Custom provider base URL is required.');
       }
@@ -953,6 +994,7 @@ export async function testProviderConnection(params: {
         name: 'custom-test',
         apiKey: key,
         baseURL: baseUrl,
+        includeUsage: true,
       }).chatModel(slug);
 
       const streamRes = streamText({
@@ -976,10 +1018,10 @@ export async function testProviderConnection(params: {
     // OpenAI, Anthropic, or OpenRouter lightweight probe
     const probeModelId =
       params.provider === 'anthropic'
-        ? 'claude-3-5-haiku-latest'
+        ? 'claude-haiku-5-5'
         : params.provider === 'openrouter'
           ? 'meta-llama/llama-3.3-70b-instruct'
-          : 'gpt-4o-mini';
+          : 'gpt-6-luna';
     const modelDef = getModelById(probeModelId)!;
     const resolved = params.rawApiKey?.trim()
       ? { apiKey: params.rawApiKey.trim() }

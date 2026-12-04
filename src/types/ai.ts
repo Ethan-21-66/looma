@@ -11,7 +11,7 @@ export type AIProvider =
 export interface LiveFetchedModel {
   id: string;
   name: string;
-  provider: 'gemini' | 'openrouter';
+  provider: 'gemini' | 'openai' | 'anthropic' | 'openrouter';
   contextWindow: number;
 }
 
@@ -111,6 +111,7 @@ export interface UnifiedMessage {
   content: string;
   modelId: string | null;
   autoRouted?: boolean;
+  orchestratedBy?: string;
   isError?: boolean;
   compareGroupId?: string | null;
   isSynthesized?: boolean;
@@ -153,6 +154,7 @@ export type ChatSSEEvent =
       fallbackUsed: boolean;
       fallbackReason?: string;
       autoRouted?: boolean;
+      orchestratedBy?: string;
       keySource: 'byok' | 'env' | 'mock';
     }
   | {

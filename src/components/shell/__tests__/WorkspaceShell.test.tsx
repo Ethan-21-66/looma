@@ -39,7 +39,7 @@ describe('WorkspaceShell', () => {
   beforeEach(() => {
     useWorkspaceStore.setState({
       activeModel: 'gemini-4-hydrogen',
-      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-4'],
+      compareModels: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
       mode: 'chat',
       isLeftRailCollapsed: false,
       isCanvasOpen: false,

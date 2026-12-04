@@ -59,7 +59,7 @@ describe('Lossless Context Handoff', () => {
 
     const ledger = await generateHandoffLedger({
       previousModelId: 'gemini-4-carbon',
-      nextModelId: 'claude-sonnet-4',
+      nextModelId: 'claude-sonnet-5-5',
       messages: [
         { role: 'user', content: 'Architect the billing webhook.' },
         { role: 'assistant', content: 'Verified Svix signature headers.' },

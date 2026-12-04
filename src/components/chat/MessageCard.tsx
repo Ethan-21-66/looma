@@ -60,12 +60,14 @@ function MessageCardImpl({
   const [editDraft, setEditDraft] = useState(message.content);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
-  const { customModels, openOrCreateArtifact } = useWorkspaceStore(
-    useShallow((s) => ({
-      customModels: s.customModels,
-      openOrCreateArtifact: s.openOrCreateArtifact,
-    }))
-  );
+  const { customModels, liveFetchedModels, openOrCreateArtifact } =
+    useWorkspaceStore(
+      useShallow((s) => ({
+        customModels: s.customModels,
+        liveFetchedModels: s.liveFetchedModels,
+        openOrCreateArtifact: s.openOrCreateArtifact,
+      }))
+    );
 
   useEffect(() => {
     return () => {
@@ -84,11 +86,20 @@ function MessageCardImpl({
     ? resolveActiveModelId(message.modelId)
     : null;
   const modelDef = resolvedMsgModelId
-    ? getModelById(resolvedMsgModelId, customModels)
+    ? getModelById(resolvedMsgModelId, customModels, liveFetchedModels)
     : undefined;
-  const regenerateModels = getModelsByMode('chat', customModels).filter(
-    (m) => !m.isAutoRoute
-  );
+  const orchestratorDef = message.orchestratedBy
+    ? getModelById(
+        resolveActiveModelId(message.orchestratedBy),
+        customModels,
+        liveFetchedModels
+      )
+    : undefined;
+  const regenerateModels = getModelsByMode(
+    'chat',
+    customModels,
+    liveFetchedModels
+  ).filter((m) => !m.isAutoRoute);
   const totalTokens = message.tokenUsage
     ? message.tokenUsage.promptTokens + message.tokenUsage.completionTokens
     : 0;
@@ -233,8 +244,15 @@ function MessageCardImpl({
           </span>
 
           {message.autoRouted && (
-            <span className="inline-flex items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-              Auto-Route → {modelDef?.name ?? message.modelId ?? 'Smart'}
+            <span
+              title={
+                orchestratorDef
+                  ? `Routed by Orchestration Layer (${orchestratorDef.name})`
+                  : 'Routed by Orchestration Layer'
+              }
+              className="inline-flex items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+            >
+              Orchestrator → {modelDef?.name ?? message.modelId ?? 'Smart'}
             </span>
           )}
 
