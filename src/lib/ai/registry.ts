@@ -598,24 +598,80 @@ export type SmartRouteIntent =
   | 'quick_qa'
   | 'general';
 
+export type RoutingPolicy =
+  | 'best_quality'
+  | 'fastest'
+  | 'cheapest'
+  | 'privacy_first';
+
 export function selectModelForIntent(params: {
   intent: SmartRouteIntent;
+  routingPolicy?: RoutingPolicy;
   availableProviders?: Set<AIProvider>;
+  customModels?: CustomModelItem[];
 }): { modelId: string; reason: string } {
   const available = params.availableProviders;
+  const policy = params.routingPolicy ?? 'best_quality';
+
   const pickAvailable = (
     preferredOrder: string[],
     fallbackId: string
   ): string => {
+    if (policy === 'privacy_first' && params.customModels && params.customModels.length > 0) {
+      const enabledCustom = params.customModels.find((item) => item.isEnabled);
+      if (enabledCustom) return enabledCustom.id;
+    }
     if (!available || available.size === 0) return preferredOrder[0] ?? fallbackId;
     for (const candidateId of preferredOrder) {
-      const def = getModelById(candidateId);
+      const def = getModelById(candidateId, params.customModels);
       if (def && available.has(def.provider)) {
         return def.id;
       }
     }
     return fallbackId;
   };
+
+  if (policy === 'fastest') {
+    const fastestByIntent: Record<SmartRouteIntent, string[]> = {
+      vision_multimodal: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gpt-6-luna'],
+      deep_coding: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'claude-haiku-5-5'],
+      research_proof: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gpt-6-luna'],
+      quick_qa: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+      general: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+    };
+    return {
+      modelId: pickAvailable(fastestByIntent[params.intent], 'gemini-3.8-flash'),
+      reason: 'Fastest latency policy',
+    };
+  }
+
+  if (policy === 'cheapest') {
+    const cheapestByIntent: Record<SmartRouteIntent, string[]> = {
+      vision_multimodal: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+      deep_coding: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'deepseek/deepseek-r1'],
+      research_proof: ['deepseek/deepseek-r1', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+      quick_qa: ['gemini-3.5-flash-lite', 'gpt-6-luna', 'claude-haiku-5-5'],
+      general: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+    };
+    return {
+      modelId: pickAvailable(cheapestByIntent[params.intent], 'gemini-3.5-flash-lite'),
+      reason: 'Cheapest token-cost policy',
+    };
+  }
+
+  if (policy === 'privacy_first') {
+    const privacyOrder =
+      params.intent === 'deep_coding' || params.intent === 'research_proof'
+        ? ['claude-sonnet-5-5', 'claude-opus-5-5', 'gemini-4-neon']
+        : ['claude-haiku-5-5', 'claude-sonnet-5-5', 'gemini-3.8-flash'];
+    const hasCustom = Boolean(params.customModels?.some((item) => item.isEnabled));
+    return {
+      modelId: pickAvailable(privacyOrder, 'claude-sonnet-5-5'),
+      reason: hasCustom
+        ? 'Privacy-first local/custom endpoint'
+        : 'Privacy-first zero-training API tier',
+    };
+  }
 
   switch (params.intent) {
     case 'vision_multimodal':
@@ -624,7 +680,7 @@ export function selectModelForIntent(params: {
           ['gemini-4-hydrogen', 'gpt-6.1-terra', 'claude-sonnet-5-5', 'gemini-4-neon'],
           'gemini-4-hydrogen'
         ),
-        reason: 'Routed to multimodal vision model.',
+        reason: 'Multimodal vision analysis',
       };
     case 'deep_coding':
       return {
@@ -632,7 +688,7 @@ export function selectModelForIntent(params: {
           ['gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-hydrogen'],
           'gemini-4-neon'
         ),
-        reason: 'Routed for complex software engineering and design.',
+        reason: 'Complex engineering & debugging',
       };
     case 'research_proof':
       return {
@@ -640,7 +696,7 @@ export function selectModelForIntent(params: {
           ['gemini-4-carbon', 'claude-opus-5-5', 'gpt-6.2-astra', 'deepseek/deepseek-r1'],
           'gemini-4-carbon'
         ),
-        reason: 'Routed for deep frontier reasoning and verification.',
+        reason: 'Deep reasoning & verification',
       };
     case 'quick_qa':
       return {
@@ -648,7 +704,7 @@ export function selectModelForIntent(params: {
           ['gemini-3.5-flash-lite', 'gpt-6-luna', 'claude-haiku-5-5', 'gemini-3.8-flash'],
           'gemini-3.5-flash-lite'
         ),
-        reason: 'Routed for sub-second low-cost answer.',
+        reason: 'Fast lightweight Q&A',
       };
     default:
       return {
@@ -656,7 +712,7 @@ export function selectModelForIntent(params: {
           ['gemini-4-hydrogen', 'gpt-6.1-terra', 'claude-sonnet-5-5', 'gemini-3.8-flash'],
           'gemini-4-hydrogen'
         ),
-        reason: 'Routed for balanced everyday productivity.',
+        reason: 'Balanced everyday reasoning',
       };
   }
 }
@@ -664,7 +720,9 @@ export function selectModelForIntent(params: {
 export function selectSmartRouteModel(params: {
   promptText: string;
   attachments?: AttachmentRef[];
+  routingPolicy?: RoutingPolicy;
   availableProviders?: Set<AIProvider>;
+  customModels?: CustomModelItem[];
 }): { modelId: string; reason: string; intent: SmartRouteIntent } {
   const trimmed = params.promptText.trim();
   const lower = trimmed.toLowerCase();
@@ -702,7 +760,9 @@ export function selectSmartRouteModel(params: {
 
   const picked = selectModelForIntent({
     intent,
+    routingPolicy: params.routingPolicy,
     availableProviders: params.availableProviders,
+    customModels: params.customModels,
   });
 
   return { ...picked, intent };

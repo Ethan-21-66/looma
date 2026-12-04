@@ -1505,7 +1505,7 @@ function UnifiedComposerImpl({
               <DropdownMenuContent align="end" side="top" className="w-64">
                 <DropdownMenuLabel>
                   {mode === 'compare'
-                    ? `Toggle Arena Models (${compareModels.length}/3)`
+                    ? `Toggle Arena Models (${compareModels.length}/4 · Pick up to 4)`
                     : 'Active Chat Model'}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />

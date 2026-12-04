@@ -1,10 +1,25 @@
 'use client';
 
-import { Code2, FileText, GitBranch, Layers, Sparkles, X } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Code2,
+  FileCode2,
+  FilePlus2,
+  FileText,
+  GitBranch,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -26,18 +41,64 @@ const SAMPLE_ARTIFACT = `<!DOCTYPE html>
   </body>
 </html>`;
 
-function CanvasBody({ onClose }: { onClose: () => void }) {
+function CanvasBody({
+  onClose,
+  isFullscreen,
+  onToggleFullscreen,
+}: {
+  onClose: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+}) {
   const {
     artifactsById,
     activeArtifactId,
+    canvasConsoleLogs,
     setActiveArtifactId,
     openOrCreateArtifact,
+    selectArtifactFile,
+    setArtifactFiles,
+    clearCanvasConsoleLogs,
   } = useWorkspaceStore();
+
+  const [isConsoleOpen, setIsConsoleOpen] = useState(false);
+  const [newFileName, setNewFileName] = useState('');
+  const [isAddingFile, setIsAddingFile] = useState(false);
 
   const artifacts = Object.values(artifactsById);
   const activeArtifact = activeArtifactId
     ? artifactsById[activeArtifactId]
     : artifacts[artifacts.length - 1];
+
+  const files = activeArtifact?.files ?? [];
+  const errorCount = (canvasConsoleLogs ?? []).filter(
+    (entry) => entry.level === 'error'
+  ).length;
+
+  const handleAddFile = () => {
+    if (!activeArtifact) return;
+    const clean = newFileName.trim();
+    if (!clean) return;
+    const existing = activeArtifact.files ?? [];
+    if (existing.some((f) => f.path === clean)) {
+      selectArtifactFile(activeArtifact.id, clean);
+      setNewFileName('');
+      setIsAddingFile(false);
+      return;
+    }
+    const ext = clean.split('.').pop()?.toLowerCase() ?? 'txt';
+    const nextFiles = [
+      ...existing,
+      {
+        path: clean,
+        language: ext,
+        content: `/* ${clean} */\n`,
+      },
+    ];
+    setArtifactFiles(activeArtifact.id, nextFiles, clean);
+    setNewFileName('');
+    setIsAddingFile(false);
+  };
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-surface)]/98 text-[var(--text-primary)]">
@@ -57,6 +118,21 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
 
         <div className="flex items-center gap-1">
           {activeArtifact && <ExportMenu artifact={activeArtifact} />}
+          {onToggleFullscreen && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit full screen' : 'Full screen canvas'}
+              title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="size-4" />
+              ) : (
+                <Maximize2 className="size-4" />
+              )}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -69,7 +145,7 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {/* Artifact Switcher Tabs (if multiple artifacts exist) */}
+      {/* Artifact Switcher Tabs */}
       {artifacts.length > 1 && (
         <div className="flex gap-1 overflow-x-auto border-b border-border bg-muted/30 px-3 py-1.5">
           {artifacts.map((art) => (
@@ -89,23 +165,85 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
-      {/* Content */}
-      <ScrollArea className="flex-1 p-4">
-        {activeArtifact ? (
-          <div className="space-y-4">
-            <LocalErrorBoundary
-              title="Artifact Preview Fallback"
-              description="This HTML, code, or Mermaid preview encountered a rendering issue."
+      {/* Multi-file Tree Bar */}
+      {activeArtifact && (
+        <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-1.5">
+          {files.map((file) => {
+            const active =
+              (activeArtifact.activeFilePath ?? files[0]?.path) === file.path;
+            return (
+              <button
+                key={file.path}
+                type="button"
+                onClick={() => selectArtifactFile(activeArtifact.id, file.path)}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[11px] transition-colors',
+                  active
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-strong)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                <FileCode2 className="size-3 text-[var(--accent-primary)]" />
+                <span>{file.path}</span>
+              </button>
+            );
+          })}
+
+          {isAddingFile ? (
+            <div className="flex items-center gap-1">
+              <input
+                value={newFileName}
+                onChange={(e) => setNewFileName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddFile();
+                  if (e.key === 'Escape') setIsAddingFile(false);
+                }}
+                placeholder="styles.css"
+                aria-label="New file path"
+                className="h-5 w-24 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 font-mono text-[10px]"
+              />
+              <Button
+                type="button"
+                size="xs"
+                onClick={handleAddFile}
+                className="h-5 px-1.5 text-[10px]"
+              >
+                Add
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsAddingFile(true)}
+              title="Add file to multi-file artifact"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
-              <CanvasPreview artifact={activeArtifact} />
-            </LocalErrorBoundary>
+              <FilePlus2 className="size-3" />
+              <span>File</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Full-Height Content Stage */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+        {activeArtifact ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
+            <div className="flex min-h-[380px] flex-1 flex-col">
+              <LocalErrorBoundary
+                title="Artifact Preview Fallback"
+                description="This HTML, code, or Mermaid preview encountered a rendering issue."
+              >
+                <CanvasPreview artifact={activeArtifact} />
+              </LocalErrorBoundary>
+            </div>
             <VersionSlider artifact={activeArtifact} />
             <LocalErrorBoundary title="Canvas Editor Fallback">
               <CanvasEditor artifact={activeArtifact} />
             </LocalErrorBoundary>
           </div>
         ) : (
-          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/40 p-6 text-center">
+          <div className="flex min-h-[360px] flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/40 p-6 text-center">
             <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Sparkles className="size-5" />
             </div>
@@ -130,7 +268,7 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
               </div>
               <div className="col-span-2 flex items-center gap-1.5 rounded-lg border border-border bg-card p-2">
                 <FileText className="size-3.5 text-primary" />
-                <span>1-Click Google Docs Export</span>
+                <span>1-Click Google Docs, ZIP &amp; Share Export</span>
               </div>
             </div>
 
@@ -152,7 +290,74 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         )}
-      </ScrollArea>
+      </div>
+
+      {/* Console & Error Output Panel */}
+      <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55">
+        <div className="flex items-center justify-between px-3 py-1.5">
+          <button
+            type="button"
+            onClick={() => setIsConsoleOpen((v) => !v)}
+            className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <Terminal className="size-3.5 text-[var(--accent-primary)]" />
+            <span>Console ({(canvasConsoleLogs ?? []).length})</span>
+            {errorCount > 0 && (
+              <span className="rounded bg-destructive/15 px-1 font-mono text-[10px] text-destructive">
+                {errorCount} err
+              </span>
+            )}
+            <ChevronDown
+              className={cn(
+                'size-3 transition-transform',
+                !isConsoleOpen && '-rotate-90'
+              )}
+            />
+          </button>
+
+          {(canvasConsoleLogs ?? []).length > 0 && (
+            <button
+              type="button"
+              onClick={clearCanvasConsoleLogs}
+              aria-label="Clear console output"
+              className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <Trash2 className="size-3" />
+              Clear
+            </button>
+          )}
+        </div>
+
+        {isConsoleOpen && (
+          <div className="max-h-36 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-[11px]">
+            {(canvasConsoleLogs ?? []).length === 0 ? (
+              <div className="text-[var(--text-muted)]">
+                No console messages or runtime errors captured from preview.
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {canvasConsoleLogs.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={cn(
+                      'break-words',
+                      entry.level === 'error' && 'text-destructive',
+                      entry.level === 'warn' &&
+                        'text-amber-600 dark:text-amber-400',
+                      entry.level === 'log' && 'text-[var(--text-secondary)]'
+                    )}
+                  >
+                    <span className="mr-1.5 uppercase opacity-60">
+                      [{entry.level}]
+                    </span>
+                    {entry.message}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -160,16 +365,65 @@ function CanvasBody({ onClose }: { onClose: () => void }) {
 export function LivingCanvas() {
   const { isCanvasOpen, setCanvasOpen } = useWorkspaceStore();
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const [widthPx, setWidthPx] = useState(460);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const draggingRef = useRef(false);
+
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      draggingRef.current = true;
+      const startX = e.clientX;
+      const startWidth = widthPx;
+
+      const onMove = (moveEvent: PointerEvent) => {
+        if (!draggingRef.current) return;
+        const delta = startX - moveEvent.clientX;
+        const clamped = Math.min(860, Math.max(360, startWidth + delta));
+        setWidthPx(clamped);
+      };
+
+      const onUp = () => {
+        draggingRef.current = false;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [widthPx]
+  );
 
   return (
     <>
-      {/* Desktop Slide-Over Pane */}
+      {/* Desktop Slide-Over / Resizable / Full-Screen Pane */}
       {isCanvasOpen && !isMobile && (
         <aside
           aria-label="Living Canvas drawer"
-          className="hidden h-full w-[400px] shrink-0 border-l border-border xl:w-[460px] md:block"
+          style={isFullscreen ? undefined : { width: `${widthPx}px` }}
+          className={cn(
+            'relative hidden h-full shrink-0 border-l border-border md:block',
+            isFullscreen && 'fixed inset-0 z-50 w-screen border-l-0'
+          )}
         >
-          <CanvasBody onClose={() => setCanvasOpen(false)} />
+          {!isFullscreen && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize canvas drawer"
+              onPointerDown={handleResizePointerDown}
+              className="absolute top-0 bottom-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35"
+            />
+          )}
+          <CanvasBody
+            onClose={() => {
+              setIsFullscreen(false);
+              setCanvasOpen(false);
+            }}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+          />
         </aside>
       )}
 

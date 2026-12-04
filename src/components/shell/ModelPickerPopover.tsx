@@ -47,8 +47,20 @@ import type {
   AIProvider,
   ModelDefinition,
   ProviderAvailabilityStatus,
+  RoutingPolicy,
 } from '@/types/ai';
 import { LoomaMark } from './LoomaMark';
+
+const ROUTING_POLICY_OPTIONS: Array<{
+  value: RoutingPolicy;
+  label: string;
+  hint: string;
+}> = [
+  { value: 'best_quality', label: 'Best Quality', hint: 'Balanced intent match' },
+  { value: 'fastest', label: 'Fastest', hint: 'Lowest latency' },
+  { value: 'cheapest', label: 'Cheapest', hint: 'Minimal cost' },
+  { value: 'privacy_first', label: 'Privacy-First', hint: 'Local / zero-retention' },
+];
 
 const PROVIDER_GROUP_ORDER: Array<{
   key: 'auto' | AIProvider;
@@ -161,6 +173,7 @@ function ModelPickerPopoverImpl({
   const [modelSearch, setModelSearch] = useState('');
   const [providerFilter, setProviderFilter] =
     useState<ProviderFilterKey>('all');
+  const [showRoutingLog, setShowRoutingLog] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [statusNowMs, setStatusNowMs] = useState<number>(() => Date.now());
 
@@ -180,11 +193,17 @@ function ModelPickerPopoverImpl({
     favoriteModels,
     recentModels,
     rateLimitedUntilByProvider,
+    routingPolicy,
+    routingLogs,
+    savedCompareLineups,
     mode,
     switchModelWithHandoff,
     setOrchestratorModel,
+    setRoutingPolicy,
+    clearRoutingLogs,
     toggleFavoriteModel,
     toggleCompareModel,
+    applyCompareLineup,
   } = useWorkspaceStore(
     useShallow((s) => ({
       activeModel: s.activeModel,
@@ -196,11 +215,17 @@ function ModelPickerPopoverImpl({
       favoriteModels: s.favoriteModels,
       recentModels: s.recentModels,
       rateLimitedUntilByProvider: s.rateLimitedUntilByProvider,
+      routingPolicy: s.routingPolicy,
+      routingLogs: s.routingLogs,
+      savedCompareLineups: s.savedCompareLineups,
       mode: s.mode,
       switchModelWithHandoff: s.switchModelWithHandoff,
       setOrchestratorModel: s.setOrchestratorModel,
+      setRoutingPolicy: s.setRoutingPolicy,
+      clearRoutingLogs: s.clearRoutingLogs,
       toggleFavoriteModel: s.toggleFavoriteModel,
       toggleCompareModel: s.toggleCompareModel,
+      applyCompareLineup: s.applyCompareLineup,
     }))
   );
 
@@ -444,13 +469,27 @@ function ModelPickerPopoverImpl({
           className="w-[calc(100vw-2rem)] p-0 sm:w-[460px]"
           align="start"
         >
-          <div className="border-b border-[var(--border-hairline)] px-3.5 py-2.5">
+          <div className="space-y-2 border-b border-[var(--border-hairline)] px-3.5 py-2.5">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span>Split Arena Lineup (select 2–3)</span>
+              <span>Split Arena Lineup (pick up to 4)</span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                {compareModels.length}/3 active
+                {compareModels.length}/4 active
               </span>
             </div>
+            {(savedCompareLineups ?? []).length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {(savedCompareLineups ?? []).map((lineup) => (
+                  <button
+                    key={lineup.id}
+                    type="button"
+                    onClick={() => applyCompareLineup(lineup.id)}
+                    className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/40 hover:text-[var(--text-primary)]"
+                  >
+                    {lineup.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="max-h-80 overflow-y-auto p-1.5">
             {compareEligibleModels.map((model) => {
@@ -581,9 +620,110 @@ function ModelPickerPopoverImpl({
               );
             })}
           </div>
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div
+              role="group"
+              aria-label="Auto-route policy"
+              className="flex flex-wrap items-center gap-1"
+            >
+              <span className="mr-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                Policy:
+              </span>
+              {ROUTING_POLICY_OPTIONS.map((opt) => {
+                const activePolicy = (routingPolicy ?? 'best_quality') === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    title={opt.hint}
+                    onClick={() => setRoutingPolicy(opt.value)}
+                    className={cn(
+                      'rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                      activePolicy
+                        ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRoutingLog((prev) => !prev)}
+              className={cn(
+                'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                showRoutingLog
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              Routing Log ({(routingLogs ?? []).length})
+            </button>
+          </div>
         </div>
 
-        {/* Model List */}
+        {showRoutingLog ? (
+          <div className="max-h-96 overflow-y-auto bg-[var(--bg-surface)] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Smart Routing Log
+                </div>
+                <div className="font-mono text-[11px] tabular-nums text-[var(--status-live)]">
+                  $
+                  {(routingLogs ?? [])
+                    .reduce((sum, entry) => sum + (entry.estimatedSavingsUsd ?? 0), 0)
+                    .toFixed(4)}{' '}
+                  est. saved vs flagship baseline
+                </div>
+              </div>
+              {(routingLogs ?? []).length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearRoutingLogs}
+                  className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  Clear log
+                </button>
+              )}
+            </div>
+            {(routingLogs ?? []).length === 0 ? (
+              <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                Send prompts with Auto-Route selected to inspect routing choices and cost savings.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {(routingLogs ?? []).slice(0, 20).map((entry) => {
+                  const def = getModelById(entry.selectedModelId, customModels);
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-2 text-[11px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {def?.name ?? entry.selectedModelId}
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--status-live)]">
+                          −${entry.estimatedSavingsUsd.toFixed(4)}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                        {entry.reason} ·{' '}
+                        <span className="uppercase">{entry.policy.replace('_', ' ')}</span>
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-muted)]">
+                        “{entry.promptPreview}”
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="max-h-96 overflow-y-auto bg-[var(--bg-surface)] p-2">
           {showQuickSections && favoriteModelDefs.length > 0 && (
             <div className="mb-2 border-b border-[var(--border-hairline)] pb-2">
@@ -660,6 +800,7 @@ function ModelPickerPopoverImpl({
             ))
           )}
         </div>
+        )}
 
         {/* Solid Footer: Orchestration Layer & Settings Link */}
         <div className="space-y-1 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2">

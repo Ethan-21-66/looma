@@ -4,7 +4,13 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
-import type { MediaGenerationTask } from '@/lib/ai/kling';
+import type {
+  KlingCameraMotion,
+  KlingModelVersion,
+  KlingStylePreset,
+  MediaGenerationTask,
+  MediaResolution,
+} from '@/lib/ai/kling';
 import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
@@ -16,19 +22,25 @@ import {
 import { createSseEventParser } from '@/lib/ai/sse-parser';
 import { createStreamCoalescer } from '@/lib/ai/stream-coalescer';
 import type {
+  ArtifactFileEntry,
   AttachmentRef,
   ChatSSEEvent,
   CitationRef,
   CompareSSEEvent,
+  CompareVoteRecord,
   CustomModelItem,
   CustomProviderItem,
   ErrorFallbackInfo,
   HandoffLedger,
+  JudgeEvaluationResult,
   LiveFetchedModel,
   MessageFeedback,
   ModelInferenceParams,
   ModelInferencePreset,
   PinnedContextItem,
+  RoutingLogEntry,
+  RoutingPolicy,
+  SavedCompareLineup,
   TokenUsage,
   UnifiedArtifact,
   UnifiedMessage,
@@ -82,6 +94,54 @@ export interface PendingRetryPayload {
   attachments: AttachmentRef[];
   modelIdOverride?: string;
 }
+
+export type StudioMediaItem = MediaGenerationTask & {
+  isFavorite?: boolean;
+};
+
+export interface StudioReuseSettings {
+  draftKey: string;
+  prompt: string;
+  mediaType: 'image' | 'video';
+  aspectRatio: string;
+  sourceImageUrl?: string;
+  modelVersion?: KlingModelVersion;
+  count?: number;
+  negativePrompt?: string;
+  seed?: number;
+  stylePreset?: KlingStylePreset;
+  duration?: '5' | '10';
+  resolution?: MediaResolution;
+  cameraMotion?: KlingCameraMotion;
+}
+
+export interface CanvasConsoleEntry {
+  id: string;
+  level: 'log' | 'warn' | 'error';
+  message: string;
+  timestamp: string;
+}
+
+export const DEFAULT_COMPARE_LINEUPS: SavedCompareLineup[] = [
+  {
+    id: 'preset-coding-trio',
+    name: 'Coding Trio',
+    models: ['gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
+    isPreset: true,
+  },
+  {
+    id: 'preset-cheap-fast',
+    name: 'Cheap & Fast',
+    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+    isPreset: true,
+  },
+  {
+    id: 'preset-frontier-quad',
+    name: 'Frontier Quartet',
+    models: ['gemini-4-carbon', 'claude-opus-5-5', 'gpt-6.2-astra', 'gemini-4-neon'],
+    isPreset: true,
+  },
+];
 
 const DEFAULT_WORKSPACES: WorkspaceItem[] = [
   {
@@ -163,10 +223,23 @@ export interface WorkspaceState {
   // Living Canvas & Studio state
   artifactsById: Record<string, UnifiedArtifact>;
   activeArtifactId: string | null;
-  studioItems: MediaGenerationTask[];
+  canvasSelectedSnippet: string | null;
+  canvasConsoleLogs: CanvasConsoleEntry[];
+  studioItems: StudioMediaItem[];
+  studioReuseDraft: StudioReuseSettings | null;
+
+  // Smart Routing & Compare Sprint 2 state
+  routingPolicy: RoutingPolicy;
+  routingLogs: RoutingLogEntry[];
+  savedCompareLineups: SavedCompareLineup[];
+  compareVotes: Record<string, CompareVoteRecord>;
+  compareBlindByGroup: Record<string, boolean>;
+  compareJudgeByGroup: Record<string, JudgeEvaluationResult>;
 
   setActiveModel: (modelId: string) => void;
   setOrchestratorModel: (modelId: string) => void;
+  setRoutingPolicy: (policy: RoutingPolicy) => void;
+  clearRoutingLogs: () => void;
   toggleFavoriteModel: (modelId: string) => void;
   markProviderRateLimited: (provider: string, retryAfterMs?: number) => void;
   updateThreadSystemPrompt: (threadId: string, systemPrompt: string | null) => void;
@@ -256,6 +329,7 @@ export interface WorkspaceState {
     content?: string | null;
     mediaUrl?: string | null;
     promptNote?: string | null;
+    files?: ArtifactFileEntry[];
   }) => string;
   setActiveArtifactId: (artifactId: string | null) => void;
   appendArtifactVersion: (
@@ -265,7 +339,46 @@ export interface WorkspaceState {
   selectArtifactVersion: (artifactId: string, versionNumber: number) => void;
   restoreArtifactVersion: (artifactId: string, versionNumber: number) => void;
   setArtifactGoogleDocUrl: (artifactId: string, url: string) => void;
-  upsertStudioItem: (task: MediaGenerationTask) => void;
+  setArtifactFiles: (
+    artifactId: string,
+    files: ArtifactFileEntry[],
+    activeFilePath?: string
+  ) => void;
+  selectArtifactFile: (artifactId: string, path: string) => void;
+  setCanvasSelectedSnippet: (snippet: string | null) => void;
+  appendCanvasConsoleLog: (
+    level: 'log' | 'warn' | 'error',
+    message: string
+  ) => void;
+  clearCanvasConsoleLogs: () => void;
+  upsertStudioItem: (task: StudioMediaItem) => void;
+  toggleFavoriteStudioItem: (taskId: string) => void;
+  cancelStudioJob: (taskId: string) => Promise<void>;
+  reuseStudioSettings: (task: MediaGenerationTask) => void;
+  consumeStudioReuseDraft: () => void;
+
+  applyCompareLineup: (lineupId: string) => void;
+  saveCompareLineup: (name: string, models?: string[]) => void;
+  deleteCompareLineup: (lineupId: string) => void;
+  toggleCompareBlind: (compareGroupId: string) => void;
+  voteCompareWinner: (params: {
+    compareGroupId: string;
+    winnerModelId: string;
+    models: string[];
+    note?: string;
+    promptPreview?: string;
+  }) => void;
+  judgeCompareGroup: (
+    threadId: string,
+    compareGroupId: string,
+    criteria?: string
+  ) => Promise<void>;
+  retryCompareColumn: (
+    threadId: string,
+    compareGroupId: string,
+    modelId: string
+  ) => Promise<void>;
+  continueWithCompareModel: (modelId: string, threadId?: string) => void;
 
   createThread: (params?: {
     id?: string;
@@ -438,7 +551,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       artifactsById: {},
       activeArtifactId: null,
+      canvasSelectedSnippet: null,
+      canvasConsoleLogs: [],
       studioItems: [],
+      studioReuseDraft: null,
+
+      routingPolicy: 'best_quality',
+      routingLogs: [],
+      savedCompareLineups: DEFAULT_COMPARE_LINEUPS,
+      compareVotes: {},
+      compareBlindByGroup: {},
+      compareJudgeByGroup: {},
+
+      setRoutingPolicy: (policy) => set({ routingPolicy: policy }),
+
+      clearRoutingLogs: () => set({ routingLogs: [] }),
 
       setActiveModel: (modelId) => {
         const normalized = resolveActiveModelId(modelId);
@@ -670,7 +797,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               compareModels: current.filter((id) => id !== normalized),
             };
           }
-          if (current.length >= 3) {
+          if (current.length >= 4) {
             return {
               compareModels: [...current.slice(1), normalized],
             };
@@ -679,6 +806,80 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             compareModels: [...current, normalized],
           };
         }),
+
+      applyCompareLineup: (lineupId) =>
+        set((state) => {
+          const found = (state.savedCompareLineups ?? []).find(
+            (l) => l.id === lineupId
+          );
+          if (!found || found.models.length < 2) return state;
+          return {
+            compareModels: found.models.slice(0, 4).map(resolveActiveModelId),
+          };
+        }),
+
+      saveCompareLineup: (name, modelsOverride) => {
+        const cleanName = name.trim();
+        if (!cleanName) return;
+        const models = (modelsOverride ?? get().compareModels)
+          .slice(0, 4)
+          .map(resolveActiveModelId);
+        if (models.length < 2) return;
+        const entry: SavedCompareLineup = {
+          id: `lineup-${generateClientUuid()}`,
+          name: cleanName,
+          models,
+          isPreset: false,
+        };
+        set((state) => ({
+          savedCompareLineups: [
+            ...(state.savedCompareLineups ?? DEFAULT_COMPARE_LINEUPS).filter(
+              (l) => l.name.toLowerCase() !== cleanName.toLowerCase()
+            ),
+            entry,
+          ],
+        }));
+      },
+
+      deleteCompareLineup: (lineupId) =>
+        set((state) => ({
+          savedCompareLineups: (state.savedCompareLineups ?? []).filter(
+            (l) => l.id !== lineupId || l.isPreset
+          ),
+        })),
+
+      toggleCompareBlind: (compareGroupId) =>
+        set((state) => ({
+          compareBlindByGroup: {
+            ...(state.compareBlindByGroup ?? {}),
+            [compareGroupId]: !(state.compareBlindByGroup?.[compareGroupId] ?? false),
+          },
+        })),
+
+      voteCompareWinner: ({
+        compareGroupId,
+        winnerModelId,
+        models,
+        note,
+        promptPreview,
+      }) =>
+        set((state) => ({
+          compareVotes: {
+            ...(state.compareVotes ?? {}),
+            [compareGroupId]: {
+              compareGroupId,
+              winnerModelId,
+              models,
+              note: note?.trim() || undefined,
+              promptPreview,
+              votedAt: new Date().toISOString(),
+            },
+          },
+          compareBlindByGroup: {
+            ...(state.compareBlindByGroup ?? {}),
+            [compareGroupId]: false,
+          },
+        })),
 
       setMode: (mode) => set({ mode }),
 
@@ -1152,6 +1353,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       openOrCreateArtifact: (params) => {
         const id = generateClientUuid();
         const now = new Date().toISOString();
+        const defaultPath =
+          params.artifactType === 'html'
+            ? 'index.html'
+            : params.artifactType === 'diagram'
+              ? 'diagram.mmd'
+              : params.artifactType === 'markdown'
+                ? 'document.md'
+                : `main.${params.language || 'txt'}`;
+        const files: ArtifactFileEntry[] =
+          params.files && params.files.length > 0
+            ? params.files
+            : params.content
+              ? [
+                  {
+                    path: defaultPath,
+                    language: params.language ?? null,
+                    content: params.content,
+                  },
+                ]
+              : [];
+
         const artifact: UnifiedArtifact = {
           id,
           threadId: params.threadId ?? get().activeThreadId ?? 'studio',
@@ -1172,6 +1394,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               createdAt: now,
             },
           ],
+          files,
+          activeFilePath: files[0]?.path,
           updatedAt: now,
         };
 
@@ -1278,9 +1502,118 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             return { studioItems: [task, ...prev.studioItems] };
           }
           const copy = [...prev.studioItems];
-          copy[index] = task;
+          copy[index] = {
+            ...copy[index],
+            ...task,
+            isFavorite:
+              task.isFavorite !== undefined
+                ? task.isFavorite
+                : copy[index].isFavorite,
+          };
           return { studioItems: copy };
         }),
+
+      toggleFavoriteStudioItem: (taskId) =>
+        set((prev) => ({
+          studioItems: prev.studioItems.map((item) =>
+            item.taskId === taskId
+              ? { ...item, isFavorite: !item.isFavorite }
+              : item
+          ),
+        })),
+
+      cancelStudioJob: async (taskId) => {
+        set((prev) => ({
+          studioItems: prev.studioItems.map((item) =>
+            item.taskId === taskId
+              ? { ...item, status: 'cancelled', progress: 0, etaSeconds: 0 }
+              : item
+          ),
+        }));
+        if (typeof fetch === 'function') {
+          await fetch(`/api/media?taskId=${encodeURIComponent(taskId)}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        }
+      },
+
+      reuseStudioSettings: (task) =>
+        set({
+          studioReuseDraft: {
+            draftKey: generateClientUuid(),
+            prompt: task.prompt,
+            mediaType: task.mediaType,
+            aspectRatio: task.aspectRatio,
+            sourceImageUrl: task.sourceImageUrl,
+            modelVersion: task.modelVersion,
+            count: task.count,
+            negativePrompt: task.negativePrompt,
+            seed: task.seed,
+            stylePreset: task.stylePreset,
+            duration: task.duration,
+            resolution: task.resolution,
+            cameraMotion: task.cameraMotion,
+          },
+        }),
+
+      consumeStudioReuseDraft: () => set({ studioReuseDraft: null }),
+
+      setArtifactFiles: (artifactId, files, activeFilePath) =>
+        set((prev) => {
+          const existing = prev.artifactsById[artifactId];
+          if (!existing) return prev;
+          const nextPath = activeFilePath ?? existing.activeFilePath ?? files[0]?.path;
+          const activeEntry = files.find((f) => f.path === nextPath) ?? files[0];
+          return {
+            artifactsById: {
+              ...prev.artifactsById,
+              [artifactId]: {
+                ...existing,
+                files,
+                activeFilePath: activeEntry?.path,
+                content: activeEntry?.content ?? existing.content,
+                language: activeEntry?.language ?? existing.language,
+              },
+            },
+          };
+        }),
+
+      selectArtifactFile: (artifactId, path) =>
+        set((prev) => {
+          const existing = prev.artifactsById[artifactId];
+          if (!existing || !existing.files) return prev;
+          const entry = existing.files.find((f) => f.path === path);
+          if (!entry) return prev;
+          return {
+            artifactsById: {
+              ...prev.artifactsById,
+              [artifactId]: {
+                ...existing,
+                activeFilePath: entry.path,
+                content: entry.content,
+                language: entry.language,
+              },
+            },
+          };
+        }),
+
+      setCanvasSelectedSnippet: (snippet) =>
+        set({ canvasSelectedSnippet: snippet }),
+
+      appendCanvasConsoleLog: (level, message) =>
+        set((prev) => ({
+          canvasConsoleLogs: [
+            ...(prev.canvasConsoleLogs ?? []).slice(-99),
+            {
+              id: generateClientUuid(),
+              level,
+              message,
+              timestamp: new Date().toISOString(),
+            },
+          ],
+        })),
+
+      clearCanvasConsoleLogs: () => set({ canvasConsoleLogs: [] }),
 
       createThread: (params) => {
         const state = get();
@@ -1550,6 +1883,38 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         let accumulatedText = '';
         let resolvedModelId = targetModelId;
         let receivedUsageEvent = false;
+        let isAutoRouted = false;
+        let activeRoutingReason = '';
+        let activeRoutingPolicy: RoutingPolicy = get().routingPolicy ?? 'best_quality';
+
+        const appendRoutingLog = (usage: TokenUsage) => {
+          if (!isAutoRouted) return;
+          const baselineCostUsd = estimateCostUsd(
+            'claude-opus-5-5',
+            usage.promptTokens,
+            usage.completionTokens
+          );
+          const actualCostUsd = usage.estimatedCostUsd ?? 0;
+          const estimatedSavingsUsd = Math.max(
+            0,
+            Number((baselineCostUsd - actualCostUsd).toFixed(6))
+          );
+          const entry: RoutingLogEntry = {
+            id: generateClientUuid(),
+            threadId: resolvedThreadId,
+            promptPreview: trimmed.slice(0, 96),
+            selectedModelId: resolvedModelId,
+            policy: activeRoutingPolicy,
+            reason: activeRoutingReason || 'Smart auto-route selection',
+            estimatedCostUsd: actualCostUsd,
+            baselineCostUsd,
+            estimatedSavingsUsd,
+            createdAt: new Date().toISOString(),
+          };
+          set((prev) => ({
+            routingLogs: [entry, ...(prev.routingLogs ?? [])].slice(0, 80),
+          }));
+        };
 
         try {
           const response = await fetch('/api/chat', {
@@ -1560,6 +1925,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadId: resolvedThreadId,
               workspaceId: get().activeWorkspaceId,
               modelId: targetModelId,
+              routingPolicy: activeRoutingPolicy,
               orchestratorModelId: get().orchestratorModel,
               messages: payloadMessages,
               attachments,
@@ -1603,6 +1969,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const handleEvent = (event: ChatSSEEvent) => {
             if (event.type === 'meta') {
               resolvedModelId = event.modelId;
+              isAutoRouted = Boolean(event.autoRouted);
+              activeRoutingReason = event.routingReason ?? '';
+              if (event.routingPolicy) {
+                activeRoutingPolicy = event.routingPolicy;
+              }
               const fallbackInfo = event.fallbackUsed
                 ? {
                     requestedModelId: event.requestedModelId,
@@ -1625,6 +1996,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                           ...m,
                           modelId: event.modelId,
                           autoRouted: Boolean(event.autoRouted),
+                          routingReason: event.routingReason,
+                          routingPolicy: event.routingPolicy,
                           orchestratedBy: event.orchestratedBy,
                           fallbackInfo,
                         }
@@ -1658,6 +2031,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 inputTokens: event.usage.promptTokens,
                 outputTokens: event.usage.completionTokens,
               });
+              appendRoutingLog(event.usage);
               set((prev) => ({
                 messagesByThread: {
                   ...prev.messagesByThread,
@@ -1782,6 +2156,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 outputTokens: estOutput,
               }
             );
+            appendRoutingLog(fallbackUsage);
             set((prev) => ({
               messagesByThread: {
                 ...prev.messagesByThread,
@@ -1939,7 +2314,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         get().pushPromptHistory(trimmed);
 
-        const models = state.compareModels.slice(0, 3);
+        const models = state.compareModels.slice(0, 4);
         const resolvedThreadId = ensureThreadInStore(get, set, {
           threadId,
           title: trimmed,
@@ -2128,12 +2503,33 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                     prev.messagesByThread[resolvedThreadId] ?? []
                   ).map((m) =>
                     m.id === targetId
-                      ? { ...m, content: `Error: ${event.message}` }
+                      ? {
+                          ...m,
+                          content: `Error: ${event.message}`,
+                          isError: true,
+                        }
                       : m
                   ),
                 },
               }));
-            } else if (event.type === 'column-done' || event.type === 'done') {
+            } else if (event.type === 'column-done') {
+              compareCoalescer.flush();
+              const targetId = columnMessageIds.get(event.modelId);
+              if (targetId && typeof event.latencyMs === 'number') {
+                set((prev) => ({
+                  messagesByThread: {
+                    ...prev.messagesByThread,
+                    [resolvedThreadId]: (
+                      prev.messagesByThread[resolvedThreadId] ?? []
+                    ).map((m) =>
+                      m.id === targetId
+                        ? { ...m, compareLatencyMs: event.latencyMs }
+                        : m
+                    ),
+                  },
+                }));
+              }
+            } else if (event.type === 'done') {
               compareCoalescer.flush();
             }
           };
@@ -2174,6 +2570,245 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
 
         return resolvedThreadId;
+      },
+
+      judgeCompareGroup: async (threadId, compareGroupId, criteria) => {
+        const messages = get().messagesByThread[threadId] ?? [];
+        const columns = messages.filter(
+          (m) =>
+            m.compareGroupId === compareGroupId &&
+            m.role === 'assistant' &&
+            !m.isSynthesized &&
+            !m.isError &&
+            m.content.trim().length > 0
+        );
+        if (columns.length < 2) return;
+
+        const userQuestion =
+          messages.find(
+            (m) => m.compareGroupId === compareGroupId && m.role === 'user'
+          )?.content ?? '';
+
+        set({ synthesizingGroupId: compareGroupId });
+
+        try {
+          const res = await fetch('/api/compare', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              threadId,
+              compareGroupId,
+              judge: true,
+              judgeCriteria: criteria,
+              synthesizerModelId: get().orchestratorModel,
+              orchestratorModelId: get().orchestratorModel,
+              messages: userQuestion
+                ? [{ role: 'user', content: userQuestion }]
+                : [{ role: 'user', content: 'Evaluate responses' }],
+              columnResponses: columns.map((c) => ({
+                modelId: c.modelId ?? 'unknown',
+                content: c.content,
+              })),
+            }),
+          });
+
+          if (!res.ok) {
+            throw new Error(`Judge evaluation failed (${res.status})`);
+          }
+
+          const data = (await res.json()) as {
+            judgeResult?: JudgeEvaluationResult;
+          };
+          if (data.judgeResult) {
+            set((prev) => ({
+              compareJudgeByGroup: {
+                ...(prev.compareJudgeByGroup ?? {}),
+                [compareGroupId]: data.judgeResult!,
+              },
+            }));
+          }
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : 'Judge evaluation failed'
+          );
+        } finally {
+          set({ synthesizingGroupId: null });
+        }
+      },
+
+      retryCompareColumn: async (threadId, compareGroupId, modelId) => {
+        const messages = get().messagesByThread[threadId] ?? [];
+        const userMsgIdx = messages.findIndex(
+          (m) => m.compareGroupId === compareGroupId && m.role === 'user'
+        );
+        const columnMsg = messages.find(
+          (m) =>
+            m.compareGroupId === compareGroupId &&
+            m.role === 'assistant' &&
+            !m.isSynthesized &&
+            m.modelId === modelId
+        );
+        if (userMsgIdx === -1 || !columnMsg) return;
+
+        const userMsg = messages[userMsgIdx];
+        const historyBeforeUser = messages.slice(0, userMsgIdx);
+        const activeWorkspace = get().workspaces.find(
+          (w) => w.id === get().activeWorkspaceId
+        );
+        const activeThread = get().threads.find((t) => t.id === threadId);
+
+        set((prev) => ({
+          streamingThreadId: threadId,
+          messagesByThread: {
+            ...prev.messagesByThread,
+            [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+              m.id === columnMsg.id
+                ? {
+                    ...m,
+                    content: '',
+                    isError: false,
+                    compareLatencyMs: undefined,
+                    tokenUsage: null,
+                  }
+                : m
+            ),
+          },
+        }));
+
+        try {
+          const response = await fetch('/api/compare', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              threadId,
+              workspaceId: get().activeWorkspaceId,
+              compareGroupId,
+              models: [modelId],
+              messages: [...historyBeforeUser, userMsg].map((m) => ({
+                role: m.role,
+                content: m.content,
+              })),
+              attachments: userMsg.attachments,
+              tavilyEnabled: get().tavilyEnabled,
+              handoffSummary: get().handoffByThread[threadId] ?? null,
+              systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
+              threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
+              pinnedContexts: get().pinnedContextByThread[threadId] ?? [],
+              modelParams: get().modelParams,
+            }),
+          });
+          if (!response.ok || !response.body) {
+            throw new Error(`Retry failed (${response.status})`);
+          }
+          const reader = response.body.getReader();
+          const parser = createSseEventParser<CompareSSEEvent>();
+          while (true) {
+            const { done, value } = await reader.read();
+            const events = done
+              ? parser.flush()
+              : value
+                ? parser.push(value)
+                : [];
+            for (const ev of events) {
+              if (ev.type === 'column-delta' && ev.modelId === modelId) {
+                set((prev) => ({
+                  messagesByThread: {
+                    ...prev.messagesByThread,
+                    [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                      m.id === columnMsg.id
+                        ? { ...m, content: m.content + ev.text }
+                        : m
+                    ),
+                  },
+                }));
+              } else if (ev.type === 'column-usage' && ev.modelId === modelId) {
+                set((prev) => ({
+                  messagesByThread: {
+                    ...prev.messagesByThread,
+                    [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                      m.id === columnMsg.id ? { ...m, tokenUsage: ev.usage } : m
+                    ),
+                  },
+                }));
+              } else if (ev.type === 'column-done' && ev.modelId === modelId) {
+                set((prev) => ({
+                  messagesByThread: {
+                    ...prev.messagesByThread,
+                    [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                      m.id === columnMsg.id
+                        ? { ...m, compareLatencyMs: ev.latencyMs }
+                        : m
+                    ),
+                  },
+                }));
+              } else if (ev.type === 'column-error' && ev.modelId === modelId) {
+                set((prev) => ({
+                  messagesByThread: {
+                    ...prev.messagesByThread,
+                    [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                      m.id === columnMsg.id
+                        ? { ...m, content: `Error: ${ev.message}`, isError: true }
+                        : m
+                    ),
+                  },
+                }));
+              }
+            }
+            if (done) break;
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Retry failed';
+          set((prev) => ({
+            messagesByThread: {
+              ...prev.messagesByThread,
+              [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                m.id === columnMsg.id
+                  ? { ...m, content: `Error: ${msg}`, isError: true }
+                  : m
+              ),
+            },
+          }));
+        } finally {
+          set({ streamingThreadId: null });
+        }
+      },
+
+      continueWithCompareModel: (modelId, threadIdOverride) => {
+        const normalized = resolveActiveModelId(modelId);
+        const resolvedThreadId = threadIdOverride ?? get().activeThreadId;
+        const modelDef = getModelById(normalized, get().customModels);
+
+        set((prev) => ({
+          activeModel: normalized,
+          mode: 'chat',
+          threads: resolvedThreadId
+            ? prev.threads.map((t) =>
+                t.id === resolvedThreadId
+                  ? {
+                      ...t,
+                      activeModel: normalized,
+                      mode: 'chat',
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : t
+              )
+            : prev.threads,
+        }));
+
+        if (resolvedThreadId && typeof fetch === 'function') {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: resolvedThreadId,
+              activeModel: normalized,
+              mode: 'chat',
+            }),
+          }).catch(() => {});
+        }
+        toast.success(
+          `Continuing conversation with ${modelDef?.name ?? normalized}`
+        );
       },
 
       synthesizeCompareGroup: async (threadId, compareGroupId) => {
@@ -2424,6 +3059,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         rehydrated.promptHistory = Array.isArray(rehydrated.promptHistory)
           ? rehydrated.promptHistory.slice(-50)
           : [];
+        rehydrated.routingPolicy =
+          rehydrated.routingPolicy === 'fastest' ||
+          rehydrated.routingPolicy === 'cheapest' ||
+          rehydrated.routingPolicy === 'privacy_first'
+            ? rehydrated.routingPolicy
+            : 'best_quality';
+        rehydrated.routingLogs = Array.isArray(rehydrated.routingLogs)
+          ? rehydrated.routingLogs.slice(0, 80)
+          : [];
+        rehydrated.savedCompareLineups =
+          Array.isArray(rehydrated.savedCompareLineups) &&
+          rehydrated.savedCompareLineups.length > 0
+            ? rehydrated.savedCompareLineups
+            : DEFAULT_COMPARE_LINEUPS;
+        rehydrated.compareVotes =
+          rehydrated.compareVotes &&
+          typeof rehydrated.compareVotes === 'object'
+            ? rehydrated.compareVotes
+            : {};
+        rehydrated.compareBlindByGroup =
+          rehydrated.compareBlindByGroup &&
+          typeof rehydrated.compareBlindByGroup === 'object'
+            ? rehydrated.compareBlindByGroup
+            : {};
+        rehydrated.compareJudgeByGroup =
+          rehydrated.compareJudgeByGroup &&
+          typeof rehydrated.compareJudgeByGroup === 'object'
+            ? rehydrated.compareJudgeByGroup
+            : {};
       },
       partialize: (state) => {
         const sanitizedMessages: Record<string, UnifiedMessage[]> = {};
@@ -2463,6 +3127,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           favoriteModels: state.favoriteModels,
           recentModels: state.recentModels,
           promptHistory: state.promptHistory,
+          routingPolicy: state.routingPolicy,
+          routingLogs: state.routingLogs,
+          savedCompareLineups: state.savedCompareLineups,
+          compareVotes: state.compareVotes,
+          compareBlindByGroup: state.compareBlindByGroup,
+          compareJudgeByGroup: state.compareJudgeByGroup,
           artifactsById: state.artifactsById,
           activeArtifactId: state.activeArtifactId,
           studioItems: state.studioItems,

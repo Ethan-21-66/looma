@@ -480,16 +480,46 @@ function MessageCardImpl({
           </span>
 
           {message.autoRouted && (
-            <span
-              title={
-                orchestratorDef
-                  ? `Routed by Orchestration Layer (${orchestratorDef.name})`
-                  : 'Routed by Orchestration Layer'
-              }
-              className="inline-flex items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
-            >
-              Orchestrator → {modelDef?.name ?? message.modelId ?? 'Smart'}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                title={
+                  orchestratorDef
+                    ? `Routed by Orchestration Layer (${orchestratorDef.name})`
+                    : 'Routed by Orchestration Layer'
+                }
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
+              >
+                <span>
+                  Routed to {modelDef?.name ?? message.modelId ?? 'Smart'}
+                </span>
+                {message.routingReason && (
+                  <span className="text-[var(--text-muted)]">
+                    · {message.routingReason}
+                  </span>
+                )}
+              </span>
+
+              {!isStreaming && (onRegenerateById || onRegenerate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const altId = message.modelId?.startsWith('claude-')
+                      ? 'gemini-4-neon'
+                      : 'claude-sonnet-5-5';
+                    if (onRegenerateById) {
+                      onRegenerateById(message.id, altId);
+                    } else if (onRegenerate) {
+                      onRegenerate(altId);
+                    }
+                  }}
+                  className="inline-flex items-center rounded border border-[var(--border-hairline)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--accent-primary)]/10"
+                >
+                  {message.modelId?.startsWith('claude-')
+                    ? 'Try with Gemini 4 Neon'
+                    : 'Try with Claude instead'}
+                </button>
+              )}
+            </div>
           )}
 
           {message.isPinned && (

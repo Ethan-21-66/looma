@@ -19,19 +19,86 @@ export function sanitizeHtmlFragment(html: string): string {
     .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
 }
 
+export interface SandboxedSrcDocOptions {
+  theme?: 'light' | 'dark';
+  inspectMode?: boolean;
+}
+
 /**
  * Wraps user/LLM HTML or React-like snippet into a locked-down iframe srcDoc
  * executed inside `sandbox="allow-scripts"` (no allow-same-origin, no top navigation).
+ * Injects a safe postMessage bridge for Console forwarding & optional click-to-select.
  */
-export function buildSandboxedSrcDoc(rawHtml: string): string {
+export function buildSandboxedSrcDoc(
+  rawHtml: string,
+  options: SandboxedSrcDocOptions = {}
+): string {
   const isFullDoc = /<!doctype|<html/i.test(rawHtml);
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https: blob:;" />`;
+  const theme = options.theme ?? 'light';
+  const inspectFlag = Boolean(options.inspectMode);
+
+  const bridgeScript = `<script>
+(function(){
+  try {
+    var post = function(payload){ window.parent.postMessage(Object.assign({ source: 'looma-canvas' }, payload), '*'); };
+    ['log','warn','error'].forEach(function(lvl){
+      var orig = console[lvl];
+      console[lvl] = function(){
+        try {
+          var args = Array.prototype.slice.call(arguments).map(function(a){
+            if (typeof a === 'string') return a;
+            try { return JSON.stringify(a); } catch(_) { return String(a); }
+          }).join(' ');
+          post({ kind: 'console', level: lvl, message: args.slice(0, 600) });
+        } catch(_) {}
+        if (orig) return orig.apply(console, arguments);
+      };
+    });
+    window.addEventListener('error', function(ev){
+      post({ kind: 'console', level: 'error', message: (ev.message || 'Runtime error') + (ev.lineno ? ' (L' + ev.lineno + ')' : '') });
+    });
+    window.addEventListener('unhandledrejection', function(ev){
+      post({ kind: 'console', level: 'error', message: 'Unhandled rejection: ' + String(ev.reason || '') });
+    });
+    if (${inspectFlag ? 'true' : 'false'}) {
+      var prevEl = null;
+      document.addEventListener('mouseover', function(ev){
+        if (prevEl) prevEl.style.outline = '';
+        if (ev.target && ev.target.style) {
+          ev.target.style.outline = '2px dashed #c8702a';
+          prevEl = ev.target;
+        }
+      }, true);
+      document.addEventListener('click', function(ev){
+        ev.preventDefault();
+        ev.stopPropagation();
+        var t = ev.target;
+        if (!t) return;
+        var snippet = (t.outerHTML || t.textContent || t.tagName || '').slice(0, 260);
+        post({ kind: 'element-select', snippet: snippet });
+      }, true);
+    }
+  } catch(_) {}
+})();
+</script>`;
+
+  const themeStyleOverride =
+    theme === 'dark'
+      ? '<style>html,body{color-scheme:dark;background:#0f172a!important;color:#f8fafc!important;}</style>'
+      : '';
 
   if (isFullDoc) {
-    if (/<head[^>]*>/i.test(rawHtml)) {
-      return rawHtml.replace(/<head([^>]*)>/i, `<head$1>${cspMeta}`);
+    let doc = rawHtml;
+    if (/<head[^>]*>/i.test(doc)) {
+      doc = doc.replace(/<head([^>]*)>/i, `<head$1>${cspMeta}${themeStyleOverride}`);
+    } else {
+      doc = `${cspMeta}${themeStyleOverride}\n${doc}`;
     }
-    return `${cspMeta}\n${rawHtml}`;
+    if (/<\/body>/i.test(doc)) {
+      return doc.replace(/<\/body>/i, `${bridgeScript}</body>`);
+    }
+    return `${doc}\n${bridgeScript}`;
   }
 
   return `<!DOCTYPE html>
@@ -45,14 +112,15 @@ export function buildSandboxedSrcDoc(rawHtml: string): string {
         margin: 0;
         padding: 16px;
         font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-        color: #0f172a;
-        background: #ffffff;
+        color: ${theme === 'dark' ? '#f8fafc' : '#0f172a'};
+        background: ${theme === 'dark' ? '#0f172a' : '#ffffff'};
         line-height: 1.5;
       }
     </style>
   </head>
   <body>
     ${rawHtml}
+    ${bridgeScript}
   </body>
 </html>`;
 }

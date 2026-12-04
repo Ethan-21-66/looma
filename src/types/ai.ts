@@ -133,6 +133,61 @@ export interface ErrorFallbackInfo {
   reason: string;
 }
 
+export type RoutingPolicy =
+  | 'best_quality'
+  | 'fastest'
+  | 'cheapest'
+  | 'privacy_first';
+
+export interface RoutingLogEntry {
+  id: string;
+  threadId: string | null;
+  promptPreview: string;
+  selectedModelId: string;
+  policy: RoutingPolicy;
+  reason: string;
+  estimatedCostUsd: number;
+  baselineCostUsd: number;
+  estimatedSavingsUsd: number;
+  createdAt: string;
+}
+
+export interface CompareVoteRecord {
+  compareGroupId: string;
+  winnerModelId: string;
+  models: string[];
+  note?: string;
+  promptPreview?: string;
+  votedAt: string;
+}
+
+export interface JudgeModelScore {
+  modelId: string;
+  score: number;
+  reasoning: string;
+}
+
+export interface JudgeEvaluationResult {
+  winnerModelId: string;
+  summary: string;
+  criteria: string;
+  evaluatedBy: string;
+  scores: JudgeModelScore[];
+}
+
+export interface SavedCompareLineup {
+  id: string;
+  name: string;
+  models: string[];
+  isPreset?: boolean;
+}
+
+export interface ArtifactFileEntry {
+  path: string;
+  language: string | null;
+  content: string;
+}
+
 export interface UnifiedMessage {
   id: string;
   threadId: string;
@@ -140,9 +195,12 @@ export interface UnifiedMessage {
   content: string;
   modelId: string | null;
   autoRouted?: boolean;
+  routingReason?: string;
+  routingPolicy?: RoutingPolicy;
   orchestratedBy?: string;
   isError?: boolean;
   compareGroupId?: string | null;
+  compareLatencyMs?: number;
   isSynthesized?: boolean;
   attachments: AttachmentRef[];
   citations: CitationRef[];
@@ -176,6 +234,8 @@ export interface UnifiedArtifact {
   mediaUrl: string | null;
   googleDocUrl: string | null;
   versions: ArtifactVersionSnapshot[];
+  files?: ArtifactFileEntry[];
+  activeFilePath?: string;
   updatedAt: string;
 }
 
@@ -188,6 +248,8 @@ export type ChatSSEEvent =
       fallbackUsed: boolean;
       fallbackReason?: string;
       autoRouted?: boolean;
+      routingReason?: string;
+      routingPolicy?: RoutingPolicy;
       orchestratedBy?: string;
       keySource: 'byok' | 'env' | 'mock';
     }
@@ -249,6 +311,7 @@ export type CompareSSEEvent =
       type: 'column-done';
       modelId: string;
       fallbackUsed: boolean;
+      latencyMs?: number;
     }
   | {
       type: 'done';

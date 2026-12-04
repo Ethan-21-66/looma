@@ -14,6 +14,7 @@ import type {
   CustomModelItem,
   LiveFetchedModel,
   ModelDefinition,
+  RoutingPolicy,
   TokenUsage,
 } from '@/types/ai';
 import type { ApiKeyProvider } from '@/types/database';
@@ -48,6 +49,8 @@ export interface StreamExecutionResult {
   fallbackUsed: boolean;
   fallbackReason?: string;
   autoRouted?: boolean;
+  routingReason?: string;
+  routingPolicy?: RoutingPolicy;
   orchestratedBy?: string;
   keySource: 'byok' | 'env' | 'mock';
   textStream: AsyncIterable<string>;
@@ -575,6 +578,8 @@ function createMockStream(params: {
   modelDef: ModelDefinition;
   requestedModelId: string;
   autoRouted?: boolean;
+  routingReason?: string;
+  routingPolicy?: RoutingPolicy;
   systemPrompt?: string;
   messages: RouterMessage[];
   attachments?: AttachmentRef[];
@@ -633,6 +638,8 @@ function createMockStream(params: {
     provider: params.modelDef.provider,
     fallbackUsed: false,
     autoRouted: params.autoRouted,
+    routingReason: params.routingReason,
+    routingPolicy: params.routingPolicy,
     keySource: 'mock',
     textStream: generateChunks(),
     getUsage: async () => ({
@@ -736,6 +743,7 @@ function inferLiveModelFromSlug(rawId: string): ModelDefinition | undefined {
 
 export async function streamWithFallback(options: {
   requestedModelId: string;
+  routingPolicy?: RoutingPolicy;
   orchestratorModelId?: string | null;
   userId?: string | null;
   systemPrompt?: string;
@@ -764,6 +772,7 @@ export async function streamWithFallback(options: {
 
   let effectiveRequestedId = rawRequested;
   let autoRouted = false;
+  let routingReason: string | undefined;
   let orchestratedBy: string | undefined;
   let modelRemapReason: string | undefined;
 
@@ -775,12 +784,15 @@ export async function streamWithFallback(options: {
     const picked = await classifyPromptWithOrchestrator({
       promptText: lastPrompt,
       attachments: options.attachments,
+      routingPolicy: options.routingPolicy,
       availableProviders,
+      customModels,
       orchestratorModelId: options.orchestratorModelId,
       userId: options.userId,
       abortSignal: options.abortSignal,
     });
     effectiveRequestedId = picked.modelId;
+    routingReason = picked.reason;
     orchestratedBy = picked.orchestratedBy;
     autoRouted = true;
   } else if (isRetiredModelId(rawRequested)) {
@@ -898,6 +910,10 @@ export async function streamWithFallback(options: {
         provider: candidate.provider,
         fallbackUsed,
         autoRouted,
+        routingReason,
+        routingPolicy: autoRouted
+          ? (options.routingPolicy ?? 'best_quality')
+          : undefined,
         orchestratedBy,
         fallbackReason: fallbackUsed
           ? sanitizeProviderError(errors.join('; ')) ||
@@ -923,6 +939,10 @@ export async function streamWithFallback(options: {
       modelDef: primaryModel,
       requestedModelId: options.requestedModelId,
       autoRouted,
+      routingReason,
+      routingPolicy: autoRouted
+        ? (options.routingPolicy ?? 'best_quality')
+        : undefined,
       systemPrompt: options.systemPrompt,
       messages: options.messages,
       attachments: options.attachments,

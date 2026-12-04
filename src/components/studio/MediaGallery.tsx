@@ -1,13 +1,100 @@
 'use client';
 
-import { Film, ImageIcon, Layers, Loader2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  Download,
+  Film,
+  ImageIcon,
+  Layers,
+  LayoutGrid,
+  List,
+  Loader2,
+  MessageSquare,
+  RotateCcw,
+  Search,
+  Star,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { Input } from '@/components/ui/input';
+import {
+  type StudioMediaItem,
+  useWorkspaceStore,
+} from '@/stores/useWorkspaceStore';
+
+type TypeFilter = 'all' | 'image' | 'video';
+type DateFilter = 'all' | 'today' | 'week';
 
 export function MediaGallery() {
-  const { studioItems, openOrCreateArtifact } = useWorkspaceStore();
+  const {
+    studioItems,
+    activeThreadId,
+    openOrCreateArtifact,
+    toggleFavoriteStudioItem,
+    reuseStudioSettings,
+    setDraft,
+    setMode,
+  } = useWorkspaceStore();
+
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilter>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const nowMs = Date.parse(
+      studioItems[0]?.createdAt ?? '2026-12-04T00:00:00.000Z'
+    );
+
+    return studioItems.filter((item) => {
+      if (typeFilter !== 'all' && item.mediaType !== typeFilter) return false;
+      if (favoritesOnly && !item.isFavorite) return false;
+      if (dateFilter !== 'all' && item.createdAt) {
+        const createdMs = Date.parse(item.createdAt);
+        if (Number.isFinite(createdMs) && Number.isFinite(nowMs)) {
+          const ageHours = (nowMs - createdMs) / 3_600_000;
+          if (dateFilter === 'today' && ageHours > 24) return false;
+          if (dateFilter === 'week' && ageHours > 168) return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        item.prompt.toLowerCase().includes(q) ||
+        (item.modelVersion ?? '').toLowerCase().includes(q) ||
+        (item.stylePreset ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [studioItems, searchQuery, typeFilter, dateFilter, favoritesOnly]);
+
+  const handleDownloadAsset = (item: StudioMediaItem) => {
+    const url = item.mediaUrls?.[0] ?? item.mediaUrl;
+    if (!url) return;
+    const link = document.createElement('a');
+    link.href = url;
+    const ext = item.mediaType === 'video' && !url.startsWith('data:image/svg')
+      ? 'mp4'
+      : url.startsWith('data:image/svg')
+        ? 'svg'
+        : 'png';
+    link.download = `kling-${item.taskId.slice(0, 8)}.${ext}`;
+    link.click();
+    toast.success('Downloading studio asset');
+  };
+
+  const handleSendToChat = (item: StudioMediaItem) => {
+    const targetKey = activeThreadId ?? 'new';
+    setDraft(
+      targetKey,
+      `Use this ${item.mediaType} asset concept (${item.aspectRatio}): "${item.prompt}"`
+    );
+    setMode('chat');
+    toast.success('Inserted asset prompt into Chat composer');
+  };
 
   if (studioItems.length === 0) {
     return (
@@ -23,82 +110,279 @@ export function MediaGallery() {
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {studioItems.map((item) => (
-        <article
-          key={item.taskId}
-          className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs"
-        >
-          <div className="relative aspect-video bg-muted/40">
-            {item.mediaUrl ? (
-              item.mediaType === 'video' &&
-              !item.mediaUrl.startsWith('data:image/svg+xml') ? (
-                <video
-                  src={item.mediaUrl}
-                  controls
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.mediaUrl}
-                    alt={item.prompt}
-                    className="h-full w-full object-cover"
-                  />
-                </>
-              )
-            ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="size-5 animate-spin text-primary" />
-                <span className="capitalize">{item.status}…</span>
-              </div>
-            )}
+    <div className="space-y-4">
+      {/* Gallery Search, Filters & View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/70 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-52">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search renders..."
+              aria-label="Search studio gallery"
+              className="h-8 pl-8 text-xs"
+            />
           </div>
 
-          <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-            <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <Badge variant="secondary" className="gap-1 text-[10px]">
-                  {item.mediaType === 'video' ? (
-                    <Film className="size-3" />
-                  ) : (
-                    <ImageIcon className="size-3" />
-                  )}
-                  {item.mediaType.toUpperCase()} · {item.aspectRatio}
-                </Badge>
-                <Badge variant="outline" className="font-mono text-[10px]">
-                  {item.status}
-                </Badge>
-              </div>
-              <p className="line-clamp-2 text-xs text-foreground/90">
-                {item.prompt}
-              </p>
-            </div>
-
-            {item.mediaUrl && (
-              <Button
+          <div className="flex items-center rounded-md border border-border bg-background p-0.5 text-[11px]">
+            {(['all', 'image', 'video'] as const).map((t) => (
+              <button
+                key={t}
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  openOrCreateArtifact({
-                    title: item.prompt.slice(0, 48) || 'Studio Asset',
-                    artifactType: item.mediaType,
-                    mediaUrl: item.mediaUrl!,
-                    promptNote: `Sent from Kling Studio (${item.aspectRatio})`,
-                  });
-                  toast.success('Opened asset in Living Canvas');
-                }}
-                className="w-full gap-1.5 text-xs"
+                onClick={() => setTypeFilter(t)}
+                className={cn(
+                  'rounded px-2 py-0.5 capitalize transition-colors',
+                  typeFilter === t
+                    ? 'bg-muted font-semibold text-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
               >
-                <Layers className="size-3.5 text-primary" />
-                Send to Canvas
-              </Button>
-            )}
+                {t === 'all' ? 'All' : t === 'image' ? 'Images' : 'Videos'}
+              </button>
+            ))}
           </div>
-        </article>
-      ))}
+
+          <select
+            aria-label="Filter renders by date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value as DateFilter)}
+            className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+          >
+            <option value="all">All dates</option>
+            <option value="today">Today</option>
+            <option value="week">Last 7 days</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setFavoritesOnly((v) => !v)}
+            className={cn(
+              'inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors',
+              favoritesOnly
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <Star
+              className={cn(
+                'size-3.5',
+                favoritesOnly && 'fill-amber-500 text-amber-500'
+              )}
+            />
+            Favorites
+          </button>
+        </div>
+
+        <div className="flex items-center rounded-md border border-border bg-background p-0.5">
+          <button
+            type="button"
+            aria-label="Grid view"
+            onClick={() => setViewMode('grid')}
+            className={cn(
+              'rounded p-1.5',
+              viewMode === 'grid'
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="List view"
+            onClick={() => setViewMode('list')}
+            className={cn(
+              'rounded p-1.5',
+              viewMode === 'list'
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <List className="size-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+          No studio assets match your current filters.
+        </div>
+      ) : (
+        <div
+          className={cn(
+            viewMode === 'grid' ? 'grid gap-4 sm:grid-cols-2' : 'space-y-3'
+          )}
+        >
+          {filteredItems.map((item) => {
+            const primaryUrl = item.mediaUrls?.[0] ?? item.mediaUrl;
+            const outputCount = item.mediaUrls?.length ?? (primaryUrl ? 1 : 0);
+
+            return (
+              <article
+                key={item.taskId}
+                className={cn(
+                  'overflow-hidden rounded-2xl border border-border bg-card shadow-xs',
+                  viewMode === 'list' ? 'flex flex-col sm:flex-row' : 'flex flex-col'
+                )}
+              >
+                <div
+                  className={cn(
+                    'relative bg-muted/40',
+                    viewMode === 'list'
+                      ? 'aspect-video shrink-0 sm:w-64'
+                      : 'aspect-video'
+                  )}
+                >
+                  {primaryUrl ? (
+                    item.mediaType === 'video' &&
+                    !primaryUrl.startsWith('data:image/svg+xml') ? (
+                      <video
+                        src={primaryUrl}
+                        controls
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={primaryUrl}
+                          alt={item.prompt}
+                          className="h-full w-full object-cover"
+                        />
+                      </>
+                    )
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="size-5 animate-spin text-primary" />
+                      <span className="capitalize">{item.status}…</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-label={
+                      item.isFavorite
+                        ? 'Remove studio asset from favorites'
+                        : 'Favorite studio asset'
+                    }
+                    onClick={() => toggleFavoriteStudioItem(item.taskId)}
+                    className="absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-xs hover:bg-black/70"
+                  >
+                    <Star
+                      className={cn(
+                        'size-3.5',
+                        item.isFavorite && 'fill-amber-400 text-amber-400'
+                      )}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                      <Badge variant="secondary" className="gap-1 text-[10px]">
+                        {item.mediaType === 'video' ? (
+                          <Film className="size-3" />
+                        ) : (
+                          <ImageIcon className="size-3" />
+                        )}
+                        {item.mediaType.toUpperCase()} · {item.aspectRatio}
+                        {item.resolution ? ` · ${item.resolution}` : ''}
+                      </Badge>
+                      <div className="flex items-center gap-1">
+                        {outputCount > 1 && (
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[10px]"
+                          >
+                            {outputCount}×
+                          </Badge>
+                        )}
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[10px]"
+                        >
+                          {item.status}
+                        </Badge>
+                      </div>
+                    </div>
+                    <p className="line-clamp-2 text-xs text-foreground/90">
+                      {item.prompt}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        reuseStudioSettings(item);
+                        toast.success('Loaded settings into Studio form');
+                      }}
+                      className="gap-1 text-[11px]"
+                    >
+                      <RotateCcw className="size-3" />
+                      Reuse
+                    </Button>
+
+                    <Button
+                      nativeButton={false}
+                      variant="outline"
+                      size="xs"
+                      render={
+                        <Link
+                          href="/"
+                          onClick={() => handleSendToChat(item)}
+                        />
+                      }
+                      className="gap-1 text-[11px]"
+                    >
+                      <MessageSquare className="size-3" />
+                      Send to Chat
+                    </Button>
+
+                    {primaryUrl && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            openOrCreateArtifact({
+                              title: item.prompt.slice(0, 48) || 'Studio Asset',
+                              artifactType: item.mediaType,
+                              mediaUrl: primaryUrl,
+                              promptNote: `Sent from Kling Studio (${item.aspectRatio})`,
+                            });
+                            toast.success('Opened asset in Living Canvas');
+                          }}
+                          className="gap-1 text-[11px]"
+                        >
+                          <Layers className="size-3 text-primary" />
+                          Send to Canvas
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => handleDownloadAsset(item)}
+                          aria-label="Download asset"
+                          className="ml-auto gap-1 text-[11px]"
+                        >
+                          <Download className="size-3" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

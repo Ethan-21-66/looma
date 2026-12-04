@@ -123,6 +123,7 @@ function TopBarImpl() {
     sessionOutputTokens,
     sessionCostUsd,
     sessionUsageByModel,
+    routingLogs,
     compressThreadContextNow,
     resetSessionUsage,
     setMode,
@@ -144,6 +145,7 @@ function TopBarImpl() {
       sessionOutputTokens: s.sessionOutputTokens,
       sessionCostUsd: s.sessionCostUsd,
       sessionUsageByModel: s.sessionUsageByModel,
+      routingLogs: s.routingLogs,
       compressThreadContextNow: s.compressThreadContextNow,
       resetSessionUsage: s.resetSessionUsage,
       setMode: s.setMode,
@@ -243,9 +245,19 @@ function TopBarImpl() {
           <Menu className="size-4" strokeWidth={1.75} />
         </Button>
 
-        <ModelPickerPopover
-          onSwitchToStudio={() => handleModeChange('studio')}
-        />
+        {pathname === '/studio' || mode === 'studio' ? (
+          <div
+            data-testid="studio-engine-pill"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)]"
+          >
+            <Video className="size-3.5 text-[var(--accent-primary)]" />
+            <span>Studio · Kling Engine</span>
+          </div>
+        ) : (
+          <ModelPickerPopover
+            onSwitchToStudio={() => handleModeChange('studio')}
+          />
+        )}
       </div>
 
       {/* Column 2 (Locked center slot): Segmented Mode Switcher never shifts */}
@@ -427,6 +439,20 @@ function TopBarImpl() {
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {(routingLogs ?? []).length > 0 && (
+                <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-1.5 text-[11px]">
+                  <span className="text-[var(--text-secondary)]">
+                    Auto-route saved ({routingLogs.length})
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums text-[var(--status-live)]">
+                    $
+                    {routingLogs
+                      .reduce((s, r) => s + (r.estimatedSavingsUsd ?? 0), 0)
+                      .toFixed(4)}
+                  </span>
                 </div>
               )}
 

@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
 import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
 import { DEFAULT_COMPARE_MODELS, DEFAULT_MODEL_ID } from '@/lib/ai/registry';
-import { resolveOrchestratorExecution } from '@/lib/ai/orchestrator';
+import {
+  resolveOrchestratorExecution,
+  runOrchestratorJson,
+} from '@/lib/ai/orchestrator';
 import { streamWithFallback } from '@/lib/ai/router';
 import {
   formatCitationsSystemContext,
@@ -35,11 +38,13 @@ const CompareRequestSchema = z.object({
   workspaceId: z.string().optional(),
   models: z
     .array(z.string().min(1))
-    .min(2)
-    .max(3)
+    .min(1)
+    .max(4)
     .default(DEFAULT_COMPARE_MODELS),
   compareGroupId: z.string().optional(),
   synthesize: z.boolean().default(false),
+  judge: z.boolean().default(false),
+  judgeCriteria: z.string().optional(),
   synthesizerModelId: z.string().optional(),
   orchestratorModelId: z.string().optional(),
   columnResponses: z
@@ -153,6 +158,99 @@ export async function POST(req: Request) {
   const compareGroupId = body.compareGroupId ?? crypto.randomUUID();
   const resolvedThreadKey = body.threadId ?? crypto.randomUUID();
 
+  // Judge Mode: score competing responses against user criteria with reasoning
+  if (body.judge) {
+    const columns = body.columnResponses ?? [];
+    if (columns.length < 2) {
+      return NextResponse.json(
+        { error: 'At least 2 column responses are required to judge.' },
+        { status: 400 }
+      );
+    }
+
+    const criteria =
+      body.judgeCriteria?.trim() ||
+      'Technical accuracy, clarity, completeness, and actionability';
+    const JudgeSchema = z.object({
+      winnerModelId: z.string(),
+      summary: z.string(),
+      scores: z.array(
+        z.object({
+          modelId: z.string(),
+          score: z.number().min(0).max(10),
+          reasoning: z.string(),
+        })
+      ),
+    });
+
+    const userQuestion =
+      [...body.messages].reverse().find((m) => m.role === 'user')?.content ??
+      'Evaluate the competing responses.';
+    const judgePrompt = [
+      `Evaluation Criteria: ${criteria}`,
+      `Original Prompt: ${userQuestion.slice(0, 1200)}`,
+      '',
+      ...columns.map(
+        (col, idx) =>
+          `### Candidate ${idx + 1} (${col.modelId})\n${col.content.slice(0, 4000)}`
+      ),
+    ].join('\n\n');
+
+    const liveJudge = await runOrchestratorJson({
+      orchestratorModelId:
+        body.synthesizerModelId ?? body.orchestratorModelId ?? undefined,
+      fallbackModelId: body.models[0] ?? DEFAULT_MODEL_ID,
+      userId: effectiveUserId,
+      systemPrompt:
+        'You are an impartial AI benchmark judge. Score each candidate 0-10 strictly against the evaluation criteria and return ONLY valid JSON: {"winnerModelId":"exact modelId","summary":"1-2 sentence verdict","scores":[{"modelId":"exact modelId","score":8.5,"reasoning":"concise 1-sentence reason"}]}.',
+      prompt: judgePrompt,
+      schema: JudgeSchema,
+      maxOutputTokens: 700,
+      temperature: 0.1,
+      abortSignal: req.signal,
+    });
+
+    if (liveJudge) {
+      return NextResponse.json({
+        ok: true,
+        compareGroupId,
+        judgeResult: {
+          ...liveJudge.data,
+          criteria,
+          evaluatedBy: liveJudge.modelId,
+        },
+      });
+    }
+
+    // Deterministic structural fallback when running offline/mocked without API key
+    const fallbackScores = columns.map((col) => {
+      const lengthScore = Math.min(4.5, col.content.length / 260);
+      const structureScore =
+        (/\n[-*] |\n1\. /.test(col.content) ? 2 : 0.8) +
+        (/```/.test(col.content) ? 1.5 : 0.4) +
+        (col.content.includes('\n\n') ? 1.5 : 0.5);
+      const rawScore = Number(Math.min(9.8, Math.max(5.0, lengthScore + structureScore)).toFixed(1));
+      return {
+        modelId: col.modelId,
+        score: rawScore,
+        reasoning: `Evaluated structure, formatting depth, and detail (${col.content.length} chars) against criteria: ${criteria}.`,
+      };
+    });
+    const best = [...fallbackScores].sort((a, b) => b.score - a.score)[0];
+
+    return NextResponse.json({
+      ok: true,
+      compareGroupId,
+      judgeResult: {
+        winnerModelId: best?.modelId ?? columns[0].modelId,
+        summary: `Highest rubric score (${best?.score ?? 8.0}/10) for ${criteria}.`,
+        criteria,
+        evaluatedBy: 'deterministic-judge',
+        scores: fallbackScores,
+      },
+    });
+  }
+
   // Synthesis Mode: merge parallel column answers into one canonical response
   if (body.synthesize) {
     const columns = body.columnResponses ?? [];
@@ -253,7 +351,7 @@ export async function POST(req: Request) {
     body.tavilyEnabled || userQuery.trim().startsWith('/search');
 
   const encoder = new TextEncoder();
-  const uniqueModels = Array.from(new Set(body.models)).slice(0, 3);
+  const uniqueModels = Array.from(new Set(body.models)).slice(0, 4);
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -345,6 +443,7 @@ export async function POST(req: Request) {
 
         await Promise.allSettled(
           uniqueModels.map(async (requestedModelId) => {
+            const startedAt = Date.now();
             let accumulatedText = '';
             try {
               const result = await streamWithFallback({
@@ -411,6 +510,7 @@ export async function POST(req: Request) {
                   type: 'column-done',
                   modelId: requestedModelId,
                   fallbackUsed: result.fallbackUsed,
+                  latencyMs: Date.now() - startedAt,
                 });
               }
             } catch (err) {

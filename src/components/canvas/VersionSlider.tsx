@@ -1,7 +1,10 @@
 'use client';
 
-import { GitBranch, RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
+import { computeLineDiff } from '@/lib/ai/diff';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -9,14 +12,29 @@ import type { UnifiedArtifact } from '@/types/ai';
 
 export function VersionSlider({ artifact }: { artifact: UnifiedArtifact }) {
   const { selectArtifactVersion, restoreArtifactVersion } = useWorkspaceStore();
+  const [showDiff, setShowDiff] = useState(false);
   const versions = artifact.versions ?? [];
-
-  if (versions.length === 0) return null;
 
   const activeSnapshot =
     versions.find((v) => v.versionNumber === artifact.selectedVersion) ??
     versions[versions.length - 1];
+  const baselineSnapshot =
+    versions.find((v) => v.versionNumber === Math.max(1, artifact.selectedVersion - 1)) ??
+    versions[0];
   const isViewingOlder = artifact.selectedVersion < artifact.currentVersion;
+
+  const diff = useMemo(() => {
+    if (!showDiff || !activeSnapshot || !baselineSnapshot) return null;
+    if (activeSnapshot.versionNumber === baselineSnapshot.versionNumber) {
+      return null;
+    }
+    return computeLineDiff(
+      baselineSnapshot.content ?? '',
+      activeSnapshot.content ?? ''
+    );
+  }, [showDiff, activeSnapshot, baselineSnapshot]);
+
+  if (versions.length === 0) return null;
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3">
@@ -25,9 +43,26 @@ export function VersionSlider({ artifact }: { artifact: UnifiedArtifact }) {
           <GitBranch className="size-3.5 text-primary" />
           Version History
         </span>
-        <Badge variant="secondary" className="font-mono text-[10px]">
-          v{artifact.selectedVersion} / v{artifact.currentVersion}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          {versions.length > 1 && artifact.selectedVersion > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowDiff((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                showDiff
+                  ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                  : 'border-border text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <FileDiff className="size-2.5" />
+              <span>Diff</span>
+            </button>
+          )}
+          <Badge variant="secondary" className="font-mono text-[10px]">
+            v{artifact.selectedVersion} / v{artifact.currentVersion}
+          </Badge>
+        </div>
       </div>
 
       {versions.length > 1 && (
@@ -64,6 +99,34 @@ export function VersionSlider({ artifact }: { artifact: UnifiedArtifact }) {
           </Button>
         )}
       </div>
+
+      {diff && (
+        <div className="max-h-44 overflow-auto rounded-lg border border-border bg-muted/40 p-2 font-mono text-[11px]">
+          <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground">
+            <span>
+              v{baselineSnapshot?.versionNumber} → v{activeSnapshot?.versionNumber}
+            </span>
+            <span>
+              +{diff.added} / −{diff.removed}
+            </span>
+          </div>
+          {diff.lines.map((line, idx) => (
+            <div
+              key={idx}
+              className={cn(
+                'whitespace-pre-wrap px-1',
+                line.kind === 'add' &&
+                  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                line.kind === 'remove' &&
+                  'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+              )}
+            >
+              {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '}{' '}
+              {line.text || ' '}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

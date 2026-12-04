@@ -25,7 +25,9 @@ import {
 import type {
   AIProvider,
   AttachmentRef,
+  CustomModelItem,
   ModelDefinition,
+  RoutingPolicy,
 } from '@/types/ai';
 
 export interface OrchestratorResolution {
@@ -339,7 +341,9 @@ export async function runOrchestratorJson<T>(params: {
 export async function classifyPromptWithOrchestrator(params: {
   promptText: string;
   attachments?: AttachmentRef[];
+  routingPolicy?: RoutingPolicy;
   availableProviders?: Set<AIProvider>;
+  customModels?: CustomModelItem[];
   orchestratorModelId?: string | null;
   userId?: string | null;
   abortSignal?: AbortSignal;
@@ -347,7 +351,9 @@ export async function classifyPromptWithOrchestrator(params: {
   const deterministic = selectSmartRouteModel({
     promptText: params.promptText,
     attachments: params.attachments,
+    routingPolicy: params.routingPolicy,
     availableProviders: params.availableProviders,
+    customModels: params.customModels,
   });
   const configuredOrchestrator = normalizeModelId(
     params.orchestratorModelId || DEFAULT_ORCHESTRATOR_MODEL_ID
@@ -391,12 +397,17 @@ export async function classifyPromptWithOrchestrator(params: {
     if (llmResult) {
       const picked = selectModelForIntent({
         intent: llmResult.data.intent,
+        routingPolicy: params.routingPolicy,
         availableProviders: params.availableProviders,
+        customModels: params.customModels,
       });
       return {
         modelId: picked.modelId,
         intent: llmResult.data.intent,
-        reason: llmResult.data.reason,
+        reason:
+          params.routingPolicy && params.routingPolicy !== 'best_quality'
+            ? `${picked.reason} (${llmResult.data.reason})`
+            : llmResult.data.reason,
         orchestratedBy: llmResult.modelId,
         liveLlmUsed: true,
       };

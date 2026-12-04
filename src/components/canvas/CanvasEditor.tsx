@@ -11,7 +11,12 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ChatSSEEvent, UnifiedArtifact } from '@/types/ai';
 
 export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
-  const { activeModel, appendArtifactVersion } = useWorkspaceStore();
+  const {
+    activeModel,
+    appendArtifactVersion,
+    canvasSelectedSnippet,
+    setCanvasSelectedSnippet,
+  } = useWorkspaceStore();
   const [selectedText, setSelectedText] = useState('');
   const [instruction, setInstruction] = useState('');
   const [refining, setRefining] = useState(false);
@@ -21,6 +26,7 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
   }
 
   const content = artifact.content ?? '';
+  const activeSelection = selectedText || canvasSelectedSnippet || '';
 
   const handleSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const target = e.currentTarget;
@@ -40,8 +46,8 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
     try {
       const prompt = [
         `Refine the following ${artifact.artifactType} artifact (${artifact.title}).`,
-        selectedText
-          ? `Focus specifically on this highlighted selection:\n"""\n${selectedText}\n"""`
+        activeSelection
+          ? `Focus specifically on this highlighted selection:\n"""\n${activeSelection}\n"""`
           : '',
         `Instruction: ${trimmed}`,
         `Current full content:\n\`\`\`${artifact.language ?? ''}\n${content}\n\`\`\``,
@@ -98,6 +104,7 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
       });
       setInstruction('');
       setSelectedText('');
+      setCanvasSelectedSnippet(null);
       toast.success(`Saved snapshot v${artifact.currentVersion + 1}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Refinement failed');
@@ -111,12 +118,20 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
       <div className="flex items-center justify-between text-xs">
         <span className="flex items-center gap-1.5 font-medium">
           <Wand2 className="size-3.5 text-primary" />
-          Inline Selection Refinement
+          Ask AI to edit selection
         </span>
-        {selectedText && (
-          <span className="max-w-[160px] truncate font-mono text-[10px] text-primary">
-            Selected: “{selectedText}”
-          </span>
+        {activeSelection && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedText('');
+              setCanvasSelectedSnippet(null);
+            }}
+            title="Clear selection"
+            className="max-w-[180px] truncate font-mono text-[10px] text-primary hover:underline"
+          >
+            Selected: “{activeSelection}” ×
+          </button>
         )}
       </div>
 

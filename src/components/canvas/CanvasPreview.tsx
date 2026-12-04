@@ -1,9 +1,22 @@
 'use client';
 
 import { memo, useEffect, useId, useState } from 'react';
-import { Code2, Eye, Film, ImageIcon } from 'lucide-react';
+import {
+  Code2,
+  Eye,
+  Film,
+  ImageIcon,
+  Monitor,
+  Moon,
+  MousePointerClick,
+  Smartphone,
+  Sun,
+  Tablet,
+} from 'lucide-react';
 import { buildSandboxedSrcDoc } from '@/lib/security/sanitize';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedArtifact } from '@/types/ai';
 
 function MarkdownRenderer({ content }: { content: string }) {
@@ -168,6 +181,40 @@ function MermaidDiagramPreview({ source }: { source: string }) {
 
 function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
+  const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light');
+  const [inspectMode, setInspectMode] = useState(false);
+
+  const appendCanvasConsoleLog = useWorkspaceStore(
+    (s) => s.appendCanvasConsoleLog
+  );
+  const setCanvasSelectedSnippet = useWorkspaceStore(
+    (s) => s.setCanvasSelectedSnippet
+  );
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as
+        | {
+            source?: string;
+            kind?: string;
+            level?: 'log' | 'warn' | 'error';
+            message?: string;
+            snippet?: string;
+          }
+        | null
+        | undefined;
+      if (!data || data.source !== 'looma-canvas') return;
+      if (data.kind === 'console' && data.message) {
+        appendCanvasConsoleLog(data.level ?? 'log', data.message);
+      } else if (data.kind === 'element-select' && data.snippet) {
+        setCanvasSelectedSnippet(data.snippet);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [appendCanvasConsoleLog, setCanvasSelectedSnippet]);
+
   const content = artifact.content ?? '';
 
   if (artifact.artifactType === 'image' && artifact.mediaUrl) {
@@ -220,13 +267,102 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
   }
 
   if (artifact.artifactType === 'html') {
+    const viewportWidthClass =
+      viewport === 'mobile'
+        ? 'w-[375px] max-w-full mx-auto'
+        : viewport === 'tablet'
+          ? 'w-[768px] max-w-full mx-auto'
+          : 'w-full';
+
     return (
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
+      <div className="flex h-full min-h-[380px] flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="text-xs text-muted-foreground">
             Sandboxed HTML Widget
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {viewMode === 'preview' && (
+              <>
+                <div className="flex items-center rounded-md border border-border bg-background/80 p-0.5">
+                  <button
+                    type="button"
+                    aria-label="Mobile viewport preview"
+                    title="Mobile (375px)"
+                    onClick={() => setViewport('mobile')}
+                    className={cn(
+                      'rounded p-1 transition-colors',
+                      viewport === 'mobile'
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    <Smartphone className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tablet viewport preview"
+                    title="Tablet (768px)"
+                    onClick={() => setViewport('tablet')}
+                    className={cn(
+                      'rounded p-1 transition-colors',
+                      viewport === 'tablet'
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    <Tablet className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Desktop viewport preview"
+                    title="Desktop (100%)"
+                    onClick={() => setViewport('desktop')}
+                    className={cn(
+                      'rounded p-1 transition-colors',
+                      viewport === 'desktop'
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    <Monitor className="size-3" />
+                  </button>
+                </div>
+
+                <Button
+                  type="button"
+                  variant={previewTheme === 'dark' ? 'secondary' : 'ghost'}
+                  size="icon-xs"
+                  onClick={() =>
+                    setPreviewTheme((t) => (t === 'light' ? 'dark' : 'light'))
+                  }
+                  aria-label="Toggle preview light/dark mode"
+                  title={`Preview theme: ${previewTheme}`}
+                >
+                  {previewTheme === 'dark' ? (
+                    <Moon className="size-3" />
+                  ) : (
+                    <Sun className="size-3" />
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant={inspectMode ? 'secondary' : 'ghost'}
+                  size="xs"
+                  onClick={() => setInspectMode((v) => !v)}
+                  aria-label="Click to select element in preview"
+                  title="Click element in preview to send to AI editor"
+                  className={cn(
+                    'gap-1 text-[11px]',
+                    inspectMode && 'text-[var(--accent-primary)]'
+                  )}
+                >
+                  <MousePointerClick className="size-3" />
+                  Select
+                </Button>
+              </>
+            )}
+
             <Button
               variant={viewMode === 'preview' ? 'secondary' : 'ghost'}
               size="xs"
@@ -249,14 +385,22 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
         </div>
 
         {viewMode === 'preview' ? (
-          <iframe
-            title={artifact.title}
-            sandbox="allow-scripts"
-            srcDoc={buildSandboxedSrcDoc(content)}
-            className="h-72 w-full rounded-xl border border-border bg-white"
-          />
+          <div className="flex min-h-[340px] flex-1 overflow-auto rounded-xl border border-border bg-muted/20 p-1">
+            <iframe
+              title={artifact.title}
+              sandbox="allow-scripts"
+              srcDoc={buildSandboxedSrcDoc(content, {
+                theme: previewTheme,
+                inspectMode,
+              })}
+              className={cn(
+                'min-h-[340px] h-full flex-1 rounded-lg border border-border bg-white transition-all',
+                viewportWidthClass
+              )}
+            />
+          </div>
         ) : (
-          <pre className="overflow-x-auto rounded-xl border border-border bg-background p-3.5 font-mono text-xs leading-relaxed">
+          <pre className="min-h-[340px] flex-1 overflow-auto rounded-xl border border-border bg-background p-3.5 font-mono text-xs leading-relaxed">
             <code>{content}</code>
           </pre>
         )}
