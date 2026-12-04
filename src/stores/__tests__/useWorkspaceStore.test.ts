@@ -71,6 +71,16 @@ describe('useWorkspaceStore', () => {
     // Attempting to drop below 2 is ignored
     store.toggleCompareModel('claude-sonnet-5-5');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(2);
+
+    // Selecting up to 4 is allowed, and a 5th selection is blocked at the 4/4 cap
+    store.toggleCompareModel('gpt-6.2-sol');
+    store.toggleCompareModel('gemini-4-neon');
+    expect(useWorkspaceStore.getState().compareModels).toHaveLength(4);
+    store.toggleCompareModel('claude-opus-5-5');
+    expect(useWorkspaceStore.getState().compareModels).toHaveLength(4);
+    expect(useWorkspaceStore.getState().compareModels).not.toContain(
+      'claude-opus-5-5'
+    );
   });
 
   it('tracks per-model token/cost HUD usage and enhances prompt structure cleanly', () => {

@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib';
 import { createGoogle, type GoogleEmbeddingModelOptions } from '@ai-sdk/google';
 import { embedMany } from 'ai';
 import { extractText, getDocumentProxy } from 'unpdf';
@@ -9,6 +10,8 @@ import { resolveProviderApiKey } from './router';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 export const EMBEDDING_DIMENSIONS = 768;
+export const DOCX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/png',
@@ -18,10 +21,41 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
   'application/pdf',
+  DOCX_MIME_TYPE,
   'text/csv',
   'text/plain',
   'text/markdown',
 ]);
+
+const CODE_FILE_EXTENSIONS = [
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.py',
+  '.json',
+  '.sql',
+  '.css',
+  '.html',
+  '.htm',
+  '.yml',
+  '.yaml',
+  '.sh',
+  '.bash',
+  '.go',
+  '.rs',
+  '.java',
+  '.c',
+  '.cpp',
+  '.h',
+  '.hpp',
+  '.xml',
+  '.toml',
+  '.env',
+  '.log',
+];
 
 const EXTENSION_TO_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -29,10 +63,12 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.pdf': 'application/pdf',
+  '.docx': DOCX_MIME_TYPE,
   '.csv': 'text/csv',
   '.txt': 'text/plain',
   '.md': 'text/markdown',
   '.markdown': 'text/markdown',
+  ...Object.fromEntries(CODE_FILE_EXTENSIONS.map((ext) => [ext, 'text/plain'])),
 };
 
 export function resolveSupportedMimeType(
@@ -77,7 +113,7 @@ export function validateUploadFile(params: {
   if (!mimeType) {
     return {
       ok: false,
-      error: `Unsupported file type for ${params.name}. Allowed: PNG, JPEG, WEBP, PDF, CSV, TXT, MD.`,
+      error: `Unsupported file type for ${params.name}. Allowed: PNG, JPEG, WEBP, PDF, DOCX, CSV, TXT, MD, and code files.`,
     };
   }
 
@@ -86,6 +122,57 @@ export function validateUploadFile(params: {
     mimeType,
     kind: ALLOWED_IMAGE_MIME_TYPES.has(mimeType) ? 'image' : 'document',
   };
+}
+
+function extractZipEntryText(bytes: Uint8Array, targetEntry: string): string | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = 0;
+  const decoder = new TextDecoder('utf-8');
+
+  while (pos + 30 <= bytes.length) {
+    if (view.getUint32(pos, true) !== 0x04034b50) {
+      break;
+    }
+    const compression = view.getUint16(pos + 8, true);
+    const compressedSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const nameStart = pos + 30;
+    const dataStart = nameStart + nameLen + extraLen;
+    if (dataStart + compressedSize > bytes.length) break;
+
+    const entryName = decoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
+    const entryData = bytes.subarray(dataStart, dataStart + compressedSize);
+    pos = dataStart + compressedSize;
+
+    if (entryName === targetEntry) {
+      const rawBytes =
+        compression === 0
+          ? entryData
+          : compression === 8
+            ? new Uint8Array(inflateRawSync(entryData))
+            : null;
+      return rawBytes ? decoder.decode(rawBytes) : null;
+    }
+  }
+  return null;
+}
+
+function extractDocxPlainText(bytes: Uint8Array): string {
+  const xml = extractZipEntryText(bytes, 'word/document.xml');
+  if (!xml) return '';
+  return xml
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<\/w:tr>/g, '\n')
+    .replace(/<w:tab\/>/g, '\t')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export async function extractTextFromUpload(params: {
@@ -100,6 +187,10 @@ export async function extractTextFromUpload(params: {
     } finally {
       await pdf.loadingTask.destroy();
     }
+  }
+
+  if (params.mimeType === DOCX_MIME_TYPE) {
+    return extractDocxPlainText(params.bytes);
   }
 
   const decoder = new TextDecoder('utf-8');

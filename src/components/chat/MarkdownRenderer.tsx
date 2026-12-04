@@ -3,6 +3,7 @@
 import { Fragment, memo } from 'react';
 import dynamic from 'next/dynamic';
 import katex from 'katex';
+import { sanitizeHtmlWithDomPurify } from '@/lib/security/sanitize';
 import { cn } from '@/lib/utils';
 import type { ArtifactType } from '@/types/database';
 
@@ -29,19 +30,23 @@ const DynamicMermaidBlock = dynamic(
 type ParsedBlock =
   | { type: 'code'; language: string; content: string }
   | { type: 'math'; content: string }
+  | { type: 'hr' }
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'blockquote'; text: string }
+  | { type: 'tasklist'; items: Array<{ checked: boolean; text: string }> }
   | { type: 'list'; ordered: boolean; items: string[] }
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'paragraph'; text: string };
 
 function renderKatexHtml(expr: string, displayMode: boolean): string | null {
   try {
-    return katex.renderToString(expr.trim(), {
+    const raw = katex.renderToString(expr.trim(), {
       displayMode,
       throwOnError: false,
       strict: 'ignore',
+      trust: false,
     });
+    return sanitizeHtmlWithDomPurify(raw);
   } catch {
     return null;
   }
@@ -49,7 +54,7 @@ function renderKatexHtml(expr: string, displayMode: boolean): string | null {
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
   const tokenRegex =
-    /(\*\*[^*]+\*\*|`[^`]+`|\\\([^)]+\\\)|\$(?!\s)[^$\n]*?\S\$(?!\d)|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
+    /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\\\([^)]+\\\)|\$(?!\s)[^$\n]*?\S\$(?!\d)|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, idx) => {
@@ -59,6 +64,13 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
         <strong key={idx} className="font-semibold text-[var(--text-primary)]">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith('~~') && part.endsWith('~~') && part.length > 4) {
+      return (
+        <del key={idx} className="line-through opacity-75">
+          {part.slice(2, -2)}
+        </del>
       );
     }
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
@@ -233,6 +245,30 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       continue;
     }
 
+    if (/^[-*_]{3,}$/.test(trimmedLine)) {
+      blocks.push({ type: 'hr' });
+      i += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+\[[ xX]\]\s+/.test(line.trimStart())) {
+      const items: Array<{ checked: boolean; text: string }> = [];
+      while (
+        i < lines.length &&
+        /^[-*]\s+\[[ xX]\]\s+/.test(lines[i].trimStart())
+      ) {
+        const raw = lines[i].trimStart();
+        const checked = /^[-*]\s+\[[xX]\]/.test(raw);
+        items.push({
+          checked,
+          text: raw.replace(/^[-*]\s+\[[ xX]\]\s+/, ''),
+        });
+        i += 1;
+      }
+      blocks.push({ type: 'tasklist', items });
+      continue;
+    }
+
     if (/^[-*]\s+/.test(line.trimStart())) {
       const items: string[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i].trimStart())) {
@@ -364,6 +400,36 @@ function MarkdownRendererImpl({
             >
               {renderInlineFormatting(block.text)}
             </blockquote>
+          );
+        }
+
+        if (block.type === 'hr') {
+          return (
+            <hr
+              key={idx}
+              className="my-2 border-[var(--border-hairline)]"
+            />
+          );
+        }
+
+        if (block.type === 'tasklist') {
+          return (
+            <ul key={idx} className="space-y-1 pl-1">
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx} className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    readOnly
+                    aria-label={item.text}
+                    className="mt-1 size-3.5 accent-[var(--accent-primary)]"
+                  />
+                  <span className={item.checked ? 'line-through opacity-70' : ''}>
+                    {renderInlineFormatting(item.text)}
+                  </span>
+                </li>
+              ))}
+            </ul>
           );
         }
 

@@ -62,6 +62,8 @@ export interface ClassificationResult {
 const ClassificationSchema = z.object({
   intent: z.enum([
     'vision_multimodal',
+    'long_doc',
+    'web_search',
     'deep_coding',
     'research_proof',
     'quick_qa',
@@ -341,6 +343,7 @@ export async function runOrchestratorJson<T>(params: {
 export async function classifyPromptWithOrchestrator(params: {
   promptText: string;
   attachments?: AttachmentRef[];
+  tavilyEnabled?: boolean;
   routingPolicy?: RoutingPolicy;
   availableProviders?: Set<AIProvider>;
   customModels?: CustomModelItem[];
@@ -351,6 +354,7 @@ export async function classifyPromptWithOrchestrator(params: {
   const deterministic = selectSmartRouteModel({
     promptText: params.promptText,
     attachments: params.attachments,
+    tavilyEnabled: params.tavilyEnabled,
     routingPolicy: params.routingPolicy,
     availableProviders: params.availableProviders,
     customModels: params.customModels,
@@ -386,7 +390,7 @@ export async function classifyPromptWithOrchestrator(params: {
       orchestratorModelId: configuredOrchestrator,
       userId: params.userId,
       systemPrompt:
-        'Classify the user prompt into one intent: "vision_multimodal", "deep_coding", "research_proof", "quick_qa", or "general". Return strict JSON: {"intent":"...","reason":"short 6-word reason"}.',
+        'Classify the user prompt into one intent: "vision_multimodal", "long_doc", "web_search", "deep_coding", "research_proof", "quick_qa", or "general". Return strict JSON: {"intent":"...","reason":"short 6-word reason"}.',
       prompt: `Prompt (${params.promptText.length} chars):\n${params.promptText.slice(0, 800)}`,
       schema: ClassificationSchema,
       maxOutputTokens: 96,

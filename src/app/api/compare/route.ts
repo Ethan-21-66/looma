@@ -461,7 +461,8 @@ export async function POST(req: Request) {
         }
 
         await Promise.allSettled(
-          uniqueModels.map(async (requestedModelId) => {
+          uniqueModels.map(async (requestedModelId, colIdx) => {
+            const columnId = `col-${colIdx}-${requestedModelId}`;
             const startedAt = Date.now();
             let accumulatedText = '';
             try {
@@ -471,6 +472,7 @@ export async function POST(req: Request) {
                 systemPrompt,
                 messages: body.messages,
                 attachments,
+                tavilyEnabled: shouldWebSearch,
                 temperature: body.modelParams?.temperature,
                 maxOutputTokens: body.modelParams?.maxOutputTokens,
                 topP: body.modelParams?.topP,
@@ -479,6 +481,7 @@ export async function POST(req: Request) {
 
               emit({
                 type: 'column-meta',
+                columnId,
                 threadId: thread.id,
                 compareGroupId,
                 modelId: requestedModelId,
@@ -493,6 +496,7 @@ export async function POST(req: Request) {
                 accumulatedText += delta;
                 emit({
                   type: 'column-delta',
+                  columnId,
                   modelId: requestedModelId,
                   text: delta,
                 });
@@ -500,11 +504,10 @@ export async function POST(req: Request) {
 
               if (!req.signal.aborted) {
                 const usage: TokenUsage = await result.getUsage();
-                recordTokenUsage(
-                  effectiveUserId,
-                  usage.promptTokens + usage.completionTokens
-                );
+                const totalTokens = usage.promptTokens + usage.completionTokens;
+                recordTokenUsage(effectiveUserId, totalTokens);
 
+                const latencyMs = Date.now() - startedAt;
                 columnSavePromises.push(
                   saveThreadMessage({
                     threadId: thread.id,
@@ -515,6 +518,9 @@ export async function POST(req: Request) {
                     compareGroupId,
                     citations,
                     tokenUsage: usage,
+                    latencyMs,
+                    costUsd: usage.estimatedCostUsd,
+                    status: 'complete',
                   }).catch((err) => {
                     console.error('Compare column persistence failed:', err);
                   })
@@ -522,15 +528,20 @@ export async function POST(req: Request) {
 
                 emit({
                   type: 'column-usage',
+                  columnId,
                   modelId: requestedModelId,
                   usage,
+                  tokens: totalTokens,
+                  costUsd: usage.estimatedCostUsd,
                 });
-                const latencyMs = Date.now() - startedAt;
                 emit({
                   type: 'column-done',
+                  columnId,
                   modelId: requestedModelId,
                   fallbackUsed: result.fallbackUsed,
                   latencyMs,
+                  tokens: totalTokens,
+                  costUsd: usage.estimatedCostUsd,
                 });
                 recordModelCallTrace({
                   userId: effectiveUserId,
@@ -567,8 +578,10 @@ export async function POST(req: Request) {
                 });
                 emit({
                   type: 'column-error',
+                  columnId,
                   modelId: requestedModelId,
                   message: safeErrMessage,
+                  error: safeErrMessage,
                 });
               }
             }

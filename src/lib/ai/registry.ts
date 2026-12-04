@@ -602,6 +602,8 @@ export function getFallbackChain(modelId: string): ModelDefinition[] {
 
 export type SmartRouteIntent =
   | 'vision_multimodal'
+  | 'long_doc'
+  | 'web_search'
   | 'deep_coding'
   | 'research_proof'
   | 'quick_qa'
@@ -612,6 +614,18 @@ export type RoutingPolicy =
   | 'fastest'
   | 'cheapest'
   | 'privacy_first';
+
+export function getRelativePriceTier(
+  model: ModelDefinition
+): '$' | '$$' | '$$$' | 'Free' {
+  if (model.provider === 'custom') return 'Free';
+  if (model.isAutoRoute) return '$';
+  const blended = model.inputCostPer1M + model.outputCostPer1M;
+  if (blended <= 0) return 'Free';
+  if (blended <= 2.5) return '$';
+  if (blended <= 12) return '$$';
+  return '$$$';
+}
 
 export function selectModelForIntent(params: {
   intent: SmartRouteIntent;
@@ -643,6 +657,8 @@ export function selectModelForIntent(params: {
   if (policy === 'fastest') {
     const fastestByIntent: Record<SmartRouteIntent, string[]> = {
       vision_multimodal: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gpt-6-luna'],
+      long_doc: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+      web_search: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gpt-6-luna'],
       deep_coding: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'claude-haiku-5-5'],
       research_proof: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gpt-6-luna'],
       quick_qa: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
@@ -657,6 +673,8 @@ export function selectModelForIntent(params: {
   if (policy === 'cheapest') {
     const cheapestByIntent: Record<SmartRouteIntent, string[]> = {
       vision_multimodal: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+      long_doc: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+      web_search: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
       deep_coding: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'deepseek/deepseek-r1'],
       research_proof: ['deepseek/deepseek-r1', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
       quick_qa: ['gemini-3.5-flash-lite', 'gpt-6-luna', 'claude-haiku-5-5'],
@@ -690,6 +708,22 @@ export function selectModelForIntent(params: {
           'gemini-4-hydrogen'
         ),
         reason: 'Multimodal vision analysis',
+      };
+    case 'long_doc':
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-neon', 'claude-sonnet-5-5'],
+          'gemini-4-hydrogen'
+        ),
+        reason: '1M-context long document synthesis',
+      };
+    case 'web_search':
+      return {
+        modelId: pickAvailable(
+          ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gpt-6.1-terra', 'claude-sonnet-5-5'],
+          'gemini-4-hydrogen'
+        ),
+        reason: 'Web-grounded synthesis & citations',
       };
     case 'deep_coding':
       return {
@@ -729,15 +763,24 @@ export function selectModelForIntent(params: {
 export function selectSmartRouteModel(params: {
   promptText: string;
   attachments?: AttachmentRef[];
+  tavilyEnabled?: boolean;
   routingPolicy?: RoutingPolicy;
   availableProviders?: Set<AIProvider>;
   customModels?: CustomModelItem[];
 }): { modelId: string; reason: string; intent: SmartRouteIntent } {
   const trimmed = params.promptText.trim();
   const lower = trimmed.toLowerCase();
-  const hasImages = (params.attachments ?? []).some((att) =>
-    att.type.startsWith('image/')
-  );
+  const attachments = params.attachments ?? [];
+  const hasImages = attachments.some((att) => att.type.startsWith('image/'));
+  const hasLongDoc =
+    trimmed.length > 4000 ||
+    attachments.some(
+      (att) =>
+        att.kind === 'document' &&
+        ((att.chunkCount ?? 0) >= 6 || att.size >= 80_000)
+    );
+  const isWebSearch =
+    Boolean(params.tavilyEnabled) || lower.startsWith('/search');
 
   const isComplexCodingOrDesign =
     trimmed.length > 320 ||
@@ -754,18 +797,24 @@ export function selectSmartRouteModel(params: {
   const isShortSimplePrompt =
     trimmed.length < 120 &&
     !hasImages &&
+    !hasLongDoc &&
+    !isWebSearch &&
     !isComplexCodingOrDesign &&
     !isDeepResearchOrProof;
 
   const intent: SmartRouteIntent = hasImages
     ? 'vision_multimodal'
-    : isComplexCodingOrDesign
-      ? 'deep_coding'
-      : isDeepResearchOrProof
-        ? 'research_proof'
-        : isShortSimplePrompt
-          ? 'quick_qa'
-          : 'general';
+    : hasLongDoc
+      ? 'long_doc'
+      : isWebSearch
+        ? 'web_search'
+        : isComplexCodingOrDesign
+          ? 'deep_coding'
+          : isDeepResearchOrProof
+            ? 'research_proof'
+            : isShortSimplePrompt
+              ? 'quick_qa'
+              : 'general';
 
   const picked = selectModelForIntent({
     intent,

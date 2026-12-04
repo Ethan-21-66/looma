@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify';
+
 export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, '&amp;')
@@ -17,6 +19,54 @@ export function sanitizeHtmlFragment(html: string): string {
     .replace(/<\s*(script|iframe|object|embed|link|meta)[^>]*\/?>/gi, '')
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+}
+
+function getDomPurifyInstance() {
+  if (typeof window === 'undefined') return null;
+  const candidate = DOMPurify as unknown as {
+    sanitize?: (dirty: string, config?: Record<string, unknown>) => string;
+    default?: {
+      sanitize?: (dirty: string, config?: Record<string, unknown>) => string;
+    };
+  };
+  if (typeof candidate?.sanitize === 'function') return candidate;
+  if (typeof candidate?.default?.sanitize === 'function') return candidate.default;
+  return null;
+}
+
+/**
+ * Strictly sanitizes HTML (including KaTeX and Shiki output) using DOMPurify.
+ */
+export function sanitizeHtmlWithDomPurify(html: string): string {
+  const preCleaned = sanitizeHtmlFragment(html);
+  const purifier = getDomPurifyInstance();
+  if (!purifier?.sanitize) {
+    return preCleaned;
+  }
+  return purifier.sanitize(preCleaned, {
+    USE_PROFILES: { html: true, svg: true, mathMl: true },
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'meta', 'link'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+  });
+}
+
+/**
+ * Strictly sanitizes rendered Mermaid SVG markup using DOMPurify.
+ */
+export function sanitizeSvgWithDomPurify(svg: string): string {
+  const preCleaned = sanitizeHtmlFragment(svg);
+  const purifier = getDomPurifyInstance();
+  if (!purifier?.sanitize) {
+    return preCleaned;
+  }
+  return purifier.sanitize(preCleaned, {
+    USE_PROFILES: { svg: true, svgFilters: true, html: true },
+    ADD_TAGS: ['foreignobject', 'foreignObject'],
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+  });
 }
 
 export interface SandboxedSrcDocOptions {

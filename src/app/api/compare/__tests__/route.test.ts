@@ -94,4 +94,58 @@ describe('POST /api/compare', () => {
     const snapshot = getMockDbSnapshot();
     expect(snapshot.messages.some((m) => m.is_synthesized === true)).toBe(true);
   });
+
+  it('isolates 429 rate-limit failure to one column while keeping other columns streaming', async () => {
+    const routerModule = await import('@/lib/ai/router');
+    const spy = vi
+      .spyOn(routerModule, 'streamWithFallback')
+      .mockImplementation(async (opts) => {
+        if (opts.requestedModelId === 'claude-sonnet-5-5') {
+          throw new Error('429 Too Many Requests');
+        }
+        return {
+          modelId: opts.requestedModelId,
+          requestedModelId: opts.requestedModelId,
+          provider: 'gemini',
+          fallbackUsed: false,
+          keySource: 'mock',
+          textStream: {
+            async *[Symbol.asyncIterator]() {
+              yield 'Healthy stream output';
+            },
+          },
+          getUsage: async () => ({
+            promptTokens: 12,
+            completionTokens: 4,
+            estimatedCostUsd: 0.0001,
+          }),
+        };
+      });
+
+    const req = new Request('http://localhost:3000/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'thread-partial-429',
+        models: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
+        messages: [{ role: 'user', content: 'Test partial failure isolation' }],
+      }),
+    });
+
+    const res = await POST(req);
+    const events = await readCompareEvents(res);
+    spy.mockRestore();
+
+    const colDone = events.find(
+      (e) => e.type === 'column-done' && e.modelId === 'gemini-4-hydrogen'
+    );
+    const colErr = events.find(
+      (e) => e.type === 'column-error' && e.modelId === 'claude-sonnet-5-5'
+    );
+    expect(colDone?.columnId).toBeTruthy();
+    expect(typeof colDone?.tokens).toBe('number');
+    expect(typeof colDone?.costUsd).toBe('number');
+    expect(colErr?.columnId).toBeTruthy();
+    expect(colErr?.error).toContain('429');
+  });
 });

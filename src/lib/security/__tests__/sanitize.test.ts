@@ -4,6 +4,8 @@ import {
   buildSandboxedSrcDoc,
   renderSafeMarkdownHtml,
   sanitizeHtmlFragment,
+  sanitizeHtmlWithDomPurify,
+  sanitizeSvgWithDomPurify,
 } from '../sanitize';
 
 describe('Sanitizer & Artifact Extraction', () => {
@@ -49,5 +51,23 @@ describe('Sanitizer & Artifact Extraction', () => {
     );
     expect(tsRes?.artifactType).toBe('code');
     expect(tsRes?.language).toBe('ts');
+  });
+
+  it('sanitizes untrusted HTML and Mermaid SVG payloads via DOMPurify', () => {
+    const cleanHtml = sanitizeHtmlWithDomPurify(
+      '<p>Safe</p><img src="x" onerror="alert(1)"><svg onload="alert(2)"><script>evil()</script></svg>'
+    );
+    expect(cleanHtml).toContain('<p>Safe</p>');
+    expect(cleanHtml).not.toContain('onerror');
+    expect(cleanHtml).not.toContain('onload');
+    expect(cleanHtml).not.toContain('<script');
+
+    const cleanSvg = sanitizeSvgWithDomPurify(
+      '<svg xmlns="http://www.w3.org/2000/svg"><g><rect width="10" height="10" onclick="alert(1)"/><script>alert(2)</script></g></svg>'
+    );
+    expect(cleanSvg).toContain('<svg');
+    expect(cleanSvg).toContain('<rect');
+    expect(cleanSvg).not.toContain('onclick');
+    expect(cleanSvg).not.toContain('<script');
   });
 });

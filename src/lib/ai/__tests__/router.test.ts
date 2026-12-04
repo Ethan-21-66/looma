@@ -290,4 +290,67 @@ describe('AI Router & Automatic Fallback', () => {
     }
     expect(chunks).toEqual(['First']);
   });
+
+  it('detects long_doc and web_search tasks in selectSmartRouteModel and formats Switched-to fallback notices', async () => {
+    const { selectSmartRouteModel } = await import('../registry');
+    const longDoc = selectSmartRouteModel({
+      promptText: 'Summarize this 5000 char document',
+      attachments: [
+        {
+          name: 'spec.pdf',
+          type: 'application/pdf',
+          storagePath: 'u/t/spec.pdf',
+          size: 400_000,
+          kind: 'document',
+          chunkCount: 18,
+        },
+      ],
+    });
+    expect(longDoc.intent).toBe('long_doc');
+    expect(longDoc.modelId).toBe('gemini-4-hydrogen');
+
+    const webSearch = selectSmartRouteModel({
+      promptText: 'Latest benchmarks today',
+      tavilyEnabled: true,
+    });
+    expect(webSearch.intent).toBe('web_search');
+
+    process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
+    const rateLimitFactory: StreamFactory = ({ modelDef }) => {
+      if (modelDef.id === 'gemini-4-hydrogen') {
+        return {
+          textStream: {
+            async *[Symbol.asyncIterator]() {
+              throw new Error('429 rate limit exceeded');
+            },
+          },
+          getUsage: async () => ({
+            promptTokens: 0,
+            completionTokens: 0,
+            estimatedCostUsd: 0,
+          }),
+        };
+      }
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'Switched cleanly';
+          },
+        },
+        getUsage: async () => ({
+          promptTokens: 5,
+          completionTokens: 2,
+          estimatedCostUsd: 0.00001,
+        }),
+      };
+    };
+
+    const res = await streamWithFallback({
+      requestedModelId: 'gemini-4-hydrogen',
+      messages: [{ role: 'user', content: 'Hello' }],
+      streamFactory: rateLimitFactory,
+    });
+    expect(res.fallbackUsed).toBe(true);
+    expect(res.fallbackReason).toMatch(/Switched to Gemini 3\.8 Flash/i);
+  });
 });

@@ -52,6 +52,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     setActiveThreadId,
     setActiveModel,
     switchModelWithHandoff,
+    hydrateThreadMessages,
   } = useWorkspaceStore();
 
   const currentThread = threads.find((t) => t.id === threadId);
@@ -62,7 +63,14 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     if (currentThread?.activeModel) {
       setActiveModel(resolveActiveModelId(currentThread.activeModel));
     }
-  }, [currentThread?.activeModel, setActiveModel, setActiveThreadId, threadId]);
+    void hydrateThreadMessages(threadId);
+  }, [
+    currentThread?.activeModel,
+    hydrateThreadMessages,
+    setActiveModel,
+    setActiveThreadId,
+    threadId,
+  ]);
 
   const effectiveModelId = resolveActiveModelId(
     currentThread?.activeModel ?? activeModel ?? DEFAULT_MODEL_ID

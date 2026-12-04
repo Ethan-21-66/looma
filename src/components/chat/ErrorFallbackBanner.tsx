@@ -71,17 +71,21 @@ export function ErrorFallbackBanner({
           <div className="flex min-w-0 items-center gap-2">
             <RefreshCw className="size-3.5 shrink-0" />
             <span className="truncate">
-              Fell back from{' '}
-              <strong>
-                {getModelById(fallbackInfo.requestedModelId)?.name ??
-                  fallbackInfo.requestedModelId}
-              </strong>{' '}
-              to{' '}
-              <strong>
-                {getModelById(fallbackInfo.resolvedModelId)?.name ??
-                  fallbackInfo.resolvedModelId}
-              </strong>{' '}
-              — reason: {fallbackInfo.reason}
+              {fallbackInfo.reason.startsWith('Switched to ') ? (
+                fallbackInfo.reason
+              ) : (
+                <>
+                  Switched to{' '}
+                  <strong>
+                    {getModelById(fallbackInfo.resolvedModelId)?.name ??
+                      fallbackInfo.resolvedModelId}
+                  </strong>{' '}
+                  (from{' '}
+                  {getModelById(fallbackInfo.requestedModelId)?.name ??
+                    fallbackInfo.requestedModelId}
+                  ) — {fallbackInfo.reason}
+                </>
+              )}
             </span>
           </div>
           {onDismissFallback && (

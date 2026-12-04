@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetMockDbForTests } from '@/lib/db/queries';
+import { getMockDbSnapshot, resetMockDbForTests } from '@/lib/db/queries';
 import { resetRateLimiterForTests } from '@/lib/security/rate-limit';
 
 const mockAuth = vi.fn();
@@ -48,9 +48,59 @@ describe('POST /api/chat', () => {
     const types = events.map((e) => e.type);
 
     expect(types[0]).toBe('meta');
+    expect(events[0]?.resolvedModel).toBeTruthy();
+    expect(typeof events[0]?.startedAt).toBe('number');
+    expect(res.headers.get('Cache-Control')).toBe('no-cache, no-transform');
+    expect(res.headers.get('X-Accel-Buffering')).toBe('no');
     expect(types).toContain('delta');
     expect(types).toContain('usage');
     expect(types[types.length - 1]).toBe('done');
+  });
+
+  it('preserves partial assistant text with status "stopped" when AbortSignal fires mid-stream', async () => {
+    const controller = new AbortController();
+    const req = new Request('http://localhost:3000/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        threadId: 'thread-abort-persist',
+        modelId: 'gemini-4-hydrogen',
+        messages: [
+          {
+            role: 'user',
+            content: 'Write a very long multi-paragraph engineering response that will be stopped midway',
+          },
+        ],
+      }),
+    });
+
+    const res = await POST(req);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let seenDeltas = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunkText = decoder.decode(value);
+      if (chunkText.includes('"type":"delta"')) {
+        seenDeltas += 1;
+        if (seenDeltas >= 2) {
+          controller.abort();
+          break;
+        }
+      }
+    }
+
+    await new Promise((r) => setTimeout(r, 80));
+    const snapshot = getMockDbSnapshot();
+    const stoppedMsg = snapshot.messages.find(
+      (m) => m.thread_id === 'thread-abort-persist' && m.role === 'assistant'
+    );
+    expect(stoppedMsg).toBeDefined();
+    expect(stoppedMsg?.status).toBe('stopped');
+    expect(stoppedMsg?.content.length).toBeGreaterThan(0);
   });
 
   it('resolves auto-route to a concrete active model and streams non-empty deltas', async () => {

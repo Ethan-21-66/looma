@@ -208,12 +208,30 @@ export interface ArtifactFileEntry {
   content: string;
 }
 
+export interface ToolCallRecord {
+  id: string;
+  kind: 'web_search' | 'canvas_update' | 'rag_lookup';
+  title: string;
+  summary: string;
+  status: 'running' | 'complete' | 'error';
+  details?: string[];
+  createdAt?: string;
+}
+
+export interface UploadSecurityScanReport {
+  scanned: boolean;
+  engine: 'virustotal' | 'magic-byte-fallback';
+  status: 'clean' | 'verified-fallback';
+  note: string;
+}
+
 export interface UnifiedMessage {
   id: string;
   threadId: string;
   role: MessageRole;
   content: string;
   modelId: string | null;
+  status?: 'streaming' | 'complete' | 'stopped';
   autoRouted?: boolean;
   routingReason?: string;
   routingPolicy?: RoutingPolicy;
@@ -224,12 +242,15 @@ export interface UnifiedMessage {
   isSynthesized?: boolean;
   attachments: AttachmentRef[];
   citations: CitationRef[];
+  toolCalls?: ToolCallRecord[];
   tokenUsage?: TokenUsage | null;
   fallbackInfo?: ErrorFallbackInfo | null;
   isPinned?: boolean;
   thinking?: string;
   thinkingDurationMs?: number;
   feedback?: MessageFeedback | null;
+  parentMessageId?: string | null;
+  branchIndex?: number;
   branchAnchorId?: string;
   createdAt: string;
 }
@@ -264,7 +285,9 @@ export type ChatSSEEvent =
       type: 'meta';
       threadId: string;
       modelId: string;
+      resolvedModel?: string;
       requestedModelId: string;
+      startedAt?: number;
       fallbackUsed: boolean;
       fallbackReason?: string;
       autoRouted?: boolean;
@@ -272,6 +295,10 @@ export type ChatSSEEvent =
       routingPolicy?: RoutingPolicy;
       orchestratedBy?: string;
       keySource: 'byok' | 'env' | 'mock';
+    }
+  | {
+      type: 'tool_call';
+      toolCall: ToolCallRecord;
     }
   | {
       type: 'citations';
@@ -295,6 +322,7 @@ export type ChatSSEEvent =
       threadId: string;
       modelId: string;
       fallbackUsed: boolean;
+      status?: 'complete' | 'stopped';
     };
 
 export type CompareSSEEvent =
@@ -304,6 +332,7 @@ export type CompareSSEEvent =
     }
   | {
       type: 'column-meta';
+      columnId?: string;
       threadId: string;
       compareGroupId: string;
       modelId: string;
@@ -314,24 +343,33 @@ export type CompareSSEEvent =
     }
   | {
       type: 'column-delta';
+      columnId?: string;
       modelId: string;
       text: string;
     }
   | {
       type: 'column-usage';
+      columnId?: string;
       modelId: string;
       usage: TokenUsage;
+      tokens?: number;
+      costUsd?: number;
     }
   | {
       type: 'column-error';
+      columnId?: string;
       modelId: string;
       message: string;
+      error?: string;
     }
   | {
       type: 'column-done';
+      columnId?: string;
       modelId: string;
       fallbackUsed: boolean;
       latencyMs?: number;
+      tokens?: number;
+      costUsd?: number;
     }
   | {
       type: 'done';

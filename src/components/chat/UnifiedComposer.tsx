@@ -2,6 +2,7 @@
 
 import {
   type ChangeEvent,
+  type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
   memo,
@@ -77,7 +78,35 @@ import {
 
 interface QueuedFileItem {
   file: File;
+  previewUrl?: string;
   uploaded?: AttachmentRef;
+}
+
+function getDraftStorageKey(threadKey: string): string {
+  return `looma-draft:${threadKey}`;
+}
+
+function readStoredDraft(threadKey: string): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(getDraftStorageKey(threadKey)) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredDraft(threadKey: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = getDraftStorageKey(threadKey);
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -317,12 +346,20 @@ function UnifiedComposerImpl({
     }))
   );
 
-  const [localDraft, setLocalDraft] = useState(persistedDraft);
+  const [localDraft, setLocalDraft] = useState(
+    () => persistedDraft || readStoredDraft(threadKey)
+  );
   const [prevPersisted, setPrevPersisted] = useState(persistedDraft);
   const [lastSelfCommitted, setLastSelfCommitted] = useState(persistedDraft);
+  const [prevThreadKey, setPrevThreadKey] = useState(threadKey);
 
-  // Sync external store updates (Starter Pills, Prompt Presets, Selection Popover, thread switch)
-  if (persistedDraft !== prevPersisted) {
+  if (threadKey !== prevThreadKey) {
+    setPrevThreadKey(threadKey);
+    const restored = persistedDraft || readStoredDraft(threadKey);
+    setLocalDraft(restored);
+    setPrevPersisted(persistedDraft);
+    setLastSelfCommitted(persistedDraft);
+  } else if (persistedDraft !== prevPersisted) {
     setPrevPersisted(persistedDraft);
     if (persistedDraft !== lastSelfCommitted) {
       setLocalDraft(persistedDraft);
@@ -380,6 +417,7 @@ function UnifiedComposerImpl({
 
   const commitDraftImmediately = (nextText: string) => {
     cancelPendingDraftSync();
+    writeStoredDraft(threadKey, nextText);
     setLocalDraft(nextText);
     setLastSelfCommitted(nextText);
     setDraft(threadKey, nextText);
@@ -460,14 +498,19 @@ function UnifiedComposerImpl({
       ) ?? activeModelDef
     : activeModelDef;
 
-  // Per-model capability validation (images / vision + studio context)
+  // Per-model capability validation (images / vision + PDF + studio context)
   const capabilityWarning = useMemo(() => {
     if (queuedItems.length === 0) return null;
     const hasImages = queuedItems.some((item) =>
       item.file.type.startsWith('image/')
     );
-    if (hasImages) {
-      if (mode === 'compare') {
+    const hasPdfs = queuedItems.some(
+      (item) =>
+        item.file.type === 'application/pdf' ||
+        item.file.name.toLowerCase().endsWith('.pdf')
+    );
+    if (hasImages || hasPdfs) {
+      if (mode === 'compare' && hasImages) {
         const nonVisionCompare = compareModels
           .map((id) => getModelById(id, customModels, liveFetchedModels))
           .filter((m) => m && !m.supportsVision);
@@ -477,14 +520,30 @@ function UnifiedComposerImpl({
             fixModelId: 'gemini-4-hydrogen',
           };
         }
-      } else if (
-        effectiveSubmissionModelDef &&
-        !effectiveSubmissionModelDef.supportsVision
-      ) {
-        return {
-          message: `${effectiveSubmissionModelDef.name} does not support image inputs. Switch to a vision-capable model or remove image attachments.`,
-          fixModelId: 'gemini-4-hydrogen',
-        };
+      } else if (mode !== 'compare' && effectiveSubmissionModelDef) {
+        const noVision = !effectiveSubmissionModelDef.supportsVision;
+        const noPdfVision =
+          noVision ||
+          effectiveSubmissionModelDef.provider === 'openrouter' ||
+          effectiveSubmissionModelDef.provider === 'custom';
+        if (hasImages && hasPdfs && noVision) {
+          return {
+            message: `${effectiveSubmissionModelDef.name} does not support image or native PDF inputs. Switch to a multimodal model or remove unsupported attachments.`,
+            fixModelId: 'gemini-4-hydrogen',
+          };
+        }
+        if (hasImages && noVision) {
+          return {
+            message: `${effectiveSubmissionModelDef.name} does not support image inputs. Switch to a vision-capable model or remove image attachments.`,
+            fixModelId: 'gemini-4-hydrogen',
+          };
+        }
+        if (hasPdfs && noPdfVision) {
+          return {
+            message: `${effectiveSubmissionModelDef.name} does not support native PDF multimodal vision (text RAG will be used). Switch to Gemini 4 Hydrogen for full PDF vision.`,
+            fixModelId: 'gemini-4-hydrogen',
+          };
+        }
       }
     }
     return null;
@@ -719,11 +778,49 @@ function UnifiedComposerImpl({
     }
   };
 
-  const handleFilesSelected = (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const added = Array.from(fileList).map((file) => ({ file }));
+  const handleFilesSelected = (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
+    const filesArray = Array.from(fileList);
+    if (filesArray.length === 0) return;
+    const added: QueuedFileItem[] = filesArray.map((file) => {
+      let previewUrl: string | undefined;
+      if (
+        file.type.startsWith('image/') &&
+        typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function'
+      ) {
+        try {
+          previewUrl = URL.createObjectURL(file);
+        } catch {
+          previewUrl = undefined;
+        }
+      }
+      return { file, previewUrl };
+    });
     setQueuedItems((prev) => [...prev, ...added]);
     toast.success(`Attached ${added.length} file(s)`);
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const pastedFiles: File[] = [];
+    if (dt.files && dt.files.length > 0) {
+      for (const f of Array.from(dt.files)) {
+        pastedFiles.push(f);
+      }
+    } else if (dt.items && dt.items.length > 0) {
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) pastedFiles.push(f);
+        }
+      }
+    }
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      handleFilesSelected(pastedFiles);
+    }
   };
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -800,12 +897,22 @@ function UnifiedComposerImpl({
 
     const itemsSnapshot = queuedItems;
     cancelPendingDraftSync();
+    writeStoredDraft(threadKey, '');
     setLocalDraft('');
     setLastSelfCommitted('');
     clearDraft(threadKey);
     setPreEnhanceDraft(null);
     setPendingEnhancement(null);
     setHistoryCursor(-1);
+    for (const item of itemsSnapshot) {
+      if (item.previewUrl && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(item.previewUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }
     setQueuedItems([]);
 
     if (trimmed.startsWith('/image')) {
@@ -1234,7 +1341,7 @@ function UnifiedComposerImpl({
           </div>
         )}
 
-        {/* Queued Attachment Chips */}
+        {/* Queued Attachment Chips & Image Thumbnails */}
         {queuedItems.length > 0 && (
           <div className="mb-2.5 flex flex-wrap gap-1.5">
             {queuedItems.map((item, idx) => {
@@ -1244,7 +1351,14 @@ function UnifiedComposerImpl({
                   key={`${item.file.name}-${idx}`}
                   className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1 pr-1.5 pl-2 text-xs text-[var(--text-primary)]"
                 >
-                  {isImage ? (
+                  {isImage && item.previewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.previewUrl}
+                      alt={item.file.name}
+                      className="size-6 shrink-0 rounded border border-[var(--border-hairline)] object-cover"
+                    />
+                  ) : isImage ? (
                     <ImageIcon className="size-3 text-[var(--accent-primary)]" />
                   ) : (
                     <FileText className="size-3 text-[var(--accent-primary)]" />
@@ -1255,9 +1369,19 @@ function UnifiedComposerImpl({
                   <button
                     type="button"
                     aria-label={`Remove ${item.file.name}`}
-                    onClick={() =>
-                      setQueuedItems((prev) => prev.filter((_, i) => i !== idx))
-                    }
+                    onClick={() => {
+                      if (
+                        item.previewUrl &&
+                        typeof URL.revokeObjectURL === 'function'
+                      ) {
+                        try {
+                          URL.revokeObjectURL(item.previewUrl);
+                        } catch {
+                          // ignore
+                        }
+                      }
+                      setQueuedItems((prev) => prev.filter((_, i) => i !== idx));
+                    }}
                     className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <X className="size-3" />
@@ -1271,6 +1395,7 @@ function UnifiedComposerImpl({
         <Textarea
           ref={textareaRef}
           value={value}
+          onPaste={handlePaste}
           onChange={(e) => {
             const next = e.target.value;
             if (preEnhanceDraft !== null) setPreEnhanceDraft(null);
@@ -1278,6 +1403,7 @@ function UnifiedComposerImpl({
             setSlashIndex(0);
             setMentionIndex(0);
             setMentionDismissed(false);
+            writeStoredDraft(threadKey, next);
             setLocalDraft(next);
             scheduleDraftSync(next);
           }}
@@ -1320,7 +1446,7 @@ function UnifiedComposerImpl({
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".png,.jpg,.jpeg,.webp,.pdf,.csv,.txt,.md,.markdown"
+              accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.csv,.txt,.md,.markdown,.ts,.tsx,.js,.jsx,.py,.json,.sql,.css,.html,.yml,.yaml,.sh,.go,.rs"
               onChange={handleFileChange}
               className="hidden"
               aria-hidden="true"
@@ -1569,13 +1695,20 @@ function UnifiedComposerImpl({
                       mode === 'compare'
                         ? compareModels.includes(model.id)
                         : model.id === resolvedActiveModel;
+                    const disabledAtCap =
+                      mode === 'compare' &&
+                      !isSelected &&
+                      compareModels.length >= 4;
                     return (
                       <DropdownMenuItem
                         key={model.id}
+                        disabled={disabledAtCap}
                         onClick={(e) => {
                           if (mode === 'compare') {
                             e.preventDefault();
-                            toggleCompareModel(model.id);
+                            if (!disabledAtCap) {
+                              toggleCompareModel(model.id);
+                            }
                           } else {
                             void switchModelWithHandoff(
                               model.id,

@@ -4,6 +4,7 @@ import { memo, useEffect, useId, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { Check, Code2, Copy, Eye, Layers, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { sanitizeSvgWithDomPurify } from '@/lib/security/sanitize';
 import type { ArtifactType } from '@/types/database';
 
 function MermaidBlockImpl({
@@ -48,7 +49,7 @@ function MermaidBlockImpl({
           trimmed
         );
         if (!cancelled) {
-          setSvg(rendered.svg);
+          setSvg(sanitizeSvgWithDomPurify(rendered.svg));
           setRenderError(null);
         }
       } catch (err) {

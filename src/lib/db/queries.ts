@@ -4,18 +4,23 @@ import type {
   CustomModelItem,
   CustomProviderItem,
   HandoffLedger,
+  JudgeModelScore,
   TokenUsage,
+  ToolCallRecord,
   WorkspaceItem,
 } from '@/types/ai';
 import type {
   ApiKeyProvider,
+  ArenaEvalRow,
   CustomModelRow,
   CustomProviderRow,
   Database,
   DocumentChunkRow,
   Json,
   MessageRow,
+  MessageStatus,
   ProfileRow,
+  RoutingLogRow,
   ThreadMode,
   ThreadRow,
   WorkspaceRow,
@@ -63,16 +68,22 @@ export interface ThreadSummary {
 
 const THREAD_SIDEBAR_COLUMNS =
   'id, workspace_id, title, mode, active_model, is_pinned, updated_at';
+const THREAD_CONTEXT_COLUMNS =
+  'id, workspace_id, active_model, mode, handoff_summary, system_prompt, pinned_context';
 const THREAD_FULL_COLUMNS =
   'id, workspace_id, user_id, title, mode, active_model, compare_models, handoff_summary, is_pinned, created_at, updated_at';
 const WORKSPACE_COLUMNS =
   'id, user_id, name, icon, color, system_prompt, sort_order, created_at, updated_at';
 const MESSAGE_COLUMNS =
-  'id, thread_id, user_id, role, content, model_id, compare_group_id, is_synthesized, attachments, citations, token_usage, error_info, created_at';
+  'id, thread_id, user_id, role, content, model_id, compare_group_id, is_synthesized, attachments, citations, token_usage, error_info, parent_message_id, branch_index, feedback_rating, feedback_reason, reasoning_text, reasoning_ms, routed_from, routing_reason, tool_calls, latency_ms, cost_usd, status, created_at';
 const CUSTOM_PROVIDER_COLUMNS =
   'id, user_id, name, base_url, encrypted_key, iv, auth_tag, key_hint, created_at, updated_at';
 const CUSTOM_MODEL_COLUMNS =
   'id, provider_id, user_id, model_slug, display_name, context_window, supports_vision, is_enabled, created_at';
+const ARENA_EVAL_COLUMNS =
+  'id, user_id, thread_id, compare_group_id, blind_mode, winner_model, judge_model, judge_scores, notes, lineup_name, models, created_at';
+const ROUTING_LOG_COLUMNS =
+  'id, user_id, thread_id, policy, selected_model, reason, latency_ms, input_tokens, output_tokens, estimated_cost_usd, baseline_cost_usd, created_at';
 
 export interface ClerkUserSyncInput {
   id: string;
@@ -122,6 +133,8 @@ const mockStorageFiles = new Map<
 const mockDocumentChunks = new Map<string, DocumentChunkRow[]>();
 const mockCustomProviders = new Map<string, CustomProviderRow[]>();
 const mockCustomModels = new Map<string, CustomModelRow[]>();
+const mockArenaEvals = new Map<string, ArenaEvalRow[]>();
+const mockRoutingLogRows = new Map<string, RoutingLogRow[]>();
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -137,6 +150,8 @@ export function resetMockDbForTests(): void {
   mockDocumentChunks.clear();
   mockCustomProviders.clear();
   mockCustomModels.clear();
+  mockArenaEvals.clear();
+  mockRoutingLogRows.clear();
   clearAllRuntimeCaches();
 }
 
@@ -483,7 +498,47 @@ export async function ensureThreadExists(params: {
   return inserted;
 }
 
+export async function getThreadContextSnapshot(
+  threadId: string,
+  userId: string
+): Promise<{
+  id: string;
+  workspace_id?: string | null;
+  active_model: string;
+  mode: ThreadMode;
+  handoff_summary: Json | null;
+  system_prompt?: string | null;
+  pinned_context?: Json | null;
+} | null> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockThreads.get(threadId);
+    if (!existing || existing.user_id !== userId) return null;
+    return {
+      id: existing.id,
+      active_model: normalizeModelId(existing.active_model),
+      mode: existing.mode,
+      handoff_summary: existing.handoff_summary ?? null,
+      system_prompt: existing.system_prompt ?? null,
+      pinned_context: existing.pinned_context ?? null,
+    };
+  }
+  if (!UUID_REGEX.test(threadId)) return null;
+  try {
+    const { data } = await admin
+      .from('threads')
+      .select(THREAD_CONTEXT_COLUMNS)
+      .eq('id', threadId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    return data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveThreadMessage(params: {
+  id?: string;
   threadId: string;
   userId: string;
   role: 'user' | 'assistant' | 'system';
@@ -495,9 +550,21 @@ export async function saveThreadMessage(params: {
   citations?: CitationRef[];
   tokenUsage?: TokenUsage | null;
   errorInfo?: Json | null;
+  parentMessageId?: string | null;
+  branchIndex?: number;
+  reasoningText?: string | null;
+  reasoningMs?: number | null;
+  routedFrom?: string | null;
+  routingReason?: string | null;
+  toolCalls?: ToolCallRecord[];
+  latencyMs?: number | null;
+  costUsd?: number | null;
+  status?: MessageStatus;
 }): Promise<MessageRow> {
   const now = new Date().toISOString();
   const admin = createAdminSupabaseClient();
+  const messageId = params.id ?? crypto.randomUUID();
+  const status: MessageStatus = params.status ?? 'complete';
 
   const sanitizedAttachments = (params.attachments ?? []).map((att) => ({
     name: att.name,
@@ -508,7 +575,7 @@ export async function saveThreadMessage(params: {
 
   if (!admin || isSupabaseMockMode()) {
     const message: MessageRow = {
-      id: crypto.randomUUID(),
+      id: messageId,
       thread_id: params.threadId,
       user_id: params.userId,
       role: params.role,
@@ -520,10 +587,27 @@ export async function saveThreadMessage(params: {
       citations: (params.citations ?? []) as unknown as Json,
       token_usage: (params.tokenUsage as unknown as Json) ?? null,
       error_info: params.errorInfo ?? null,
+      parent_message_id: params.parentMessageId ?? null,
+      branch_index: params.branchIndex ?? 0,
+      reasoning_text: params.reasoningText ?? null,
+      reasoning_ms: params.reasoningMs ?? null,
+      routed_from: params.routedFrom ?? null,
+      routing_reason: params.routingReason ?? null,
+      tool_calls: (params.toolCalls ?? []) as unknown as Json,
+      latency_ms: params.latencyMs ?? null,
+      cost_usd: params.costUsd ?? null,
+      status,
       created_at: now,
     };
     const existing = mockMessages.get(params.threadId) ?? [];
-    mockMessages.set(params.threadId, [...existing, message]);
+    const idx = existing.findIndex((m) => m.id === messageId);
+    if (idx !== -1) {
+      const next = [...existing];
+      next[idx] = { ...existing[idx], ...message };
+      mockMessages.set(params.threadId, next);
+    } else {
+      mockMessages.set(params.threadId, [...existing, message]);
+    }
     return message;
   }
 
@@ -531,21 +615,40 @@ export async function saveThreadMessage(params: {
     throw new Error('Invalid threadId format.');
   }
 
+  const safeParentId =
+    params.parentMessageId && UUID_REGEX.test(params.parentMessageId)
+      ? params.parentMessageId
+      : null;
+
   const { data, error } = await admin
     .from('messages')
-    .insert({
-      thread_id: params.threadId,
-      user_id: params.userId,
-      role: params.role,
-      content: params.content,
-      model_id: params.modelId ?? null,
-      compare_group_id: params.compareGroupId ?? null,
-      is_synthesized: params.isSynthesized ?? false,
-      attachments: sanitizedAttachments as unknown as Json,
-      citations: (params.citations ?? []) as unknown as Json,
-      token_usage: (params.tokenUsage as unknown as Json) ?? null,
-      error_info: params.errorInfo ?? null,
-    })
+    .upsert(
+      {
+        id: messageId,
+        thread_id: params.threadId,
+        user_id: params.userId,
+        role: params.role,
+        content: params.content,
+        model_id: params.modelId ?? null,
+        compare_group_id: params.compareGroupId ?? null,
+        is_synthesized: params.isSynthesized ?? false,
+        attachments: sanitizedAttachments as unknown as Json,
+        citations: (params.citations ?? []) as unknown as Json,
+        token_usage: (params.tokenUsage as unknown as Json) ?? null,
+        error_info: params.errorInfo ?? null,
+        parent_message_id: safeParentId,
+        branch_index: params.branchIndex ?? 0,
+        reasoning_text: params.reasoningText ?? null,
+        reasoning_ms: params.reasoningMs ?? null,
+        routed_from: params.routedFrom ?? null,
+        routing_reason: params.routingReason ?? null,
+        tool_calls: (params.toolCalls ?? []) as unknown as Json,
+        latency_ms: params.latencyMs ?? null,
+        cost_usd: params.costUsd ?? null,
+        status,
+      },
+      { onConflict: 'id' }
+    )
     .select(MESSAGE_COLUMNS)
     .single();
 
@@ -554,6 +657,150 @@ export async function saveThreadMessage(params: {
   }
 
   return data;
+}
+
+export async function upsertStreamingMessage(params: {
+  id: string;
+  threadId: string;
+  userId: string;
+  content: string;
+  modelId: string | null;
+  status: MessageStatus;
+  citations?: CitationRef[];
+  toolCalls?: ToolCallRecord[];
+  tokenUsage?: TokenUsage | null;
+  errorInfo?: Json | null;
+  parentMessageId?: string | null;
+  branchIndex?: number;
+  reasoningText?: string | null;
+  reasoningMs?: number | null;
+  routedFrom?: string | null;
+  routingReason?: string | null;
+  latencyMs?: number | null;
+  costUsd?: number | null;
+}): Promise<MessageRow> {
+  return saveThreadMessage({
+    id: params.id,
+    threadId: params.threadId,
+    userId: params.userId,
+    role: 'assistant',
+    content: params.content,
+    modelId: params.modelId,
+    citations: params.citations,
+    toolCalls: params.toolCalls,
+    tokenUsage: params.tokenUsage,
+    errorInfo: params.errorInfo,
+    parentMessageId: params.parentMessageId,
+    branchIndex: params.branchIndex,
+    reasoningText: params.reasoningText,
+    reasoningMs: params.reasoningMs,
+    routedFrom: params.routedFrom,
+    routingReason: params.routingReason,
+    latencyMs: params.latencyMs,
+    costUsd: params.costUsd,
+    status: params.status,
+  });
+}
+
+export async function listThreadMessages(
+  threadId: string,
+  userId: string
+): Promise<MessageRow[]> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return (mockMessages.get(threadId) ?? [])
+      .filter((m) => m.user_id === userId)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+  if (!UUID_REGEX.test(threadId)) return [];
+  const { data, error } = await admin
+    .from('messages')
+    .select(MESSAGE_COLUMNS)
+    .eq('thread_id', threadId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true })
+    .limit(500);
+  if (error || !data) return [];
+  return data;
+}
+
+export async function updateMessageMetadata(params: {
+  userId: string;
+  messageId: string;
+  feedbackRating?: -1 | 1 | null;
+  feedbackReason?: string | null;
+  branchIndex?: number;
+}): Promise<boolean> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    for (const [tid, rows] of mockMessages.entries()) {
+      const idx = rows.findIndex(
+        (m) => m.id === params.messageId && m.user_id === params.userId
+      );
+      if (idx !== -1) {
+        const next = [...rows];
+        next[idx] = {
+          ...next[idx],
+          ...(params.feedbackRating !== undefined
+            ? { feedback_rating: params.feedbackRating }
+            : {}),
+          ...(params.feedbackReason !== undefined
+            ? { feedback_reason: params.feedbackReason }
+            : {}),
+          ...(params.branchIndex !== undefined
+            ? { branch_index: params.branchIndex }
+            : {}),
+        };
+        mockMessages.set(tid, next);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (!UUID_REGEX.test(params.messageId)) return false;
+  const patch: Database['public']['Tables']['messages']['Update'] = {};
+  if (params.feedbackRating !== undefined) {
+    patch.feedback_rating = params.feedbackRating;
+  }
+  if (params.feedbackReason !== undefined) {
+    patch.feedback_reason = params.feedbackReason;
+  }
+  if (params.branchIndex !== undefined) {
+    patch.branch_index = params.branchIndex;
+  }
+  const { error } = await admin
+    .from('messages')
+    .update(patch)
+    .eq('id', params.messageId)
+    .eq('user_id', params.userId);
+  return !error;
+}
+
+export async function deleteThreadMessage(
+  userId: string,
+  messageId: string
+): Promise<boolean> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    for (const [tid, rows] of mockMessages.entries()) {
+      const filtered = rows.filter(
+        (m) => !(m.id === messageId && m.user_id === userId)
+      );
+      if (filtered.length !== rows.length) {
+        mockMessages.set(tid, filtered);
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!UUID_REGEX.test(messageId)) return false;
+  const { error } = await admin
+    .from('messages')
+    .delete()
+    .eq('id', messageId)
+    .eq('user_id', userId);
+  return !error;
 }
 
 export async function updateThreadModelAndHandoff(params: {
@@ -1842,13 +2089,32 @@ export async function insertRoutingLogAsync(params: {
   baselineCostUsd: number;
 }): Promise<void> {
   const admin = createAdminSupabaseClient();
-  if (!admin || isSupabaseMockMode()) {
-    return;
-  }
   const safeThreadId =
     params.threadId && UUID_REGEX.test(params.threadId)
       ? params.threadId
       : null;
+
+  if (!admin || isSupabaseMockMode()) {
+    const existing = mockRoutingLogRows.get(params.userId) ?? [];
+    mockRoutingLogRows.set(params.userId, [
+      {
+        id: crypto.randomUUID(),
+        user_id: params.userId,
+        thread_id: safeThreadId,
+        policy: params.policy ?? null,
+        selected_model: params.selectedModel,
+        reason: params.reason ?? null,
+        latency_ms: params.latencyMs,
+        input_tokens: params.inputTokens,
+        output_tokens: params.outputTokens,
+        estimated_cost_usd: params.estimatedCostUsd,
+        baseline_cost_usd: params.baselineCostUsd,
+        created_at: new Date().toISOString(),
+      },
+      ...existing,
+    ].slice(0, 100));
+    return;
+  }
 
   try {
     await admin.from('routing_logs').insert({
@@ -1865,5 +2131,113 @@ export async function insertRoutingLogAsync(params: {
     });
   } catch {
     // Non-blocking background metric write (safe before or after SQL migration 0006)
+  }
+}
+
+export async function listRoutingLogs(
+  userId: string,
+  limit = 50
+): Promise<RoutingLogRow[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return (mockRoutingLogRows.get(userId) ?? []).slice(0, safeLimit);
+  }
+  try {
+    const { data } = await admin
+      .from('routing_logs')
+      .select(ROUTING_LOG_COLUMNS)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(safeLimit);
+    return data ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveArenaEval(params: {
+  userId: string;
+  threadId?: string | null;
+  compareGroupId?: string | null;
+  blindMode?: boolean;
+  winnerModel?: string | null;
+  judgeModel?: string | null;
+  judgeScores?: JudgeModelScore[];
+  notes?: string | null;
+  lineupName?: string | null;
+  models?: string[];
+}): Promise<ArenaEvalRow> {
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+  const safeThreadId =
+    params.threadId && UUID_REGEX.test(params.threadId) ? params.threadId : null;
+  const safeCompareGroupId =
+    params.compareGroupId && UUID_REGEX.test(params.compareGroupId)
+      ? params.compareGroupId
+      : null;
+
+  if (!admin || isSupabaseMockMode()) {
+    const row: ArenaEvalRow = {
+      id: crypto.randomUUID(),
+      user_id: params.userId,
+      thread_id: safeThreadId,
+      compare_group_id: params.compareGroupId ?? null,
+      blind_mode: Boolean(params.blindMode),
+      winner_model: params.winnerModel ?? null,
+      judge_model: params.judgeModel ?? null,
+      judge_scores: (params.judgeScores ?? []) as unknown as Json,
+      notes: params.notes ?? null,
+      lineup_name: params.lineupName ?? null,
+      models: params.models ?? [],
+      created_at: now,
+    };
+    const existing = mockArenaEvals.get(params.userId) ?? [];
+    mockArenaEvals.set(params.userId, [row, ...existing].slice(0, 100));
+    return row;
+  }
+
+  const { data, error } = await admin
+    .from('arena_evals')
+    .insert({
+      user_id: params.userId,
+      thread_id: safeThreadId,
+      compare_group_id: safeCompareGroupId,
+      blind_mode: Boolean(params.blindMode),
+      winner_model: params.winnerModel ?? null,
+      judge_model: params.judgeModel ?? null,
+      judge_scores: (params.judgeScores ?? []) as unknown as Json,
+      notes: params.notes ?? null,
+      lineup_name: params.lineupName ?? null,
+      models: params.models ?? [],
+    })
+    .select(ARENA_EVAL_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Failed to persist arena eval: ${error?.message ?? 'unknown'}`);
+  }
+  return data;
+}
+
+export async function listArenaEvals(
+  userId: string,
+  limit = 50
+): Promise<ArenaEvalRow[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return (mockArenaEvals.get(userId) ?? []).slice(0, safeLimit);
+  }
+  try {
+    const { data } = await admin
+      .from('arena_evals')
+      .select(ARENA_EVAL_COLUMNS)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(safeLimit);
+    return data ?? [];
+  } catch {
+    return [];
   }
 }

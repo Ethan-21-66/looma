@@ -3,21 +3,39 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
 import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
-import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
-import { streamWithFallback } from '@/lib/ai/router';
+import {
+  AUTO_ROUTE_MODEL_ID,
+  DEFAULT_MODEL_ID,
+  normalizeModelId,
+  selectSmartRouteModel,
+} from '@/lib/ai/registry';
+import { prewarmUserProviderKeys, streamWithFallback } from '@/lib/ai/router';
 import {
   formatCitationsSystemContext,
   searchWebWithTavily,
 } from '@/lib/ai/tavily';
+import { parseThinkingFromContent } from '@/lib/ai/thinking';
 import { isSupabaseMockMode } from '@/lib/db/env';
-import { ensureThreadExists, saveThreadMessage } from '@/lib/db/queries';
+import {
+  ensureThreadExists,
+  ensureUserBootstrap,
+  getThreadContextSnapshot,
+  saveThreadMessage,
+  upsertStreamingMessage,
+} from '@/lib/db/queries';
 import { checkRateLimit, recordTokenUsage } from '@/lib/security/rate-limit';
 import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
 import { recordModelCallTrace } from '@/lib/telemetry/tracer';
-import type { AttachmentRef, ChatSSEEvent, CitationRef } from '@/types/ai';
+import type {
+  AttachmentRef,
+  ChatSSEEvent,
+  CitationRef,
+  ToolCallRecord,
+} from '@/types/ai';
 
 const CHAT_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STREAM_PERSIST_INTERVAL_MS = 1500;
 
 const AttachmentSchema = z.object({
   name: z.string(),
@@ -52,6 +70,8 @@ const ChatRequestSchema = z.object({
     .enum(['best_quality', 'fastest', 'cheapest', 'privacy_first'])
     .optional(),
   orchestratorModelId: z.string().optional(),
+  parentMessageId: z.string().nullable().optional(),
+  branchIndex: z.number().int().min(0).optional(),
   messages: z
     .array(
       z.object({
@@ -165,61 +185,155 @@ export async function POST(req: Request) {
   const resolvedThreadKey = parsedBody.threadId ?? crypto.randomUUID();
   const encoder = new TextEncoder();
 
+  const rawRequested = parsedBody.modelId.trim();
+  const isAutoRequested =
+    rawRequested === AUTO_ROUTE_MODEL_ID || rawRequested === 'auto-route';
+  const initialSmartPick = isAutoRequested
+    ? selectSmartRouteModel({
+        promptText: userQuery,
+        attachments,
+        tavilyEnabled: shouldWebSearch,
+        routingPolicy: parsedBody.routingPolicy,
+      })
+    : null;
+  const initialResolvedModel = initialSmartPick
+    ? initialSmartPick.modelId
+    : normalizeModelId(rawRequested);
+  const initialRoutingReason = initialSmartPick?.reason;
+
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let accumulatedText = '';
       let userSavePromise: Promise<unknown> = Promise.resolve();
+      let persistInFlight: Promise<unknown> = Promise.resolve();
       const startedAt = Date.now();
-      let resolvedModelId = parsedBody.modelId;
+      const assistantMessageId = crypto.randomUUID();
+      let resolvedModelId = initialResolvedModel;
       let resolvedProvider: string | undefined;
-      let resolvedReason: string | undefined;
+      let resolvedReason: string | undefined = initialRoutingReason;
+      let citations: CitationRef[] = [];
+      const toolCalls: ToolCallRecord[] = [];
+      let lastPersistAt = 0;
+
+      const upstreamAbort = new AbortController();
+      const onClientAbort = () => {
+        upstreamAbort.abort();
+      };
+      if (req.signal.aborted) {
+        upstreamAbort.abort();
+      } else {
+        req.signal.addEventListener('abort', onClientAbort, { once: true });
+      }
+
+      const emit = (event: ChatSSEEvent) => {
+        if (upstreamAbort.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(formatSseFrame(event)));
+        } catch {
+          // Stream already closed
+        }
+      };
 
       try {
-        // Immediate byte-0 ping transitions client UI into streaming state in <50ms
-        controller.enqueue(encoder.encode(': ping\n\n'));
+        // Byte-0 immediate SSE metadata frame so client enters "Generating..." in <50ms
+        emit({
+          type: 'meta',
+          threadId: resolvedThreadKey,
+          modelId: initialResolvedModel,
+          resolvedModel: initialResolvedModel,
+          requestedModelId: parsedBody.modelId,
+          startedAt,
+          fallbackUsed: false,
+          autoRouted: isAutoRequested,
+          routingReason: initialRoutingReason,
+          routingPolicy: isAutoRequested
+            ? (parsedBody.routingPolicy ?? 'best_quality')
+            : undefined,
+          keySource: 'mock',
+        });
 
-        const [thread, ragMatches, searchResult] = await Promise.all([
-          ensureThreadExists({
-            threadId: resolvedThreadKey,
-            userId: effectiveUserId,
-            workspaceId: parsedBody.workspaceId ?? null,
-            activeModel: parsedBody.modelId,
-            title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
-          }),
-          userQuery
-            ? retrieveThreadRagContext({
-                threadId: resolvedThreadKey,
-                userId: effectiveUserId,
-                query: userQuery,
-              })
-            : Promise.resolve([]),
-          shouldWebSearch && userQuery
-            ? searchWebWithTavily({
-                query: userQuery.replace(/^\/search\s*/i, ''),
-                userId: effectiveUserId,
-              })
-            : Promise.resolve(null),
-        ]);
+        // Concurrent pre-stream bootstrap, BYOK key warm-up, slim thread context, RAG, and Tavily search
+        const [, , threadSnapshot, thread, ragMatches, searchResult] =
+          await Promise.all([
+            ensureUserBootstrap(effectiveUserId),
+            prewarmUserProviderKeys(effectiveUserId),
+            getThreadContextSnapshot(resolvedThreadKey, effectiveUserId),
+            ensureThreadExists({
+              threadId: resolvedThreadKey,
+              userId: effectiveUserId,
+              workspaceId: parsedBody.workspaceId ?? null,
+              activeModel: initialResolvedModel,
+              title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
+            }),
+            userQuery
+              ? retrieveThreadRagContext({
+                  threadId: resolvedThreadKey,
+                  userId: effectiveUserId,
+                  query: userQuery,
+                })
+              : Promise.resolve([]),
+            shouldWebSearch && userQuery
+              ? searchWebWithTavily({
+                  query: userQuery.replace(/^\/search\s*/i, ''),
+                  userId: effectiveUserId,
+                })
+              : Promise.resolve(null),
+          ]);
 
-        if (req.signal.aborted) {
+        if (upstreamAbort.signal.aborted) {
           return;
         }
 
-        // Persist user message asynchronously without delaying first token
+        const userMsgId = crypto.randomUUID();
         if (lastUserMessage) {
           userSavePromise = saveThreadMessage({
+            id: userMsgId,
             threadId: thread.id,
             userId: effectiveUserId,
             role: 'user',
             content: lastUserMessage.content,
             modelId: parsedBody.modelId,
             attachments,
+            parentMessageId: parsedBody.parentMessageId ?? null,
+            branchIndex: parsedBody.branchIndex ?? 0,
+            status: 'complete',
           }).catch((err) => {
             console.error('Background user message save failed:', err);
           });
         }
 
-        const citations: CitationRef[] = searchResult?.citations ?? [];
+        citations = searchResult?.citations ?? [];
+        if (ragMatches.length > 0) {
+          const ragCard: ToolCallRecord = {
+            id: `rag-${Date.now()}`,
+            kind: 'rag_lookup',
+            title: 'Document RAG Hits',
+            summary: `Matched ${ragMatches.length} chunk(s) across ${new Set(ragMatches.map((m) => m.file_name)).size} file(s)`,
+            status: 'complete',
+            details: ragMatches
+              .slice(0, 4)
+              .map((m) => `${m.file_name} (${(m.similarity * 100).toFixed(0)}%)`),
+            createdAt: new Date().toISOString(),
+          };
+          toolCalls.push(ragCard);
+          emit({ type: 'tool_call', toolCall: ragCard });
+        }
+
+        if (citations.length > 0) {
+          const searchCard: ToolCallRecord = {
+            id: `search-${Date.now()}`,
+            kind: 'web_search',
+            title: 'Tavily Web Search',
+            summary: `Grounded with ${citations.length} live web source(s)`,
+            status: 'complete',
+            details: citations.slice(0, 4).map((c) => c.title || c.url),
+            createdAt: new Date().toISOString(),
+          };
+          toolCalls.push(searchCard);
+          emit({ type: 'tool_call', toolCall: searchCard });
+          emit({ type: 'citations', citations });
+        }
+
         const pinnedContextBlock =
           parsedBody.pinnedContexts.length > 0
             ? [
@@ -232,7 +346,10 @@ export async function POST(req: Request) {
             : '';
         const combinedBaseInstructions = [
           parsedBody.systemPrompt?.trim(),
-          parsedBody.threadSystemPrompt?.trim(),
+          parsedBody.threadSystemPrompt?.trim() ||
+            (typeof threadSnapshot?.system_prompt === 'string'
+              ? threadSnapshot.system_prompt.trim()
+              : ''),
         ]
           .filter(Boolean)
           .join('\n\n');
@@ -255,10 +372,11 @@ export async function POST(req: Request) {
           systemPrompt: systemPromptSections.join('\n\n'),
           messages: parsedBody.messages,
           attachments,
+          tavilyEnabled: shouldWebSearch,
           temperature: parsedBody.modelParams?.temperature,
           maxOutputTokens: parsedBody.modelParams?.maxOutputTokens,
           topP: parsedBody.modelParams?.topP,
-          abortSignal: req.signal,
+          abortSignal: upstreamAbort.signal,
         });
 
         resolvedModelId = activeStream.modelId;
@@ -266,125 +384,177 @@ export async function POST(req: Request) {
         resolvedReason =
           activeStream.routingReason ?? activeStream.fallbackReason;
 
-        controller.enqueue(
-          encoder.encode(
-            formatSseFrame({
-              type: 'meta',
-              threadId: thread.id,
-              modelId: activeStream.modelId,
-              requestedModelId: activeStream.requestedModelId,
-              fallbackUsed: activeStream.fallbackUsed,
-              fallbackReason: activeStream.fallbackReason,
-              autoRouted: activeStream.autoRouted,
-              routingReason: activeStream.routingReason,
-              routingPolicy: activeStream.routingPolicy,
-              orchestratedBy: activeStream.orchestratedBy,
-              keySource: activeStream.keySource,
-            })
-          )
-        );
-
-        if (citations.length > 0) {
-          controller.enqueue(
-            encoder.encode(
-              formatSseFrame({
-                type: 'citations',
-                citations,
-              })
-            )
-          );
-        }
+        emit({
+          type: 'meta',
+          threadId: thread.id,
+          modelId: activeStream.modelId,
+          resolvedModel: activeStream.modelId,
+          requestedModelId: activeStream.requestedModelId,
+          startedAt,
+          fallbackUsed: activeStream.fallbackUsed,
+          fallbackReason: activeStream.fallbackReason,
+          autoRouted: activeStream.autoRouted,
+          routingReason: activeStream.routingReason,
+          routingPolicy: activeStream.routingPolicy,
+          orchestratedBy: activeStream.orchestratedBy,
+          keySource: activeStream.keySource,
+        });
 
         for await (const delta of activeStream.textStream) {
-          if (req.signal.aborted) {
+          if (upstreamAbort.signal.aborted) {
             break;
           }
           accumulatedText += delta;
-          controller.enqueue(
-            encoder.encode(
-              formatSseFrame({
-                type: 'delta',
-                text: delta,
-              })
-            )
-          );
+          emit({
+            type: 'delta',
+            text: delta,
+          });
+
+          const nowMs = Date.now();
+          if (nowMs - lastPersistAt >= STREAM_PERSIST_INTERVAL_MS) {
+            lastPersistAt = nowMs;
+            const snapshotText = accumulatedText;
+            persistInFlight = persistInFlight
+              .then(() =>
+                upsertStreamingMessage({
+                  id: assistantMessageId,
+                  threadId: thread.id,
+                  userId: effectiveUserId,
+                  content: snapshotText,
+                  modelId: activeStream.modelId,
+                  status: 'streaming',
+                  citations,
+                  toolCalls,
+                  parentMessageId: parsedBody.parentMessageId ?? userMsgId,
+                  branchIndex: parsedBody.branchIndex ?? 0,
+                  routedFrom: activeStream.autoRouted
+                    ? parsedBody.modelId
+                    : null,
+                  routingReason: activeStream.routingReason ?? null,
+                })
+              )
+              .catch(() => {});
+          }
         }
 
-        if (!req.signal.aborted) {
-          if (accumulatedText.trim().length === 0) {
-            throw new Error(
-              'No output generated by model stream. Check API key or try switching models.'
-            );
-          }
+        const parsedThought = parseThinkingFromContent(accumulatedText);
+        const latencyMs = Date.now() - startedAt;
 
-          const usage = await activeStream.getUsage();
-          recordTokenUsage(
-            effectiveUserId,
-            usage.promptTokens + usage.completionTokens
-          );
-
-          controller.enqueue(
-            encoder.encode(
-              formatSseFrame({
-                type: 'usage',
-                usage,
-              })
-            )
-          );
-
-          // Flush background user + assistant persistence before closing SSE stream
-          await Promise.all([
-            userSavePromise,
-            saveThreadMessage({
+        if (upstreamAbort.signal.aborted) {
+          await Promise.all([userSavePromise, persistInFlight]);
+          if (accumulatedText.trim().length > 0) {
+            await upsertStreamingMessage({
+              id: assistantMessageId,
               threadId: thread.id,
               userId: effectiveUserId,
-              role: 'assistant',
               content: accumulatedText,
-              modelId: activeStream.modelId,
+              modelId: resolvedModelId,
+              status: 'stopped',
               citations,
-              tokenUsage: usage,
-              errorInfo: activeStream.fallbackUsed
-                ? {
-                    code: 'MODEL_FALLBACK',
-                    message:
-                      activeStream.fallbackReason ?? 'Fallback activated',
-                    fallbackUsed: true,
-                  }
-                : null,
+              toolCalls,
+              parentMessageId: parsedBody.parentMessageId ?? userMsgId,
+              branchIndex: parsedBody.branchIndex ?? 0,
+              reasoningText: parsedThought.thinking || null,
+              routedFrom: activeStream.autoRouted ? parsedBody.modelId : null,
+              routingReason: resolvedReason ?? null,
+              latencyMs,
             }).catch((err) => {
-              console.error('Assistant message persistence failed:', err);
-            }),
-          ]);
-
-          controller.enqueue(
-            encoder.encode(
-              formatSseFrame({
-                type: 'done',
-                threadId: thread.id,
-                modelId: activeStream.modelId,
-                fallbackUsed: activeStream.fallbackUsed,
-              })
-            )
-          );
-
-          recordModelCallTrace({
-            userId: effectiveUserId,
-            threadId: thread.id,
-            policy: activeStream.routingPolicy ?? parsedBody.routingPolicy ?? 'direct',
-            requestedModelId: parsedBody.modelId,
-            selectedModelId: activeStream.modelId,
-            provider: activeStream.provider,
-            reason: resolvedReason,
-            latencyMs: Date.now() - startedAt,
-            inputTokens: usage.promptTokens,
-            outputTokens: usage.completionTokens,
-            estimatedCostUsd: usage.estimatedCostUsd,
-            status: 'ok',
-          });
+              console.error('Stopped assistant message save failed:', err);
+            });
+          }
+          return;
         }
+
+        if (accumulatedText.trim().length === 0) {
+          throw new Error(
+            'No output generated by model stream. Check API key or try switching models.'
+          );
+        }
+
+        const usage = await activeStream.getUsage();
+        recordTokenUsage(
+          effectiveUserId,
+          usage.promptTokens + usage.completionTokens
+        );
+
+        emit({
+          type: 'usage',
+          usage,
+        });
+
+        await Promise.all([
+          userSavePromise,
+          persistInFlight,
+          upsertStreamingMessage({
+            id: assistantMessageId,
+            threadId: thread.id,
+            userId: effectiveUserId,
+            content: accumulatedText,
+            modelId: activeStream.modelId,
+            status: 'complete',
+            citations,
+            toolCalls,
+            tokenUsage: usage,
+            parentMessageId: parsedBody.parentMessageId ?? userMsgId,
+            branchIndex: parsedBody.branchIndex ?? 0,
+            reasoningText: parsedThought.thinking || null,
+            routedFrom: activeStream.autoRouted ? parsedBody.modelId : null,
+            routingReason: activeStream.routingReason ?? null,
+            latencyMs,
+            costUsd: usage.estimatedCostUsd,
+            errorInfo: activeStream.fallbackUsed
+              ? {
+                  code: 'MODEL_FALLBACK',
+                  message:
+                    activeStream.fallbackReason ?? 'Fallback activated',
+                  fallbackUsed: true,
+                }
+              : null,
+          }).catch((err) => {
+            console.error('Assistant message persistence failed:', err);
+          }),
+        ]);
+
+        emit({
+          type: 'done',
+          threadId: thread.id,
+          modelId: activeStream.modelId,
+          fallbackUsed: activeStream.fallbackUsed,
+          status: 'complete',
+        });
+
+        recordModelCallTrace({
+          userId: effectiveUserId,
+          threadId: thread.id,
+          policy:
+            activeStream.routingPolicy ?? parsedBody.routingPolicy ?? 'direct',
+          requestedModelId: parsedBody.modelId,
+          selectedModelId: activeStream.modelId,
+          provider: activeStream.provider,
+          reason: resolvedReason,
+          latencyMs,
+          inputTokens: usage.promptTokens,
+          outputTokens: usage.completionTokens,
+          estimatedCostUsd: usage.estimatedCostUsd,
+          status: 'ok',
+        });
       } catch (err) {
-        await userSavePromise;
-        if (!req.signal.aborted) {
+        await Promise.all([userSavePromise, persistInFlight]);
+        if (upstreamAbort.signal.aborted) {
+          if (accumulatedText.trim().length > 0) {
+            await upsertStreamingMessage({
+              id: assistantMessageId,
+              threadId: resolvedThreadKey,
+              userId: effectiveUserId,
+              content: accumulatedText,
+              modelId: resolvedModelId,
+              status: 'stopped',
+              citations,
+              toolCalls,
+              latencyMs: Date.now() - startedAt,
+            }).catch(() => {});
+          }
+        } else {
           const safeErrMessage = scrubSensitiveString(
             err instanceof Error
               ? err.message
@@ -404,18 +574,19 @@ export async function POST(req: Request) {
             status: 'error',
             errorMessage: safeErrMessage,
           });
-          controller.enqueue(
-            encoder.encode(
-              formatSseFrame({
-                type: 'error',
-                code: 'STREAM_ERROR',
-                message: safeErrMessage,
-              })
-            )
-          );
+          emit({
+            type: 'error',
+            code: 'STREAM_ERROR',
+            message: safeErrMessage,
+          });
         }
       } finally {
-        controller.close();
+        req.signal.removeEventListener('abort', onClientAbort);
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed
+        }
       }
     },
   });

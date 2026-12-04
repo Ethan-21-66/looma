@@ -151,4 +151,37 @@ describe('UnifiedComposer', () => {
 
     fetchSpy.mockRestore();
   });
+
+  it('supports clipboard paste image thumbnails, PDF capability warnings, and localStorage draft autosave', () => {
+    useWorkspaceStore.setState({ activeModel: 'deepseek/deepseek-r1' });
+    render(<UnifiedComposer threadKey="t-paste" />);
+
+    const textarea = screen.getByLabelText(/prompt composer/i);
+    const pastedPng = new File(['pngdata'], 'pasted-shot.png', {
+      type: 'image/png',
+    });
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [pastedPng],
+        items: [],
+      },
+    });
+    expect(screen.getByAltText('pasted-shot.png')).toBeInTheDocument();
+
+    const fileInput = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    const pdfFile = new File(['%PDF-1.7'], 'contract.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+    expect(
+      screen.getByText(/does not support.*PDF/i)
+    ).toBeInTheDocument();
+
+    fireEvent.change(textarea, { target: { value: 'Autosaved draft text' } });
+    expect(localStorage.getItem('looma-draft:t-paste')).toBe(
+      'Autosaved draft text'
+    );
+  });
 });

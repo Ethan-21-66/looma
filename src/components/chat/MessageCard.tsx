@@ -62,6 +62,7 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 import { CitationPills } from './CitationPills';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ToolCallCards } from './ToolCallCards';
 
 const FEEDBACK_REASONS = [
   'Inaccurate',
@@ -586,6 +587,15 @@ function MessageCardImpl({
             </Badge>
           )}
 
+          {message.status === 'stopped' && !isStreaming && (
+            <Badge
+              variant="outline"
+              className="border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-[11px] text-[var(--text-secondary)]"
+            >
+              Stopped
+            </Badge>
+          )}
+
           {isStreaming && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent-primary)]">
               <span className="size-1.5 animate-pulse rounded-full bg-[var(--accent-primary)]" />
@@ -631,6 +641,9 @@ function MessageCardImpl({
           )}
         </div>
       </div>
+
+      {/* Structured Tool-Call Cards (Web Search, Canvas, RAG) */}
+      <ToolCallCards toolCalls={message.toolCalls} />
 
       {/* Collapsible Thinking / Reasoning Panel (Collapsed by default) */}
       {thinkingText && (

@@ -23,6 +23,7 @@ import {
   DEFAULT_ORCHESTRATOR_MODEL_ID,
   getModelById,
   getModelsByMode,
+  getRelativePriceTier,
   matchesProviderFilter,
   PROVIDER_FILTER_CHIPS,
   type ProviderFilterKey,
@@ -114,8 +115,17 @@ function getCapabilityBadges(model: ModelDefinition): string[] {
   if (model.supportsTools) {
     tags.push('Tools');
   }
+  if (
+    lower.includes('flash') ||
+    lower.includes('luna') ||
+    lower.includes('haiku') ||
+    lower.includes('hydrogen') ||
+    lower.includes('fast')
+  ) {
+    tags.push('Fast');
+  }
   tags.push(formatContextTag(model.contextWindow));
-  return tags.slice(0, 4);
+  return tags.slice(0, 5);
 }
 
 const subscribeOnlineStatus = (callback: () => void) => {
@@ -396,8 +406,11 @@ function ModelPickerPopoverImpl({
                   {cap}
                 </span>
               ))}
-              <span className="ml-auto font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                {formatPricePer1M(model)}
+              <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.25 text-[10px] font-semibold text-[var(--text-secondary)]">
+                  {getRelativePriceTier(model)}
+                </span>
+                <span>{formatPricePer1M(model)}</span>
               </span>
             </div>
           </div>
@@ -487,14 +500,14 @@ function ModelPickerPopoverImpl({
         </Tooltip>
 
         <PopoverContent
-          className="w-[calc(100vw-2rem)] p-0 sm:w-[460px]"
+          className="w-[calc(100vw-2rem)] max-w-[92vw] bg-[var(--bg-surface)] p-0 opacity-100 sm:w-[480px]"
           align="start"
         >
           <div className="space-y-2 border-b border-[var(--border-hairline)] px-3.5 py-2.5">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span>Split Arena Lineup (pick up to 4)</span>
+              <span>Split Arena Lineup</span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                {compareModels.length}/4 active
+                Pick up to 4 ({compareModels.length}/4)
               </span>
             </div>
             {(savedCompareLineups ?? []).length > 0 && (
@@ -515,17 +528,22 @@ function ModelPickerPopoverImpl({
           <div className="max-h-80 overflow-y-auto p-1.5">
             {compareEligibleModels.map((model) => {
               const selected = compareModels.includes(model.id);
+              const disabledAtCap = !selected && compareModels.length >= 4;
               const status = getProviderStatus(model.provider);
               return (
                 <button
                   key={model.id}
                   type="button"
+                  disabled={disabledAtCap}
+                  aria-disabled={disabledAtCap}
                   onClick={() => toggleCompareModel(model.id)}
                   className={cn(
                     'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
                     selected
                       ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
-                      : 'border border-transparent hover:bg-[var(--bg-subtle)]/70'
+                      : disabledAtCap
+                        ? 'cursor-not-allowed border border-transparent opacity-45'
+                        : 'border border-transparent hover:bg-[var(--bg-subtle)]/70'
                   )}
                 >
                   <Image
@@ -620,7 +638,7 @@ function ModelPickerPopoverImpl({
       </Tooltip>
 
       <PopoverContent
-        className="w-[calc(100vw-2rem)] p-0 sm:w-[480px]"
+        className="w-[calc(100vw-2rem)] max-w-[92vw] bg-[var(--bg-surface)] p-0 opacity-100 sm:w-[480px]"
         align="start"
       >
         {/* Search + Provider Filter Chips */}

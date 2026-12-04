@@ -741,6 +741,12 @@ function inferLiveModelFromSlug(rawId: string): ModelDefinition | undefined {
   });
 }
 
+export async function prewarmUserProviderKeys(
+  userId?: string | null
+): Promise<Set<AIProvider>> {
+  return resolveAvailableProviders(userId);
+}
+
 export async function streamWithFallback(options: {
   requestedModelId: string;
   routingPolicy?: RoutingPolicy;
@@ -749,6 +755,7 @@ export async function streamWithFallback(options: {
   systemPrompt?: string;
   messages: RouterMessage[];
   attachments?: AttachmentRef[];
+  tavilyEnabled?: boolean;
   temperature?: number;
   maxOutputTokens?: number;
   topP?: number;
@@ -784,6 +791,7 @@ export async function streamWithFallback(options: {
     const picked = await classifyPromptWithOrchestrator({
       promptText: lastPrompt,
       attachments: options.attachments,
+      tavilyEnabled: options.tavilyEnabled,
       routingPolicy: options.routingPolicy,
       availableProviders,
       customModels,
@@ -903,6 +911,19 @@ export async function streamWithFallback(options: {
       );
       const fallbackUsed =
         candidate.id !== options.requestedModelId && !autoRouted;
+      const sanitizedErrors = sanitizeProviderError(errors.join('; '));
+      const isRateLimited = /\b429\b|rate.?limit|too many requests/i.test(
+        sanitizedErrors
+      );
+      const formattedFallbackReason = fallbackUsed
+        ? modelRemapReason
+          ? sanitizedErrors
+          : isRateLimited
+            ? `Switched to ${candidate.name} — primary model rate-limited (${sanitizedErrors})`
+            : sanitizedErrors
+              ? `Switched to ${candidate.name} — ${sanitizedErrors}`
+              : `Switched to ${candidate.name} — primary model ${options.requestedModelId} unavailable`
+        : undefined;
 
       return {
         modelId: candidate.id,
@@ -915,10 +936,7 @@ export async function streamWithFallback(options: {
           ? (options.routingPolicy ?? 'best_quality')
           : undefined,
         orchestratedBy,
-        fallbackReason: fallbackUsed
-          ? sanitizeProviderError(errors.join('; ')) ||
-            `Primary model ${options.requestedModelId} unavailable`
-          : undefined,
+        fallbackReason: formattedFallbackReason,
         keySource: resolvedKey.source,
         textStream: primedStream,
         getUsage: execution.getUsage,

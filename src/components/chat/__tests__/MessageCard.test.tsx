@@ -153,4 +153,37 @@ describe('MessageCard', () => {
       screen.getByRole('button', { name: /collapse long message/i })
     ).toBeInTheDocument();
   });
+
+  it('renders structured Tool-Call Cards (Web Search, Canvas, RAG) and line numbers only on >10-line code blocks', async () => {
+    const elevenLineCode = Array.from({ length: 11 }, (_, i) => `const x${i} = ${i};`).join('\n');
+    const shortCode = 'const a = 1;\nconst b = 2;';
+    const msgWithTools: UnifiedMessage = {
+      ...assistantMessage,
+      id: 'msg-tools-1',
+      content: `\`\`\`ts\n${shortCode}\n\`\`\`\n\n\`\`\`ts\n${elevenLineCode}\n\`\`\``,
+      toolCalls: [
+        {
+          id: 'tc-search',
+          kind: 'web_search',
+          title: 'Tavily Web Search',
+          summary: 'Found 3 grounded web sources',
+          status: 'complete',
+          details: ['https://example.com/a', 'https://example.com/b'],
+        },
+        {
+          id: 'tc-rag',
+          kind: 'rag_lookup',
+          title: 'Document RAG Hits',
+          summary: 'Matched 2 chunks from spec.pdf',
+          status: 'complete',
+        },
+      ],
+    };
+
+    render(<MessageCard message={msgWithTools} />);
+    expect(screen.getByText('Tavily Web Search')).toBeInTheDocument();
+    expect(screen.getByText('Document RAG Hits')).toBeInTheDocument();
+    expect(await screen.findByText('11 lines')).toBeInTheDocument();
+    expect(screen.queryByText('2 lines')).not.toBeInTheDocument();
+  });
 });

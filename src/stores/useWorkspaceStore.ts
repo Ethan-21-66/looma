@@ -20,6 +20,11 @@ import {
   resolveActiveModelId,
 } from '@/lib/ai/registry';
 import { createSseEventParser } from '@/lib/ai/sse-parser';
+import {
+  appendStreamingBufferText,
+  clearStreamingBuffer,
+  getStreamingBufferText,
+} from '@/lib/ai/streaming-bus';
 import { createStreamCoalescer } from '@/lib/ai/stream-coalescer';
 import type {
   ArtifactFileEntry,
@@ -365,6 +370,7 @@ export interface WorkspaceState {
 
   // Hydration & CRUD
   hydrateFromServer: () => Promise<void>;
+  hydrateThreadMessages: (threadId: string) => Promise<void>;
   refreshModelsAndProviders: () => Promise<void>;
   fetchLiveModels: () => Promise<void>;
   createWorkspace: (params: {
@@ -791,6 +797,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ),
           },
         }));
+        if (typeof fetch === 'function') {
+          void fetch(`/api/messages?id=${encodeURIComponent(messageId)}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        }
       },
 
       togglePinMessage: (threadId, messageId) => {
@@ -813,6 +824,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ),
           },
         }));
+        if (typeof fetch === 'function') {
+          void fetch('/api/messages', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messageId,
+              feedbackRating: feedback
+                ? feedback.rating === 'up'
+                  ? 1
+                  : -1
+                : null,
+              feedbackReason: feedback?.reason ?? null,
+            }),
+          }).catch(() => {});
+        }
       },
 
       pushPromptHistory: (prompt) => {
@@ -888,9 +914,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             };
           }
           if (current.length >= 4) {
-            return {
-              compareModels: [...current.slice(1), normalized],
-            };
+            return state;
           }
           return {
             compareModels: [...current, normalized],
@@ -952,7 +976,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         models,
         note,
         promptPreview,
-      }) =>
+      }) => {
+        const cleanNote = note?.trim() || undefined;
+        const threadId = get().activeThreadId;
+        const wasBlind = Boolean(get().compareBlindByGroup?.[compareGroupId]);
         set((state) => ({
           compareVotes: {
             ...(state.compareVotes ?? {}),
@@ -960,7 +987,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               compareGroupId,
               winnerModelId,
               models,
-              note: note?.trim() || undefined,
+              note: cleanNote,
               promptPreview,
               votedAt: new Date().toISOString(),
             },
@@ -969,7 +996,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ...(state.compareBlindByGroup ?? {}),
             [compareGroupId]: false,
           },
-        })),
+        }));
+        if (typeof fetch === 'function') {
+          void fetch('/api/compare/eval', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              threadId,
+              compareGroupId,
+              blindMode: wasBlind,
+              winnerModel: winnerModelId,
+              notes: cleanNote ?? null,
+              models,
+            }),
+          }).catch(() => {});
+        }
+      },
 
       setMode: (mode) => set({ mode }),
 
@@ -1193,12 +1235,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       hydrateFromServer: async () => {
         try {
-          const [wsRes, modelsRes, threadsRes, profileRes] = await Promise.all([
-            fetch('/api/workspaces').catch(() => null),
-            fetch('/api/models').catch(() => null),
-            fetch('/api/threads').catch(() => null),
-            fetch('/api/profile').catch(() => null),
-          ]);
+          const [wsRes, modelsRes, threadsRes, profileRes, routingRes, evalsRes] =
+            await Promise.all([
+              fetch('/api/workspaces').catch(() => null),
+              fetch('/api/models').catch(() => null),
+              fetch('/api/threads').catch(() => null),
+              fetch('/api/profile').catch(() => null),
+              fetch('/api/routing-logs').catch(() => null),
+              fetch('/api/compare/eval').catch(() => null),
+            ]);
 
           if (profileRes?.ok) {
             const pData = (await profileRes.json()) as {
@@ -1278,8 +1323,91 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               });
             }
           }
+
+          if (routingRes?.ok) {
+            const rData = (await routingRes.json()) as {
+              logs?: RoutingLogEntry[];
+            };
+            if (Array.isArray(rData.logs) && rData.logs.length > 0) {
+              set((prev) => {
+                const seen = new Set((prev.routingLogs ?? []).map((l) => l.id));
+                const merged = [...(prev.routingLogs ?? [])];
+                for (const row of rData.logs!) {
+                  if (!seen.has(row.id)) merged.push(row);
+                }
+                return { routingLogs: merged.slice(0, 80) };
+              });
+            }
+          }
+
+          if (evalsRes?.ok) {
+            const eData = (await evalsRes.json()) as {
+              evals?: Array<{
+                compare_group_id: string | null;
+                winner_model: string | null;
+                models?: string[];
+                notes: string | null;
+                created_at: string;
+              }>;
+            };
+            if (Array.isArray(eData.evals) && eData.evals.length > 0) {
+              set((prev) => {
+                const nextVotes = { ...(prev.compareVotes ?? {}) };
+                for (const ev of eData.evals!) {
+                  if (ev.compare_group_id && ev.winner_model && !nextVotes[ev.compare_group_id]) {
+                    nextVotes[ev.compare_group_id] = {
+                      compareGroupId: ev.compare_group_id,
+                      winnerModelId: ev.winner_model,
+                      models: Array.isArray(ev.models) ? ev.models : [ev.winner_model],
+                      note: ev.notes ?? undefined,
+                      votedAt: ev.created_at,
+                    };
+                  }
+                }
+                return { compareVotes: nextVotes };
+              });
+            }
+          }
         } catch {
           // Hydration errors never crash UI
+        }
+      },
+
+      hydrateThreadMessages: async (threadId) => {
+        if (!threadId || threadId === 'new' || typeof fetch !== 'function') {
+          return;
+        }
+        try {
+          const res = await fetch(
+            `/api/messages?threadId=${encodeURIComponent(threadId)}`
+          );
+          if (!res.ok) return;
+          const data = (await res.json()) as { messages?: UnifiedMessage[] };
+          const remote = data.messages ?? [];
+          if (remote.length === 0) return;
+
+          set((prev) => {
+            const local = prev.messagesByThread[threadId] ?? [];
+            const localById = new Map(local.map((m) => [m.id, m]));
+            const merged = remote.map((rm) => {
+              const existing = localById.get(rm.id);
+              if (existing && existing.content.length > rm.content.length) {
+                return existing;
+              }
+              return rm;
+            });
+            if (local.length === 0 || remote.length >= local.length) {
+              return {
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [threadId]: merged,
+                },
+              };
+            }
+            return prev;
+          });
+        } catch {
+          // Non-fatal recovery fallback
         }
       },
 
@@ -2079,9 +2207,38 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       stopStreaming: () => {
-        const controller = get().activeAbortController;
+        const state = get();
+        const threadId = state.streamingThreadId;
+        const controller = state.activeAbortController;
         if (controller) {
           controller.abort();
+        }
+        if (threadId) {
+          const msgs = state.messagesByThread[threadId] ?? [];
+          const lastMsg = msgs[msgs.length - 1];
+          if (lastMsg && lastMsg.role === 'assistant') {
+            const buffered = getStreamingBufferText(lastMsg.id);
+            if (buffered !== undefined) {
+              clearStreamingBuffer(lastMsg.id);
+              set((prev) => ({
+                streamingThreadId: null,
+                activeAbortController: null,
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                    m.id === lastMsg.id
+                      ? {
+                          ...m,
+                          content: buffered || m.content,
+                          status: 'stopped',
+                        }
+                      : m
+                  ),
+                },
+              }));
+              return;
+            }
+          }
         }
         set({
           streamingThreadId: null,
@@ -2285,9 +2442,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
           const reader = response.body.getReader();
           const parser = createSseEventParser<ChatSSEEvent>();
-          const deltaCoalescer = createStreamCoalescer((batched) => {
-            const chunk = batched[assistantMessageId];
-            if (!chunk) return;
+          let flushedFinalContent = false;
+          const commitStreamingContentToStore = (
+            status: 'streaming' | 'complete' | 'stopped'
+          ) => {
+            if (!accumulatedText && status === 'streaming') return;
             set((prev) => ({
               messagesByThread: {
                 ...prev.messagesByThread,
@@ -2295,16 +2454,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   prev.messagesByThread[resolvedThreadId] ?? []
                 ).map((m) =>
                   m.id === assistantMessageId
-                    ? { ...m, content: m.content + chunk }
+                    ? { ...m, content: accumulatedText, status }
                     : m
                 ),
               },
             }));
-          });
+          };
 
           const handleEvent = (event: ChatSSEEvent) => {
             if (event.type === 'meta') {
-              resolvedModelId = event.modelId;
+              resolvedModelId = event.resolvedModel ?? event.modelId;
               isAutoRouted = Boolean(event.autoRouted);
               activeRoutingReason = event.routingReason ?? '';
               if (event.routingPolicy) {
@@ -2313,12 +2472,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               const fallbackInfo = event.fallbackUsed
                 ? {
                     requestedModelId: event.requestedModelId,
-                    resolvedModelId: event.modelId,
+                    resolvedModelId,
                     reason:
                       event.fallbackReason ??
                       'Primary provider failed or rate-limited',
                   }
                 : null;
+              if (
+                fallbackInfo &&
+                /429|rate.?limit/i.test(fallbackInfo.reason)
+              ) {
+                const reqDef = getModelById(
+                  event.requestedModelId,
+                  get().customModels
+                );
+                if (reqDef && !reqDef.isAutoRoute) {
+                  get().markProviderRateLimited(reqDef.provider);
+                }
+              }
 
               set((prev) => ({
                 lastFallbackNotice: fallbackInfo,
@@ -2330,12 +2501,29 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                     m.id === assistantMessageId
                       ? {
                           ...m,
-                          modelId: event.modelId,
+                          modelId: resolvedModelId,
+                          status: 'streaming',
                           autoRouted: Boolean(event.autoRouted),
                           routingReason: event.routingReason,
                           routingPolicy: event.routingPolicy,
                           orchestratedBy: event.orchestratedBy,
                           fallbackInfo,
+                        }
+                      : m
+                  ),
+                },
+              }));
+            } else if (event.type === 'tool_call') {
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [resolvedThreadId]: (
+                    prev.messagesByThread[resolvedThreadId] ?? []
+                  ).map((m) =>
+                    m.id === assistantMessageId
+                      ? {
+                          ...m,
+                          toolCalls: [...(m.toolCalls ?? []), event.toolCall],
                         }
                       : m
                   ),
@@ -2356,9 +2544,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               }));
             } else if (event.type === 'delta') {
               accumulatedText += event.text;
-              deltaCoalescer.push(assistantMessageId, event.text);
+              appendStreamingBufferText(assistantMessageId, event.text);
             } else if (event.type === 'usage') {
-              deltaCoalescer.flush();
               receivedUsageEvent = true;
               const total =
                 event.usage.promptTokens + event.usage.completionTokens;
@@ -2383,7 +2570,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 },
               }));
             } else if (event.type === 'error') {
-              deltaCoalescer.flush();
+              flushedFinalContent = true;
+              clearStreamingBuffer(assistantMessageId);
+              if (/429|rate.?limit/i.test(event.message)) {
+                const reqDef = getModelById(resolvedModelId, get().customModels);
+                if (reqDef) get().markProviderRateLimited(reqDef.provider);
+              }
               set((prev) => ({
                 lastErrorMessage: event.message,
                 messagesByThread: {
@@ -2391,18 +2583,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   [resolvedThreadId]: (
                     prev.messagesByThread[resolvedThreadId] ?? []
                   ).map((m) =>
-                    m.id === assistantMessageId && !m.content.trim()
+                    m.id === assistantMessageId
                       ? {
                           ...m,
-                          content: `⚠️ **Stream Error:** ${event.message}`,
-                          isError: true,
+                          content:
+                            accumulatedText.trim().length > 0
+                              ? accumulatedText
+                              : `⚠️ **Stream Error:** ${event.message}`,
+                          isError: accumulatedText.trim().length === 0,
+                          status:
+                            accumulatedText.trim().length > 0
+                              ? 'stopped'
+                              : 'complete',
                         }
                       : m
                   ),
                 },
               }));
             } else if (event.type === 'done') {
-              deltaCoalescer.flush();
+              flushedFinalContent = true;
+              clearStreamingBuffer(assistantMessageId);
+              commitStreamingContentToStore(event.status ?? 'complete');
               const extracted = extractArtifactFromContent(accumulatedText, {
                 forceMarkdownIfCanvasCommand: trimmed.startsWith('/canvas'),
               });
@@ -2456,7 +2657,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 for (const flushedEvent of parser.flush()) {
                   handleEvent(flushedEvent);
                 }
-                deltaCoalescer.flush();
+                if (!flushedFinalContent && accumulatedText.length > 0) {
+                  commitStreamingContentToStore(
+                    abortController.signal.aborted ? 'stopped' : 'complete'
+                  );
+                }
                 break;
               }
               if (value) {
@@ -2466,8 +2671,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               }
             }
           } finally {
-            deltaCoalescer.flush();
-            deltaCoalescer.cancel();
+            clearStreamingBuffer(assistantMessageId);
+            if (!flushedFinalContent && accumulatedText.length > 0) {
+              commitStreamingContentToStore(
+                abortController.signal.aborted ? 'stopped' : 'complete'
+              );
+            }
           }
 
           if (!receivedUsageEvent && accumulatedText.length > 0) {
@@ -2966,6 +3175,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 [compareGroupId]: data.judgeResult!,
               },
             }));
+            void fetch('/api/compare/eval', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                threadId,
+                compareGroupId,
+                winnerModel: data.judgeResult.winnerModelId,
+                judgeModel: data.judgeResult.evaluatedBy,
+                judgeScores: data.judgeResult.scores,
+                notes: data.judgeResult.summary,
+                models: columns
+                  .map((c) => c.modelId)
+                  .filter((id): id is string => Boolean(id)),
+              }),
+            }).catch(() => {});
           }
         } catch (err) {
           toast.error(

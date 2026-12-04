@@ -1,99 +1,83 @@
 'use client';
 
-import { Fragment, memo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { useTheme } from 'next-themes';
 import { Check, Code2, Copy, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { sanitizeHtmlWithDomPurify } from '@/lib/security/sanitize';
 import type { ArtifactType } from '@/types/database';
 
-const CODE_TOKEN_REGEX =
-  /(\/\/[^\n]*|#[^\n]*|"[^"\n]*"|'[^'\n]*'|`[^`\n]*`|\b(?:const|let|var|function|return|import|export|from|type|interface|async|await|if|else|for|while|class|extends|new|try|catch|throw|default|true|false|null|undefined|def|elif|SELECT|FROM|WHERE|INSERT|INTO|VALUES)\b|\b\d+(?:\.\d+)?\b)/g;
+type ShikiHighlighterLike = {
+  codeToHtml: (
+    code: string,
+    opts: { lang: string; theme: string }
+  ) => string;
+  loadLanguage?: (...langs: unknown[]) => Promise<void>;
+  getLoadedLanguages?: () => string[];
+};
 
-const CODE_KEYWORDS = new Set([
-  'const',
-  'let',
-  'var',
-  'function',
-  'return',
-  'import',
-  'export',
-  'from',
-  'type',
-  'interface',
-  'async',
-  'await',
-  'if',
-  'else',
-  'for',
-  'while',
-  'class',
-  'extends',
-  'new',
-  'try',
-  'catch',
-  'throw',
-  'default',
-  'true',
-  'false',
-  'null',
-  'undefined',
-  'def',
-  'elif',
-  'SELECT',
-  'FROM',
-  'WHERE',
-  'INSERT',
-  'INTO',
-  'VALUES',
-]);
+let highlighterPromise: Promise<ShikiHighlighterLike> | null = null;
 
-function highlightCodeLine(line: string): React.ReactNode {
-  const parts = line.split(CODE_TOKEN_REGEX);
-  return (
-    <>
-      {parts.map((part, idx) => {
-        if (!part) return null;
-        if (part.startsWith('//') || part.startsWith('#')) {
-          return (
-            <span key={idx} className="italic text-[var(--text-muted)]">
-              {part}
-            </span>
-          );
-        }
-        if (
-          (part.startsWith('"') && part.endsWith('"')) ||
-          (part.startsWith("'") && part.endsWith("'")) ||
-          (part.startsWith('`') && part.endsWith('`'))
-        ) {
-          return (
-            <span
-              key={idx}
-              className="text-emerald-700 dark:text-emerald-400"
-            >
-              {part}
-            </span>
-          );
-        }
-        if (CODE_KEYWORDS.has(part)) {
-          return (
-            <span
-              key={idx}
-              className="font-medium text-[var(--accent-primary)]"
-            >
-              {part}
-            </span>
-          );
-        }
-        if (/^\d+(?:\.\d+)?$/.test(part)) {
-          return (
-            <span key={idx} className="text-amber-700 dark:text-amber-300">
-              {part}
-            </span>
-          );
-        }
-        return <Fragment key={idx}>{part}</Fragment>;
-      })}
-    </>
-  );
+const LANG_IMPORTERS: Record<string, () => Promise<unknown>> = {
+  typescript: () => import('@shikijs/langs/typescript'),
+  ts: () => import('@shikijs/langs/typescript'),
+  tsx: () => import('@shikijs/langs/tsx'),
+  javascript: () => import('@shikijs/langs/javascript'),
+  js: () => import('@shikijs/langs/javascript'),
+  jsx: () => import('@shikijs/langs/jsx'),
+  python: () => import('@shikijs/langs/python'),
+  py: () => import('@shikijs/langs/python'),
+  json: () => import('@shikijs/langs/json'),
+  sql: () => import('@shikijs/langs/sql'),
+  bash: () => import('@shikijs/langs/bash'),
+  sh: () => import('@shikijs/langs/bash'),
+  html: () => import('@shikijs/langs/html'),
+  css: () => import('@shikijs/langs/css'),
+  markdown: () => import('@shikijs/langs/markdown'),
+  md: () => import('@shikijs/langs/markdown'),
+  yaml: () => import('@shikijs/langs/yaml'),
+  yml: () => import('@shikijs/langs/yaml'),
+  rust: () => import('@shikijs/langs/rust'),
+  rs: () => import('@shikijs/langs/rust'),
+  go: () => import('@shikijs/langs/go'),
+};
+
+const LANG_CANONICAL: Record<string, string> = {
+  ts: 'typescript',
+  js: 'javascript',
+  py: 'python',
+  sh: 'bash',
+  md: 'markdown',
+  yml: 'yaml',
+  rs: 'rust',
+};
+
+async function getShikiHighlighter(): Promise<ShikiHighlighterLike> {
+  if (!highlighterPromise) {
+    highlighterPromise = (async () => {
+      const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] =
+        await Promise.all([
+          import('shiki/core'),
+          import('shiki/engine/javascript'),
+        ]);
+      const [githubDark, githubLight, tsLang, jsLang, jsonLang, bashLang] =
+        await Promise.all([
+          import('@shikijs/themes/github-dark'),
+          import('@shikijs/themes/github-light'),
+          import('@shikijs/langs/typescript'),
+          import('@shikijs/langs/javascript'),
+          import('@shikijs/langs/json'),
+          import('@shikijs/langs/bash'),
+        ]);
+
+      return createHighlighterCore({
+        themes: [githubDark.default, githubLight.default],
+        langs: [tsLang.default, jsLang.default, jsonLang.default, bashLang.default],
+        engine: createJavaScriptRegexEngine(),
+      }) as unknown as ShikiHighlighterLike;
+    })();
+  }
+  return highlighterPromise;
 }
 
 function CodeBlockCardImpl({
@@ -110,7 +94,56 @@ function CodeBlockCardImpl({
     content: string;
   }) => void;
 }) {
+  const { resolvedTheme } = useTheme();
   const [copied, setCopied] = useState(false);
+  const [shikiHtml, setShikiHtml] = useState<string | null>(null);
+
+  const lines = useMemo(() => content.split('\n'), [content]);
+  const showLineNumbers = lines.length > 10;
+  const normalizedLang = language.toLowerCase().trim() || 'text';
+  const themeName = resolvedTheme === 'light' ? 'github-light' : 'github-dark';
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!content) return;
+
+    const canonical = LANG_CANONICAL[normalizedLang] ?? normalizedLang;
+    if (!LANG_IMPORTERS[normalizedLang] && !['text', 'plaintext'].includes(canonical)) {
+      return;
+    }
+
+    void (async () => {
+      try {
+        const highlighter = await getShikiHighlighter();
+        const loaded = highlighter.getLoadedLanguages?.() ?? [];
+        const importer = LANG_IMPORTERS[normalizedLang];
+        if (importer && !loaded.includes(canonical) && highlighter.loadLanguage) {
+          const mod = (await importer()) as { default: unknown };
+          await highlighter.loadLanguage(mod.default);
+        }
+        const safeLang =
+          highlighter.getLoadedLanguages?.().includes(canonical)
+            ? canonical
+            : 'text';
+        const rawHtml = highlighter.codeToHtml(content, {
+          lang: safeLang,
+          theme: themeName,
+        });
+        const cleanHtml = sanitizeHtmlWithDomPurify(rawHtml);
+        if (!cancelled) {
+          setShikiHtml(cleanHtml);
+        }
+      } catch {
+        if (!cancelled) {
+          setShikiHtml(null);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [content, normalizedLang, themeName]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(content);
@@ -119,14 +152,10 @@ function CodeBlockCardImpl({
   };
 
   const inferType = (): ArtifactType => {
-    const lower = language.toLowerCase();
-    if (lower === 'mermaid') return 'diagram';
-    if (lower === 'html') return 'html';
+    if (normalizedLang === 'mermaid') return 'diagram';
+    if (normalizedLang === 'html') return 'html';
     return 'code';
   };
-
-  const lines = content.split('\n');
-  const showLineNumbers = lines.length >= 6;
 
   return (
     <div className="my-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
@@ -186,35 +215,39 @@ function CodeBlockCardImpl({
           </Button>
         </div>
       </div>
+
       <div className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
         {showLineNumbers ? (
-          <table className="w-full border-collapse">
-            <tbody>
-              {lines.map((line, idx) => (
-                <tr key={idx} className="align-top">
-                  <td
-                    aria-hidden="true"
-                    className="w-9 select-none border-r border-[var(--border-hairline)] pr-3 text-right text-[11px] tabular-nums text-[var(--text-muted)]"
-                  >
-                    {idx + 1}
-                  </td>
-                  <td className="whitespace-pre pl-3">
-                    {line.length > 0 ? highlightCodeLine(line) : ' '}
-                  </td>
-                </tr>
+          <div className="flex items-start">
+            <div
+              aria-hidden="true"
+              className="select-none border-r border-[var(--border-hairline)] pr-3 text-right text-[11px] leading-relaxed tabular-nums text-[var(--text-muted)]"
+            >
+              {lines.map((_, idx) => (
+                <div key={idx}>{idx + 1}</div>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <div className="min-w-0 flex-1 pl-3">
+              {shikiHtml ? (
+                <div
+                  className="[&>pre]:!m-0 [&>pre]:!bg-transparent [&>pre]:!p-0 [&>pre]:!font-mono [&>pre]:!text-xs [&>pre]:!leading-relaxed"
+                  dangerouslySetInnerHTML={{ __html: shikiHtml }}
+                />
+              ) : (
+                <pre className="m-0">
+                  <code>{content}</code>
+                </pre>
+              )}
+            </div>
+          </div>
+        ) : shikiHtml ? (
+          <div
+            className="[&>pre]:!m-0 [&>pre]:!bg-transparent [&>pre]:!p-0 [&>pre]:!font-mono [&>pre]:!text-xs [&>pre]:!leading-relaxed"
+            dangerouslySetInnerHTML={{ __html: shikiHtml }}
+          />
         ) : (
-          <pre>
-            <code>
-              {lines.map((line, idx) => (
-                <Fragment key={idx}>
-                  {highlightCodeLine(line)}
-                  {idx < lines.length - 1 ? '\n' : null}
-                </Fragment>
-              ))}
-            </code>
+          <pre className="m-0">
+            <code>{content}</code>
           </pre>
         )}
       </div>

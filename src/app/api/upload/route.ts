@@ -14,7 +14,11 @@ import {
   uploadFileToWorkspaceStorage,
 } from '@/lib/db/queries';
 import { checkRateLimit } from '@/lib/security/rate-limit';
-import type { AttachmentRef } from '@/types/ai';
+import {
+  sanitizeUploadFilename,
+  scanUploadWithSecurityGate,
+} from '@/lib/security/upload-guard';
+import type { AttachmentRef, UploadSecurityScanReport } from '@/types/ai';
 
 const UPLOAD_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,73 +108,109 @@ export async function POST(req: Request) {
     activeModel: DEFAULT_MODEL_ID,
   });
 
-  const attachments: AttachmentRef[] = await Promise.all(
-    fileEntries.map(async (file, idx) => {
-      const validation = validations[idx];
-      if (!validation.ok) {
-        throw new Error(validation.error);
-      }
+  const securityReports: Array<{ fileName: string; report: UploadSecurityScanReport }> = [];
 
-      const arrayBuffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
+  let attachments: AttachmentRef[];
+  try {
+    attachments = await Promise.all(
+      fileEntries.map(async (file, idx) => {
+        const validation = validations[idx];
+        if (!validation.ok) {
+          throw new Error(validation.error);
+        }
 
-      const { storagePath } = await uploadFileToWorkspaceStorage({
-        userId: effectiveUserId,
-        threadId,
-        fileName: file.name,
-        contentType: validation.mimeType,
-        bytes,
-      });
+        const safeName = sanitizeUploadFilename(file.name);
+        const arrayBuffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
 
-      if (validation.kind === 'image') {
-        const base64 = Buffer.from(bytes).toString('base64');
+        const scan = await scanUploadWithSecurityGate({
+          fileName: safeName,
+          mimeType: validation.mimeType,
+          bytes,
+        });
+        if (!scan.allowed) {
+          throw new Error(scan.reason ?? `${safeName} failed security verification.`);
+        }
+        securityReports.push({
+          fileName: safeName,
+          report: {
+            scanned: scan.scanned,
+            engine: scan.engine,
+            status: scan.status,
+            note: scan.note,
+          },
+        });
+
+        const { storagePath } = await uploadFileToWorkspaceStorage({
+          userId: effectiveUserId,
+          threadId,
+          fileName: safeName,
+          contentType: validation.mimeType,
+          bytes,
+        });
+
+        if (validation.kind === 'image') {
+          const base64 = Buffer.from(bytes).toString('base64');
+          return {
+            name: safeName,
+            type: validation.mimeType,
+            storagePath,
+            size: file.size,
+            kind: 'image' as const,
+            dataUrl: `data:${validation.mimeType};base64,${base64}`,
+          };
+        }
+
+        const extractedText = await extractTextFromUpload({
+          bytes,
+          mimeType: validation.mimeType,
+        });
+        const textChunks = chunkDocumentText(extractedText);
+        const embeddings = await embedTexts(
+          textChunks,
+          effectiveUserId,
+          'RETRIEVAL_DOCUMENT'
+        );
+
+        const chunkCount = await saveDocumentChunks({
+          threadId,
+          userId: effectiveUserId,
+          fileName: safeName,
+          filePath: storagePath,
+          chunks: textChunks.map((content, chunkIdx) => ({
+            chunkIndex: chunkIdx,
+            content,
+            embedding: embeddings[chunkIdx] ?? [],
+          })),
+        });
+
         return {
-          name: file.name,
+          name: safeName,
           type: validation.mimeType,
           storagePath,
           size: file.size,
-          kind: 'image' as const,
-          dataUrl: `data:${validation.mimeType};base64,${base64}`,
+          kind: 'document' as const,
+          chunkCount,
         };
-      }
-
-      const extractedText = await extractTextFromUpload({
-        bytes,
-        mimeType: validation.mimeType,
-      });
-      const textChunks = chunkDocumentText(extractedText);
-      const embeddings = await embedTexts(
-        textChunks,
-        effectiveUserId,
-        'RETRIEVAL_DOCUMENT'
-      );
-
-      const chunkCount = await saveDocumentChunks({
-        threadId,
-        userId: effectiveUserId,
-        fileName: file.name,
-        filePath: storagePath,
-        chunks: textChunks.map((content, chunkIdx) => ({
-          chunkIndex: chunkIdx,
-          content,
-          embedding: embeddings[chunkIdx] ?? [],
-        })),
-      });
-
-      return {
-        name: file.name,
-        type: validation.mimeType,
-        storagePath,
-        size: file.size,
-        kind: 'document' as const,
-        chunkCount,
-      };
-    })
-  );
+      })
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Upload failed security or validation check.',
+      },
+      { status: 400 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,
     threadId,
     attachments,
+    securityScan: securityReports[0]?.report ?? null,
+    securityReports,
   });
 }

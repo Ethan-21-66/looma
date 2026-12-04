@@ -17,6 +17,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import {
+  getStreamingBufferText,
+  subscribeStreamingBuffer,
+} from '@/lib/ai/streaming-bus';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 import { SplitArenaView } from '../compare/SplitArenaView';
@@ -88,6 +92,56 @@ const StreamingBubble = memo(function StreamingBubble({
   message: UnifiedMessage;
   onRegenerateById: (messageId: string, targetModelId: string) => void;
 }) {
+  const bufferedRef = useRef<string>(
+    getStreamingBufferText(message.id) ?? message.content
+  );
+  const rafRef = useRef<number | null>(null);
+  const [streamState, setStreamState] = useState<{
+    messageId: string;
+    text: string;
+  }>(() => ({
+    messageId: message.id,
+    text: getStreamingBufferText(message.id) ?? message.content,
+  }));
+
+  useEffect(() => {
+    bufferedRef.current = getStreamingBufferText(message.id) ?? message.content;
+
+    const unsubscribe = subscribeStreamingBuffer(message.id, (nextText) => {
+      bufferedRef.current = nextText;
+      if (rafRef.current !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          setStreamState({ messageId: message.id, text: bufferedRef.current });
+        });
+      } else {
+        setStreamState({ messageId: message.id, text: bufferedRef.current });
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [message.id, message.content]);
+
+  const activeText =
+    streamState.messageId === message.id
+      ? streamState.text
+      : (getStreamingBufferText(message.id) ?? message.content);
+
+  const effectiveMessage = useMemo(
+    () =>
+      activeText !== message.content
+        ? { ...message, content: activeText }
+        : message,
+    [message, activeText]
+  );
+
   return (
     <div
       aria-live="polite"
@@ -96,7 +150,7 @@ const StreamingBubble = memo(function StreamingBubble({
     >
       <LocalErrorBoundary title="Message Render Fallback">
         <MessageCard
-          message={message}
+          message={effectiveMessage}
           isStreaming
           onRegenerateById={onRegenerateById}
         />
@@ -127,6 +181,10 @@ export function MessageStream({ threadId }: { threadId: string }) {
   );
 
   const {
+    mode,
+    compareModels,
+    savedCompareLineups,
+    applyCompareLineup,
     synthesizingGroupId,
     lastFallbackNotice,
     lastErrorMessage,
@@ -140,6 +198,10 @@ export function MessageStream({ threadId }: { threadId: string }) {
     setDraft,
   } = useWorkspaceStore(
     useShallow((s) => ({
+      mode: s.mode,
+      compareModels: s.compareModels,
+      savedCompareLineups: s.savedCompareLineups,
+      applyCompareLineup: s.applyCompareLineup,
       synthesizingGroupId: s.synthesizingGroupId,
       lastFallbackNotice: s.lastFallbackNotice,
       lastErrorMessage: s.lastErrorMessage,
@@ -441,16 +503,58 @@ export function MessageStream({ threadId }: { threadId: string }) {
       )}
 
       {messages.length === 0 ? (
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
-          <LoomaMark className="mb-2.5 size-5 text-[var(--accent-primary)]" />
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            Session Ready
-          </h2>
-          <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-            Send a prompt below to stream chat, attach multimodal files, ground
-            with Tavily Web Search, or run Split Compare.
-          </p>
-        </div>
+        mode === 'compare' ? (
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+            <LoomaMark className="mb-2.5 size-5 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Split Arena Ready · {compareModels.length} Models Selected
+            </h2>
+            <p className="mt-1 max-w-md text-xs text-[var(--text-secondary)]">
+              Compare up to 4 models side-by-side with Blind Mode, Diff View, Judge
+              Model scoring, and Synthesis.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+              {(savedCompareLineups ?? []).slice(0, 3).map((lineup) => (
+                <Button
+                  key={lineup.id}
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => applyCompareLineup(lineup.id)}
+                  className="h-7 rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-[11px]"
+                >
+                  {lineup.name} ({lineup.models.length})
+                </Button>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {[
+                'Compare PostgreSQL vs DynamoDB for multi-region writes',
+                'Write a TypeScript exponential backoff helper with AbortSignal',
+              ].map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => setDraft(threadId, starter)}
+                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+            <LoomaMark className="mb-2.5 size-5 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Session Ready
+            </h2>
+            <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
+              Send a prompt below to stream chat, attach multimodal files, ground
+              with Tavily Web Search, or run Split Compare.
+            </p>
+          </div>
+        )
       ) : (
         <div className="space-y-4">
           {blocks.map((block, idx) => {

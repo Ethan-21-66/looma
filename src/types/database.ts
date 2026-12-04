@@ -16,6 +16,7 @@ export type ApiKeyProvider =
 
 export type ThreadMode = 'chat' | 'compare' | 'studio';
 export type MessageRole = 'user' | 'assistant' | 'system';
+export type MessageStatus = 'streaming' | 'complete' | 'stopped';
 export type ArtifactType =
   | 'code'
   | 'markdown'
@@ -104,6 +105,7 @@ export type MessageRow = {
   tool_calls?: Json;
   latency_ms?: number | null;
   cost_usd?: number | null;
+  status?: MessageStatus;
   created_at: string;
 };
 
@@ -167,6 +169,7 @@ export type ArenaEvalRow = {
   judge_scores: Json;
   notes: string | null;
   lineup_name: string | null;
+  models?: string[];
   created_at: string;
 };
 
@@ -375,6 +378,7 @@ export type Database = {
           tool_calls?: Json;
           latency_ms?: number | null;
           cost_usd?: number | null;
+          status?: MessageStatus;
           created_at?: string;
         };
         Update: {
@@ -401,6 +405,7 @@ export type Database = {
           tool_calls?: Json;
           latency_ms?: number | null;
           cost_usd?: number | null;
+          status?: MessageStatus;
           created_at?: string;
         };
         Relationships: [];
@@ -524,6 +529,7 @@ export type Database = {
           judge_scores?: Json;
           notes?: string | null;
           lineup_name?: string | null;
+          models?: string[];
           created_at?: string;
         };
         Update: {
@@ -537,6 +543,7 @@ export type Database = {
           judge_scores?: Json;
           notes?: string | null;
           lineup_name?: string | null;
+          models?: string[];
           created_at?: string;
         };
         Relationships: [];
