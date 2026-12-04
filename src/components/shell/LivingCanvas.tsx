@@ -9,14 +9,20 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Loader2,
   Maximize2,
   Minimize2,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { extractArtifactFromContent } from '@/lib/ai/artifacts';
 import { cn } from '@/lib/utils';
+import type { ChatSSEEvent } from '@/types/ai';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
@@ -58,9 +64,12 @@ function CanvasBody({
   const {
     artifactsById,
     activeArtifactId,
+    activeModel,
+    demoPreviewMode,
     canvasConsoleLogs,
     setActiveArtifactId,
     openOrCreateArtifact,
+    appendArtifactVersion,
     selectArtifactFile,
     setArtifactFiles,
     clearCanvasConsoleLogs,
@@ -69,6 +78,7 @@ function CanvasBody({
   const [isConsoleOpen, setIsConsoleOpen] = useState(false);
   const [newFileName, setNewFileName] = useState('');
   const [isAddingFile, setIsAddingFile] = useState(false);
+  const [fixingConsoleError, setFixingConsoleError] = useState(false);
 
   const artifacts = Object.values(artifactsById);
   const activeArtifact = activeArtifactId
@@ -76,9 +86,74 @@ function CanvasBody({
     : artifacts[artifacts.length - 1];
 
   const files = activeArtifact?.files ?? [];
-  const errorCount = (canvasConsoleLogs ?? []).filter(
+  const errorEntries = (canvasConsoleLogs ?? []).filter(
     (entry) => entry.level === 'error'
-  ).length;
+  );
+  const errorCount = errorEntries.length;
+
+  const handleAskAiFixError = async () => {
+    if (!activeArtifact || errorEntries.length === 0 || fixingConsoleError) return;
+    setFixingConsoleError(true);
+    try {
+      const errorSummary = errorEntries
+        .slice(-3)
+        .map((e) => e.message)
+        .join('\n');
+      const prompt = [
+        `Fix the runtime error(s) in this ${activeArtifact.artifactType} artifact (${activeArtifact.title}).`,
+        `Console error(s):\n${errorSummary}`,
+        `Current content:\n\`\`\`${activeArtifact.language ?? ''}\n${activeArtifact.content ?? ''}\n\`\`\``,
+        'Return the fixed complete artifact inside a fenced code block.',
+      ].join('\n\n');
+
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          threadId: activeArtifact.threadId,
+          modelId: activeModel,
+          messages: [{ role: 'user', content: prompt }],
+          demoPreviewMode,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Fix request failed (${res.status})`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let replyText = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const line = frame.split('\n').find((l) => l.startsWith('data: '));
+          if (!line) continue;
+          const evt = JSON.parse(line.slice(6)) as ChatSSEEvent;
+          if (evt.type === 'delta') replyText += evt.text;
+        }
+      }
+
+      const extracted = extractArtifactFromContent(replyText);
+      const nextContent = extracted?.content || replyText.trim();
+      if (nextContent) {
+        appendArtifactVersion(activeArtifact.id, {
+          content: nextContent,
+          promptNote: `Fix error: ${errorEntries[0].message.slice(0, 48)}`,
+        });
+        clearCanvasConsoleLogs();
+        toast.success('Applied AI error fix to Canvas');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to fix error');
+    } finally {
+      setFixingConsoleError(false);
+    }
+  };
 
   const handleAddFile = () => {
     if (!activeArtifact) return;
@@ -338,17 +413,36 @@ function CanvasBody({
             />
           </button>
 
-          {(canvasConsoleLogs ?? []).length > 0 && (
-            <button
-              type="button"
-              onClick={clearCanvasConsoleLogs}
-              aria-label="Clear console output"
-              className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            >
-              <Trash2 className="size-3" />
-              Clear
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {errorCount > 0 && activeArtifact && (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={fixingConsoleError}
+                onClick={() => void handleAskAiFixError()}
+                className="h-6 gap-1 border-destructive/35 bg-destructive/10 text-[10px] text-destructive hover:bg-destructive/15"
+              >
+                {fixingConsoleError ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Wrench className="size-3" />
+                )}
+                <span>Ask AI to fix error</span>
+              </Button>
+            )}
+            {(canvasConsoleLogs ?? []).length > 0 && (
+              <button
+                type="button"
+                onClick={clearCanvasConsoleLogs}
+                aria-label="Clear console output"
+                className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <Trash2 className="size-3" />
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
         {isConsoleOpen && (
@@ -385,13 +479,22 @@ function CanvasBody({
           </div>
         )}
       </div>
+
+      {/* Sandboxed CSP Isolation Footer */}
+      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[10px] text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck className="size-3 text-[var(--status-live)]" />
+          <span>Sandboxed CSP isolation · no host cookies or DOM access</span>
+        </span>
+        <span className="font-mono">sandbox=&quot;allow-scripts&quot;</span>
+      </footer>
     </div>
   );
 }
 
 export function LivingCanvas() {
   const { isCanvasOpen, setCanvasOpen } = useWorkspaceStore();
-  const isMobile = useMediaQuery('(max-width: 767px)');
+  const isCompactViewport = useMediaQuery('(max-width: 1023px)');
   const isCompactDesktop = useMediaQuery('(max-width: 1280px)');
   const [widthPx, setWidthPx] = useState(460);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -439,12 +542,12 @@ export function LivingCanvas() {
   return (
     <>
       {/* Desktop Slide-Over / Resizable / Full-Screen Pane */}
-      {isCanvasOpen && !isMobile && (
+      {isCanvasOpen && !isCompactViewport && (
         <aside
           aria-label="Living Canvas drawer"
           style={isFullscreen ? undefined : { width: `${effectiveWidthPx}px` }}
           className={cn(
-            'relative z-30 hidden h-full shrink-0 border-l border-border md:block',
+            'relative z-30 hidden h-full shrink-0 border-l border-border lg:block',
             isFullscreen && 'fixed inset-0 z-30 w-screen border-l-0'
           )}
         >
@@ -482,12 +585,12 @@ export function LivingCanvas() {
         </aside>
       )}
 
-      {/* Mobile Overlay Sheet */}
-      {isMobile && (
+      {/* Mobile & Tablet (<1024px) Full-Screen Slide-Up Bottom Sheet */}
+      {isCompactViewport && (
         <Sheet open={isCanvasOpen} onOpenChange={setCanvasOpen}>
           <SheetContent
-            side="right"
-            className="w-full max-w-md p-0"
+            side="bottom"
+            className="h-[92dvh] max-h-[92dvh] w-full max-w-none rounded-t-2xl p-0"
             showCloseButton={false}
           >
             <SheetTitle className="sr-only">Living Canvas</SheetTitle>

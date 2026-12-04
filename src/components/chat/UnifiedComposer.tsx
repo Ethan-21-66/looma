@@ -1407,7 +1407,6 @@ function UnifiedComposerImpl({
             setLocalDraft(next);
             scheduleDraftSync(next);
           }}
-          aria-expanded={showSlashMenu || showMentionMenu}
           aria-controls={
             showSlashMenu
               ? 'composer-slash-listbox'
@@ -1658,7 +1657,11 @@ function UnifiedComposerImpl({
                     type="button"
                     variant="ghost"
                     size="xs"
-                    aria-label="Select model in composer"
+                    aria-label={`${
+                      mode === 'compare'
+                        ? `${compareModels.length} Arena Models`
+                        : activeModelDef?.name ?? resolvedActiveModel
+                    } — Select model in composer`}
                     className="h-7 gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   />
                 }
@@ -1668,7 +1671,7 @@ function UnifiedComposerImpl({
                 ) : (
                   <Image
                     src={activeModelDef.iconPath}
-                    alt={activeModelDef.provider}
+                    alt=""
                     width={13}
                     height={13}
                     className="shrink-0"

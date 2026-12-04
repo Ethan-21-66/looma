@@ -20,7 +20,9 @@ import type {
   MessageRow,
   MessageStatus,
   ProfileRow,
+  PromptPresetRow,
   RoutingLogRow,
+  StudioJobRow,
   ThreadMode,
   ThreadRow,
   WorkspaceRow,
@@ -84,6 +86,10 @@ const ARENA_EVAL_COLUMNS =
   'id, user_id, thread_id, compare_group_id, blind_mode, winner_model, judge_model, judge_scores, notes, lineup_name, models, created_at';
 const ROUTING_LOG_COLUMNS =
   'id, user_id, thread_id, policy, selected_model, reason, latency_ms, input_tokens, output_tokens, estimated_cost_usd, baseline_cost_usd, created_at';
+const STUDIO_JOB_COLUMNS =
+  'id, user_id, provider, mode, prompt, settings, status, progress, result_url, error_message, cost_usd, created_at, updated_at';
+const PROMPT_PRESET_COLUMNS =
+  'id, user_id, slash_command, title, prompt_template, preferred_model, mode, variables, sort_order, created_at';
 
 export interface ClerkUserSyncInput {
   id: string;
@@ -135,6 +141,8 @@ const mockCustomProviders = new Map<string, CustomProviderRow[]>();
 const mockCustomModels = new Map<string, CustomModelRow[]>();
 const mockArenaEvals = new Map<string, ArenaEvalRow[]>();
 const mockRoutingLogRows = new Map<string, RoutingLogRow[]>();
+const mockStudioJobs = new Map<string, StudioJobRow>();
+const mockPromptPresets = new Map<string, PromptPresetRow[]>();
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -152,6 +160,8 @@ export function resetMockDbForTests(): void {
   mockCustomModels.clear();
   mockArenaEvals.clear();
   mockRoutingLogRows.clear();
+  mockStudioJobs.clear();
+  mockPromptPresets.clear();
   clearAllRuntimeCaches();
 }
 
@@ -1577,6 +1587,201 @@ export async function deleteUserThread(
   }
 }
 
+export async function softDeleteUserThread(
+  userId: string,
+  threadId: string
+): Promise<ThreadRow | null> {
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(threadId)) {
+    const existing = mockThreads.get(threadId);
+    if (!existing || existing.user_id !== userId) return null;
+    const updated: ThreadRow = { ...existing, deleted_at: now, updated_at: now };
+    mockThreads.set(threadId, updated);
+    return updated;
+  }
+
+  const { data, error } = await admin
+    .from('threads')
+    .update({ deleted_at: now })
+    .eq('id', threadId)
+    .eq('user_id', userId)
+    .select(THREAD_FULL_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to soft-delete thread: ${error.message}`);
+  }
+  return data ?? null;
+}
+
+export async function restoreUserThread(
+  userId: string,
+  threadId: string
+): Promise<ThreadRow | null> {
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(threadId)) {
+    const existing = mockThreads.get(threadId);
+    if (!existing || existing.user_id !== userId) return null;
+    const updated: ThreadRow = { ...existing, deleted_at: null, updated_at: now };
+    mockThreads.set(threadId, updated);
+    return updated;
+  }
+
+  const { data, error } = await admin
+    .from('threads')
+    .update({ deleted_at: null })
+    .eq('id', threadId)
+    .eq('user_id', userId)
+    .select(THREAD_FULL_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to restore thread: ${error.message}`);
+  }
+  return data ?? null;
+}
+
+export async function setThreadShareSettings(params: {
+  userId: string;
+  threadId: string;
+  enabled: boolean;
+  includeAttachments?: boolean;
+}): Promise<{
+  threadId: string;
+  shareToken: string | null;
+  includeAttachments: boolean;
+} | null> {
+  const admin = createAdminSupabaseClient();
+  const token = params.enabled
+    ? crypto.randomUUID().replace(/-/g, '')
+    : null;
+  const includeAttachments = Boolean(params.includeAttachments);
+
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+    const existing = mockThreads.get(params.threadId);
+    if (!existing || existing.user_id !== params.userId) return null;
+    const nextToken = params.enabled
+      ? existing.share_token || token
+      : null;
+    const updated: ThreadRow = {
+      ...existing,
+      share_token: nextToken,
+      share_include_attachments: includeAttachments,
+      updated_at: new Date().toISOString(),
+    };
+    mockThreads.set(params.threadId, updated);
+    return {
+      threadId: params.threadId,
+      shareToken: nextToken,
+      includeAttachments,
+    };
+  }
+
+  const { data: existingRow } = await admin
+    .from('threads')
+    .select('id, share_token')
+    .eq('id', params.threadId)
+    .eq('user_id', params.userId)
+    .maybeSingle();
+
+  if (!existingRow) return null;
+  const finalToken = params.enabled
+    ? existingRow.share_token || token
+    : null;
+
+  const { error } = await admin
+    .from('threads')
+    .update({
+      share_token: finalToken,
+      share_include_attachments: includeAttachments,
+    })
+    .eq('id', params.threadId)
+    .eq('user_id', params.userId);
+
+  if (error) {
+    throw new Error(`Failed to update share settings: ${error.message}`);
+  }
+
+  return {
+    threadId: params.threadId,
+    shareToken: finalToken,
+    includeAttachments,
+  };
+}
+
+export async function getSharedThreadSnapshotByToken(token: string): Promise<{
+  title: string;
+  sharedAt: string;
+  includeAttachments: boolean;
+  messages: Array<{
+    role: 'user' | 'assistant' | 'system';
+    content: string;
+    modelId: string | null;
+    createdAt: string;
+    attachments: AttachmentRef[];
+  }>;
+} | null> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const found = Array.from(mockThreads.values()).find(
+      (t) => t.share_token === cleanToken && !t.deleted_at
+    );
+    if (!found) return null;
+    const includeAttachments = Boolean(found.share_include_attachments);
+    const msgs = (mockMessages.get(found.id) ?? []).map((m) => ({
+      role: m.role,
+      content: m.content,
+      modelId: m.model_id,
+      createdAt: m.created_at,
+      attachments: includeAttachments
+        ? ((Array.isArray(m.attachments) ? m.attachments : []) as unknown as AttachmentRef[])
+        : [],
+    }));
+    return {
+      title: found.title,
+      sharedAt: found.updated_at,
+      includeAttachments,
+      messages: msgs,
+    };
+  }
+
+  const { data: threadRow } = await admin
+    .from('threads')
+    .select('id, title, share_include_attachments, updated_at')
+    .eq('share_token', cleanToken)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (!threadRow) return null;
+  const includeAttachments = Boolean(threadRow.share_include_attachments);
+  const { data: msgs } = await admin
+    .from('messages')
+    .select('role, content, model_id, created_at, attachments')
+    .eq('thread_id', threadRow.id)
+    .order('created_at', { ascending: true })
+    .limit(200);
+
+  return {
+    title: threadRow.title,
+    sharedAt: threadRow.updated_at,
+    includeAttachments,
+    messages: (msgs ?? []).map((m) => ({
+      role: m.role,
+      content: m.content,
+      modelId: m.model_id,
+      createdAt: m.created_at,
+      attachments: includeAttachments
+        ? ((Array.isArray(m.attachments) ? m.attachments : []) as unknown as AttachmentRef[])
+        : [],
+    })),
+  };
+}
+
 export async function listCustomProvidersWithModels(
   userId: string
 ): Promise<CustomProviderItem[]> {
@@ -2240,4 +2445,464 @@ export async function listArenaEvals(
   } catch {
     return [];
   }
+}
+
+export async function createStudioJob(params: {
+  id?: string;
+  userId: string;
+  provider?: string;
+  mode: 't2i' | 'i2v' | 'i2i';
+  prompt: string;
+  settings?: Json;
+  status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  progress?: number;
+  resultUrl?: string | null;
+  errorMessage?: string | null;
+  costUsd?: number | null;
+}): Promise<StudioJobRow> {
+  const now = new Date().toISOString();
+  const id = params.id ?? crypto.randomUUID();
+  const row: StudioJobRow = {
+    id,
+    user_id: params.userId,
+    provider: params.provider ?? 'kling',
+    mode: params.mode,
+    prompt: params.prompt,
+    settings: params.settings ?? {},
+    status: params.status ?? 'queued',
+    progress: params.progress ?? 0,
+    result_url: params.resultUrl ?? null,
+    error_message: params.errorMessage ?? null,
+    cost_usd: params.costUsd ?? null,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    mockStudioJobs.set(id, row);
+    return row;
+  }
+
+  const { data, error } = await admin
+    .from('studio_jobs')
+    .insert({
+      id,
+      user_id: params.userId,
+      provider: row.provider,
+      mode: row.mode,
+      prompt: row.prompt,
+      settings: row.settings,
+      status: row.status,
+      progress: row.progress,
+      result_url: row.result_url,
+      error_message: row.error_message,
+      cost_usd: row.cost_usd,
+    })
+    .select(STUDIO_JOB_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Failed to create studio job: ${error?.message ?? 'unknown'}`);
+  }
+  return data;
+}
+
+export async function getStudioJobById(
+  userId: string,
+  jobId: string
+): Promise<StudioJobRow | null> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const job = mockStudioJobs.get(jobId);
+    if (!job || job.user_id !== userId) return null;
+    return job;
+  }
+  if (!UUID_REGEX.test(jobId)) {
+    const job = mockStudioJobs.get(jobId);
+    return job && job.user_id === userId ? job : null;
+  }
+  const { data } = await admin
+    .from('studio_jobs')
+    .select(STUDIO_JOB_COLUMNS)
+    .eq('id', jobId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  return data ?? null;
+}
+
+export async function listStudioJobs(
+  userId: string,
+  limit = 50
+): Promise<StudioJobRow[]> {
+  const safeLimit = Math.min(100, Math.max(1, limit));
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return Array.from(mockStudioJobs.values())
+      .filter((j) => j.user_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, safeLimit);
+  }
+  const { data } = await admin
+    .from('studio_jobs')
+    .select(STUDIO_JOB_COLUMNS)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(safeLimit);
+  return data ?? [];
+}
+
+export async function updateStudioJob(params: {
+  userId: string;
+  jobId: string;
+  status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  progress?: number;
+  resultUrl?: string | null;
+  errorMessage?: string | null;
+  costUsd?: number | null;
+  settings?: Json;
+}): Promise<StudioJobRow | null> {
+  const now = new Date().toISOString();
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.jobId)) {
+    const existing = mockStudioJobs.get(params.jobId);
+    if (!existing || existing.user_id !== params.userId) return null;
+    const updated: StudioJobRow = {
+      ...existing,
+      status: params.status ?? existing.status,
+      progress: params.progress ?? existing.progress,
+      result_url:
+        params.resultUrl !== undefined ? params.resultUrl : existing.result_url,
+      error_message:
+        params.errorMessage !== undefined
+          ? params.errorMessage
+          : existing.error_message,
+      cost_usd: params.costUsd !== undefined ? params.costUsd : existing.cost_usd,
+      settings: params.settings !== undefined ? params.settings : existing.settings,
+      updated_at: now,
+    };
+    mockStudioJobs.set(params.jobId, updated);
+    return updated;
+  }
+
+  const patch: Database['public']['Tables']['studio_jobs']['Update'] = {
+    updated_at: now,
+  };
+  if (params.status !== undefined) patch.status = params.status;
+  if (params.progress !== undefined) patch.progress = params.progress;
+  if (params.resultUrl !== undefined) patch.result_url = params.resultUrl;
+  if (params.errorMessage !== undefined) patch.error_message = params.errorMessage;
+  if (params.costUsd !== undefined) patch.cost_usd = params.costUsd;
+  if (params.settings !== undefined) patch.settings = params.settings;
+
+  const { data, error } = await admin
+    .from('studio_jobs')
+    .update(patch)
+    .eq('id', params.jobId)
+    .eq('user_id', params.userId)
+    .select(STUDIO_JOB_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to update studio job: ${error.message}`);
+  }
+  return data ?? null;
+}
+
+export async function listPromptPresets(
+  userId: string
+): Promise<PromptPresetRow[]> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    return [...(mockPromptPresets.get(userId) ?? [])].sort(
+      (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
+    );
+  }
+  const { data } = await admin
+    .from('prompt_presets')
+    .select(PROMPT_PRESET_COLUMNS)
+    .eq('user_id', userId)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true })
+    .limit(100);
+  return data ?? [];
+}
+
+export async function upsertPromptPreset(params: {
+  id?: string;
+  userId: string;
+  title: string;
+  command: string;
+  prompt: string;
+  mode?: 'chat' | 'compare';
+  preferredModel?: string | null;
+  sortOrder?: number;
+}): Promise<PromptPresetRow> {
+  const now = new Date().toISOString();
+  const slashCommand = params.command.startsWith('/')
+    ? params.command.trim()
+    : `/${params.command.trim()}`;
+  const id = params.id ?? crypto.randomUUID();
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    const existingList = mockPromptPresets.get(params.userId) ?? [];
+    const existingIdx = existingList.findIndex((p) => p.id === id);
+    const row: PromptPresetRow = {
+      id,
+      user_id: params.userId,
+      slash_command: slashCommand,
+      title: params.title.trim(),
+      prompt_template: params.prompt,
+      preferred_model: params.preferredModel ?? null,
+      mode: params.mode ?? 'chat',
+      variables: [],
+      sort_order: params.sortOrder ?? existingList.length,
+      created_at:
+        existingIdx >= 0 ? existingList[existingIdx].created_at : now,
+    };
+    const next =
+      existingIdx >= 0
+        ? existingList.map((p, idx) => (idx === existingIdx ? row : p))
+        : [...existingList, row];
+    mockPromptPresets.set(params.userId, next);
+    return row;
+  }
+
+  if (params.id && UUID_REGEX.test(params.id)) {
+    const { data: updated, error } = await admin
+      .from('prompt_presets')
+      .update({
+        title: params.title.trim(),
+        slash_command: slashCommand,
+        prompt_template: params.prompt,
+        mode: params.mode ?? 'chat',
+        preferred_model: params.preferredModel ?? null,
+        ...(typeof params.sortOrder === 'number'
+          ? { sort_order: params.sortOrder }
+          : {}),
+      })
+      .eq('id', params.id)
+      .eq('user_id', params.userId)
+      .select(PROMPT_PRESET_COLUMNS)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Failed to update preset: ${error.message}`);
+    }
+    if (updated) return updated;
+  }
+
+  const { data: inserted, error: insertError } = await admin
+    .from('prompt_presets')
+    .insert({
+      user_id: params.userId,
+      title: params.title.trim(),
+      slash_command: slashCommand,
+      prompt_template: params.prompt,
+      mode: params.mode ?? 'chat',
+      preferred_model: params.preferredModel ?? null,
+      sort_order: params.sortOrder ?? 0,
+    })
+    .select(PROMPT_PRESET_COLUMNS)
+    .single();
+
+  if (insertError || !inserted) {
+    throw new Error(
+      `Failed to save preset: ${insertError?.message ?? 'unknown'}`
+    );
+  }
+  return inserted;
+}
+
+export async function deletePromptPreset(
+  userId: string,
+  presetId: string
+): Promise<void> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(presetId)) {
+    const existing = mockPromptPresets.get(userId) ?? [];
+    mockPromptPresets.set(
+      userId,
+      existing.filter((p) => p.id !== presetId)
+    );
+    return;
+  }
+  const { error } = await admin
+    .from('prompt_presets')
+    .delete()
+    .eq('id', presetId)
+    .eq('user_id', userId);
+  if (error) {
+    throw new Error(`Failed to delete preset: ${error.message}`);
+  }
+}
+
+export interface ServerUsageAnalytics {
+  dailySpendUsd: number;
+  monthlySpendUsd: number;
+  totalCostUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  autoRouteSavingsUsd: number;
+  topModels: Array<{
+    modelId: string;
+    inputTokens: number;
+    outputTokens: number;
+    cachedTokens: number;
+    costUsd: number;
+  }>;
+  spendByWorkspace: Array<{
+    workspaceId: string;
+    costUsd: number;
+  }>;
+}
+
+export async function getUserUsageAnalytics(
+  userId: string
+): Promise<ServerUsageAnalytics> {
+  const nowIso = new Date().toISOString();
+  const todayKey = nowIso.slice(0, 10);
+  const monthKey = nowIso.slice(0, 7);
+
+  let messagesRows: Array<{
+    thread_id: string;
+    model_id: string | null;
+    token_usage: Json | null;
+    cost_usd?: number | null;
+    created_at: string;
+  }> = [];
+  let routingRows: RoutingLogRow[] = [];
+  let threadWorkspaceRows: Array<{ id: string; workspace_id: string | null }> =
+    [];
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    messagesRows = Array.from(mockMessages.values())
+      .flat()
+      .filter((m) => m.user_id === userId && m.role === 'assistant');
+    routingRows = mockRoutingLogRows.get(userId) ?? [];
+    threadWorkspaceRows = Array.from(mockThreads.values())
+      .filter((t) => t.user_id === userId)
+      .map((t) => ({ id: t.id, workspace_id: t.workspace_id }));
+  } else {
+    const [msgRes, routeRes, thrRes] = await Promise.all([
+      admin
+        .from('messages')
+        .select('thread_id, model_id, token_usage, cost_usd, created_at')
+        .eq('user_id', userId)
+        .eq('role', 'assistant')
+        .order('created_at', { ascending: false })
+        .limit(500),
+      admin
+        .from('routing_logs')
+        .select(ROUTING_LOG_COLUMNS)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(500),
+      admin
+        .from('threads')
+        .select('id, workspace_id')
+        .eq('user_id', userId)
+        .limit(500),
+    ]);
+    messagesRows = msgRes.data ?? [];
+    routingRows = routeRes.data ?? [];
+    threadWorkspaceRows = thrRes.data ?? [];
+  }
+
+  const wsByThread = new Map<string, string>();
+  for (const t of threadWorkspaceRows) {
+    if (t.workspace_id) wsByThread.set(t.id, t.workspace_id);
+  }
+
+  let dailySpendUsd = 0;
+  let monthlySpendUsd = 0;
+  let totalCostUsd = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedTokens = 0;
+
+  const byModel = new Map<
+    string,
+    {
+      modelId: string;
+      inputTokens: number;
+      outputTokens: number;
+      cachedTokens: number;
+      costUsd: number;
+    }
+  >();
+  const byWorkspace = new Map<string, number>();
+
+  for (const row of messagesRows) {
+    const usage =
+      row.token_usage && typeof row.token_usage === 'object'
+        ? (row.token_usage as {
+            promptTokens?: number;
+            completionTokens?: number;
+            cachedTokens?: number;
+            estimatedCostUsd?: number;
+          })
+        : null;
+    const inTok = Number(usage?.promptTokens ?? 0) || 0;
+    const outTok = Number(usage?.completionTokens ?? 0) || 0;
+    const cacheTok = Number(usage?.cachedTokens ?? 0) || 0;
+    const cost =
+      Number(row.cost_usd ?? usage?.estimatedCostUsd ?? 0) || 0;
+
+    inputTokens += inTok;
+    outputTokens += outTok;
+    cachedTokens += cacheTok;
+    totalCostUsd += cost;
+
+    const day = row.created_at.slice(0, 10);
+    if (day === todayKey) dailySpendUsd += cost;
+    if (day.slice(0, 7) === monthKey) monthlySpendUsd += cost;
+
+    const modelKey = row.model_id ?? 'unknown';
+    const existingModel = byModel.get(modelKey) ?? {
+      modelId: modelKey,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      costUsd: 0,
+    };
+    existingModel.inputTokens += inTok;
+    existingModel.outputTokens += outTok;
+    existingModel.cachedTokens += cacheTok;
+    existingModel.costUsd += cost;
+    byModel.set(modelKey, existingModel);
+
+    const wsId = wsByThread.get(row.thread_id) ?? 'default';
+    byWorkspace.set(wsId, (byWorkspace.get(wsId) ?? 0) + cost);
+  }
+
+  let autoRouteSavingsUsd = 0;
+  for (const r of routingRows) {
+    const saved = Math.max(
+      0,
+      (Number(r.baseline_cost_usd) || 0) - (Number(r.estimated_cost_usd) || 0)
+    );
+    autoRouteSavingsUsd += saved;
+  }
+
+  return {
+    dailySpendUsd,
+    monthlySpendUsd,
+    totalCostUsd,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    autoRouteSavingsUsd,
+    topModels: Array.from(byModel.values()).sort(
+      (a, b) =>
+        b.costUsd - a.costUsd ||
+        b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens)
+    ),
+    spendByWorkspace: Array.from(byWorkspace.entries()).map(
+      ([workspaceId, costUsd]) => ({ workspaceId, costUsd })
+    ),
+  };
 }

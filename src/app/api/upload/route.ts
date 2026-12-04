@@ -13,7 +13,7 @@ import {
   saveDocumentChunks,
   uploadFileToWorkspaceStorage,
 } from '@/lib/db/queries';
-import { checkRateLimit } from '@/lib/security/rate-limit';
+import { checkRateLimitAsync } from '@/lib/security/rate-limit';
 import {
   sanitizeUploadFilename,
   scanUploadWithSecurityGate,
@@ -32,7 +32,9 @@ export async function POST(req: Request) {
   }
   const effectiveUserId = userId ?? 'local-dev-user';
 
-  const limit = checkRateLimit(effectiveUserId, { maxRequestsPerWindow: 20 });
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:upload`, {
+    maxRequestsPerWindow: 20,
+  });
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Upload rate limit exceeded. Please wait briefly.' },

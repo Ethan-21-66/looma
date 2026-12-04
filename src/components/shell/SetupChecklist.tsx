@@ -19,6 +19,8 @@ export function SetupChecklist() {
   const {
     setupChecklistDismissed,
     connectedProviders,
+    demoPreviewMode,
+    setDemoPreviewMode,
     compareVotes,
     messagesByThread,
     artifactsById,
@@ -30,6 +32,8 @@ export function SetupChecklist() {
     useShallow((s) => ({
       setupChecklistDismissed: s.setupChecklistDismissed,
       connectedProviders: s.connectedProviders,
+      demoPreviewMode: s.demoPreviewMode,
+      setDemoPreviewMode: s.setDemoPreviewMode,
       compareVotes: s.compareVotes,
       messagesByThread: s.messagesByThread,
       artifactsById: s.artifactsById,
@@ -96,14 +100,31 @@ export function SetupChecklist() {
             Quick Setup ({completedCount}/{steps.length})
           </span>
         </div>
-        <button
-          type="button"
-          onClick={dismissSetupChecklist}
-          aria-label="Dismiss setup checklist"
-          className="flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-        >
-          <X className="size-3.5" />
-        </button>
+        <div className="flex items-center gap-2">
+          {!hasKey && (
+            <button
+              type="button"
+              aria-pressed={demoPreviewMode}
+              onClick={() => setDemoPreviewMode(!demoPreviewMode)}
+              className={cn(
+                'rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
+                demoPreviewMode
+                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              {demoPreviewMode ? 'Demo Preview: On' : 'Try Demo Preview'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={dismissSetupChecklist}
+            aria-label="Dismiss setup checklist"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-[28px] sm:min-w-[28px]"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">

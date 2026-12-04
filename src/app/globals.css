@@ -260,6 +260,21 @@
   }
 }
 
+html[data-reduced-motion="true"] .studio-sweep-a,
+html[data-reduced-motion="true"] .studio-sweep-b,
+html[data-reduced-motion="true"] .studio-voice-bar {
+  animation: none !important;
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

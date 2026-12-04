@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, Suspense, useMemo, useSyncExternalStore } from 'react';
+import { memo, Suspense, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -13,6 +13,7 @@ import { useTheme } from 'next-themes';
 import {
   BarChart3,
   Columns2,
+  Copy,
   Cpu,
   Keyboard,
   Layers,
@@ -23,10 +24,13 @@ import {
   PanelRightOpen,
   RotateCcw,
   Search,
+  Share2,
   ShieldAlert,
+  Sparkles,
   Sun,
   Video,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_MODEL_ID,
@@ -133,6 +137,9 @@ function TopBarImpl() {
     sessionUsageByModel,
     routingLogs,
     privacyMode,
+    connectedProviders,
+    demoPreviewMode,
+    setDemoPreviewMode,
     compressThreadContextNow,
     resetSessionUsage,
     setMode,
@@ -159,6 +166,9 @@ function TopBarImpl() {
       sessionUsageByModel: s.sessionUsageByModel,
       routingLogs: s.routingLogs,
       privacyMode: s.privacyMode,
+      connectedProviders: s.connectedProviders,
+      demoPreviewMode: s.demoPreviewMode,
+      setDemoPreviewMode: s.setDemoPreviewMode,
       compressThreadContextNow: s.compressThreadContextNow,
       resetSessionUsage: s.resetSessionUsage,
       setMode: s.setMode,
@@ -168,6 +178,41 @@ function TopBarImpl() {
       setShortcutsModalOpen: s.setShortcutsModalOpen,
     }))
   );
+
+  const [shareEnabled, setShareEnabled] = useState(false);
+  const [shareIncludeAttachments, setShareIncludeAttachments] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
+  const [updatingShare, setUpdatingShare] = useState(false);
+
+  const handleToggleShare = async (nextEnabled: boolean, includeAtt: boolean) => {
+    if (!activeThreadId) return;
+    setUpdatingShare(true);
+    try {
+      const res = await fetch('/api/threads/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          threadId: activeThreadId,
+          enabled: nextEnabled,
+          includeAttachments: includeAtt,
+        }),
+      });
+      if (!res.ok) throw new Error('Share link unavailable for unsaved thread');
+      const data = (await res.json()) as { shareToken?: string | null };
+      setShareEnabled(nextEnabled);
+      setShareIncludeAttachments(includeAtt);
+      if (nextEnabled && data.shareToken && typeof window !== 'undefined') {
+        const url = `${window.location.origin}/share?token=${encodeURIComponent(data.shareToken)}`;
+        setShareUrl(url);
+      } else {
+        setShareUrl('');
+      }
+    } catch {
+      toast.info('Send a message first to generate a persisted Share Thread Link.');
+    } finally {
+      setUpdatingShare(false);
+    }
+  };
 
   const normalizedActiveModel = resolveActiveModelId(
     activeModel || DEFAULT_MODEL_ID
@@ -308,7 +353,7 @@ function TopBarImpl() {
                 onClick={() => setMobileRailOpen(true)}
                 aria-label="Open navigation"
                 title="Open navigation"
-                className="lg:hidden"
+                className="min-h-[44px] min-w-[44px] lg:hidden"
               >
                 <Menu className="size-4" strokeWidth={1.75} />
               </Button>
@@ -340,7 +385,7 @@ function TopBarImpl() {
       <nav
         data-tour="mode-toggle"
         aria-label="Workspace mode"
-        className="relative isolate hidden grid-cols-3 justify-self-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
+        className="relative isolate hidden shrink-0 min-w-max grid-cols-3 justify-self-center whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
       >
         <div
           aria-hidden="true"
@@ -385,11 +430,11 @@ function TopBarImpl() {
                 variant="outline"
                 size="sm"
                 onClick={() => setCommandPaletteOpen(true)}
-                aria-label="Open command palette"
                 title="Open command palette (⌘K)"
                 className="hidden h-8 gap-2 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] @[820px]/topbar:inline-flex"
               >
                 <Search className="size-3.5" strokeWidth={1.75} />
+                <span className="sr-only">Open command palette</span>
                 <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-[var(--text-primary)]">
                   ⌘K
                 </kbd>
@@ -400,6 +445,105 @@ function TopBarImpl() {
             Open command palette (⌘K)
           </TooltipContent>
         </Tooltip>
+
+        {connectedProviders.length === 0 && (
+          <button
+            type="button"
+            aria-pressed={demoPreviewMode}
+            onClick={() => setDemoPreviewMode(!demoPreviewMode)}
+            title="Zero API keys configured — toggle optional Demo Preview Mode"
+            className={cn(
+              'hidden items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-medium transition-colors @[1160px]/topbar:inline-flex',
+              demoPreviewMode
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            )}
+          >
+            <Sparkles className="size-3" />
+            <span>{demoPreviewMode ? 'Demo Preview: On' : 'Demo Preview'}</span>
+          </button>
+        )}
+
+        {activeThreadId && pathname !== '/studio' && pathname !== '/settings' && (
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Share thread link"
+                  title="Share Thread Link"
+                  className="hidden size-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] sm:inline-flex"
+                >
+                  <Share2 className="size-3.5" />
+                </Button>
+              }
+            />
+            <PopoverContent align="end" className="w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] opacity-100 p-3 text-xs shadow-2xl">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Share Thread Link</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shareEnabled}
+                    aria-label="Toggle public share link"
+                    disabled={updatingShare}
+                    onClick={() =>
+                      void handleToggleShare(!shareEnabled, shareIncludeAttachments)
+                    }
+                    className={cn(
+                      'relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border transition-colors',
+                      shareEnabled
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'inline-block size-3.5 rounded-full bg-white transition-transform',
+                        shareEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                      )}
+                    />
+                  </button>
+                </div>
+                <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={shareIncludeAttachments}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setShareIncludeAttachments(next);
+                      if (shareEnabled) {
+                        void handleToggleShare(true, next);
+                      }
+                    }}
+                  />
+                  <span>Include file attachment metadata</span>
+                </label>
+                {shareEnabled && shareUrl && (
+                  <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1.5">
+                    <span className="min-w-0 flex-1 truncate font-mono text-[10px]">
+                      {shareUrl}
+                    </span>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label="Copy share link"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(shareUrl);
+                        toast.success('Copied read-only Share Thread Link');
+                      }}
+                    >
+                      <Copy className="size-3" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        )}
 
         {privacyMode && (
           <Link

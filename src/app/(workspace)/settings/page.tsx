@@ -48,20 +48,18 @@ type SettingsTabId =
   | 'general'
   | 'models'
   | 'keys'
-  | 'appearance'
   | 'usage'
-  | 'data'
-  | 'privacy'
+  | 'appearance'
+  | 'data-privacy'
   | 'shortcuts';
 
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; keywords: string }> = [
-  { id: 'general', label: 'General', keywords: 'health database presets prompt slash tour' },
+  { id: 'general', label: 'General', keywords: 'health database presets prompt slash tour demo' },
   { id: 'models', label: 'Models', keywords: 'default orchestrator custom ollama openrouter live' },
-  { id: 'keys', label: 'Keys', keywords: 'api byok aes-256-gcm gemini openai anthropic kling tavily' },
-  { id: 'appearance', label: 'Appearance', keywords: 'dark light theme ambient motion reduced' },
+  { id: 'keys', label: 'Keys', keywords: 'api byok aes-256-gcm gemini openai anthropic kling tavily test' },
   { id: 'usage', label: 'Usage', keywords: 'cost tokens daily monthly spend budget alert csv' },
-  { id: 'data', label: 'Data', keywords: 'export json delete clear backup reset' },
-  { id: 'privacy', label: 'Privacy', keywords: 'privacy mode ephemeral incognito history retention' },
+  { id: 'appearance', label: 'Appearance', keywords: 'dark light theme ambient motion reduced' },
+  { id: 'data-privacy', label: 'Data & Privacy', keywords: 'privacy mode ephemeral incognito history retention export json delete summarize compress' },
   { id: 'shortcuts', label: 'Shortcuts', keywords: 'keyboard hotkeys cmd k n f ?' },
 ];
 
@@ -83,6 +81,7 @@ interface KeySummary {
 
 interface TestConnectionResult {
   ok: boolean;
+  status?: 'valid' | 'invalid' | 'rate_limited';
   latencyMs: number;
   message: string;
 }
@@ -165,7 +164,11 @@ function SettingsContent() {
   );
   const isDark = mounted ? resolvedTheme !== 'light' : true;
 
-  const initialTabParam = searchParams.get('tab') as SettingsTabId | null;
+  const rawTabParam = searchParams.get('tab');
+  const initialTabParam: SettingsTabId | null =
+    rawTabParam === 'data' || rawTabParam === 'privacy'
+      ? 'data-privacy'
+      : (rawTabParam as SettingsTabId | null);
   const [selectedTab, setSelectedTab] = useState<SettingsTabId>(
     SETTINGS_TABS.some((t) => t.id === initialTabParam)
       ? initialTabParam!
@@ -181,8 +184,16 @@ function SettingsContent() {
     setOrchestratorModel,
     ambientMotion,
     setAmbientMotion,
+    reducedMotionOverride,
+    setReducedMotionOverride,
     privacyMode,
     setPrivacyMode,
+    demoPreviewMode,
+    setDemoPreviewMode,
+    connectedProviders,
+    activeThreadId,
+    messagesByThread,
+    compressThreadContextNow,
     clearAllWorkspaceData,
     setShortcutsModalOpen,
     rateLimitedUntilByProvider,
@@ -684,6 +695,40 @@ function SettingsContent() {
                 </span>
               </div>
             )}
+            {connectedProviders.length === 0 && Object.keys(savedKeys).length === 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] p-3.5 text-xs">
+                <div className="max-w-lg space-y-0.5">
+                  <div className="font-semibold text-[var(--text-primary)]">
+                    Demo Preview Mode (Optional · Zero API Keys Configured)
+                  </div>
+                  <p className="text-[var(--text-secondary)]">
+                    Explore streaming chat, Compare Arena, Living Canvas, and Kling
+                    Studio with clearly labeled local sample responses until you add
+                    a BYOK key.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={demoPreviewMode}
+                  aria-label="Toggle demo preview mode"
+                  onClick={() => setDemoPreviewMode(!demoPreviewMode)}
+                  className={cn(
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    demoPreviewMode
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                      demoPreviewMode ? 'translate-x-6' : 'translate-x-1'
+                    )}
+                  />
+                </button>
+              </div>
+            )}
           </section>
 
           <section
@@ -744,39 +789,72 @@ function SettingsContent() {
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <div className="text-xs font-medium">
-                  Ambient Background Motion
+            <div className="flex flex-wrap items-center gap-6">
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <div className="text-xs font-medium">
+                    Ambient Background Motion
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    {prefersReducedMotion
+                      ? 'Paused automatically (OS prefers-reduced-motion)'
+                      : 'Soft CSS motion grid behind workspace'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  {prefersReducedMotion
-                    ? 'Paused automatically (OS prefers-reduced-motion)'
-                    : 'Soft CSS motion grid behind workspace'}
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={ambientMotion && !prefersReducedMotion}
-                aria-label="Toggle ambient background motion"
-                onClick={() => setAmbientMotion(!ambientMotion)}
-                className={cn(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
-                  ambientMotion && !prefersReducedMotion
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                    : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
-                )}
-              >
-                <span
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ambientMotion && !prefersReducedMotion && !reducedMotionOverride}
+                  aria-label="Toggle ambient background motion"
+                  onClick={() => setAmbientMotion(!ambientMotion)}
                   className={cn(
-                    'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
-                    ambientMotion && !prefersReducedMotion
-                      ? 'translate-x-6'
-                      : 'translate-x-1'
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    ambientMotion && !prefersReducedMotion && !reducedMotionOverride
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
                   )}
-                />
-              </button>
+                >
+                  <span
+                    className={cn(
+                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                      ambientMotion && !prefersReducedMotion && !reducedMotionOverride
+                        ? 'translate-x-6'
+                        : 'translate-x-1'
+                    )}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <div className="text-xs font-medium">Reduced Motion</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Disable animations &amp; smooth scrolling
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(reducedMotionOverride || prefersReducedMotion)}
+                  aria-label="Toggle reduced motion"
+                  onClick={() => setReducedMotionOverride(!reducedMotionOverride)}
+                  className={cn(
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    reducedMotionOverride || prefersReducedMotion
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                      reducedMotionOverride || prefersReducedMotion
+                        ? 'translate-x-6'
+                        : 'translate-x-1'
+                    )}
+                  />
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -1300,6 +1378,7 @@ function SettingsContent() {
                       size="sm"
                       disabled={isTesting}
                       onClick={() => void handleTestProvider(provider.id)}
+                      aria-label={`Test Key for ${provider.label}`}
                       title={`Test ${provider.label} connection`}
                       className="h-8 shrink-0 gap-1 px-2 text-xs"
                     >
@@ -1308,7 +1387,7 @@ function SettingsContent() {
                       ) : (
                         <Plug className="size-3" />
                       )}
-                      <span>Test</span>
+                      <span>Test Key</span>
                     </Button>
                     {saved && (
                       <Button
@@ -1325,13 +1404,23 @@ function SettingsContent() {
                     )}
                   </div>
 
+                  <p className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                    <Lock className="size-2.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      AES-256-GCM encrypted &amp; server-only storage (masked immediately after save)
+                    </span>
+                  </p>
+
                   {testResult && (
                     <div
+                      role="status"
                       className={cn(
                         'flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px]',
                         testResult.ok
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                          : 'bg-destructive/10 text-destructive'
+                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                          : testResult.status === 'rate_limited'
+                            ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                            : 'bg-destructive/10 text-destructive'
                       )}
                     >
                       {testResult.ok ? (
@@ -1339,10 +1428,12 @@ function SettingsContent() {
                       ) : (
                         <XCircle className="size-3 shrink-0" />
                       )}
-                      <span className="truncate">
+                      <span className="truncate font-medium">
                         {testResult.ok
-                          ? `Connected (${testResult.latencyMs}ms)`
-                          : testResult.message}
+                          ? `Valid · ${testResult.latencyMs}ms`
+                          : testResult.status === 'rate_limited'
+                            ? `Rate-Limited · ${testResult.message}`
+                            : `Invalid · ${testResult.message}`}
                       </span>
                     </div>
                   )}
@@ -1360,63 +1451,94 @@ function SettingsContent() {
         </section>
       )}
 
-      {/* PRIVACY TAB */}
-      {showSection('privacy') && (
-        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="size-4 text-[var(--accent-primary)]" />
-            <h2 className="text-sm font-semibold">Privacy Mode &amp; Retention</h2>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-4">
-            <div className="max-w-lg space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                <span>Privacy Mode (Zero Local History)</span>
-                {privacyMode && (
-                  <Badge className="bg-emerald-600 text-[10px] text-white">
-                    Active
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                When enabled, threads, messages, artifacts, drafts, and Studio
-                renders remain strictly in-memory for the active tab and are never
-                written to browser <code>localStorage</code>.
-              </p>
+      {/* DATA & PRIVACY TAB */}
+      {showSection('data-privacy') && (
+        <div className="space-y-5">
+          <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="size-4 text-[var(--accent-primary)]" />
+              <h2 className="text-sm font-semibold">Privacy Mode &amp; Context Retention</h2>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={privacyMode}
-              aria-label="Toggle privacy mode"
-              onClick={() => setPrivacyMode(!privacyMode)}
-              className={cn(
-                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
-                privacyMode
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
-              )}
-            >
-              <span
+
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-4">
+              <div className="max-w-lg space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <span>Privacy Mode (Zero Saved History)</span>
+                  {privacyMode && (
+                    <Badge className="bg-emerald-600 text-[10px] text-white">
+                      Active
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  When enabled, threads, messages, artifacts, drafts, and Studio
+                  renders stay strictly in-memory for the active tab without saving
+                  to <code>localStorage</code> or DB persistence.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={privacyMode}
+                aria-label="Toggle privacy mode"
+                onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
-                  'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
-                  privacyMode ? 'translate-x-6' : 'translate-x-1'
+                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                  privacyMode
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
                 )}
-              />
-            </button>
-          </div>
-        </section>
-      )}
+              >
+                <span
+                  className={cn(
+                    'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                    privacyMode ? 'translate-x-6' : 'translate-x-1'
+                  )}
+                />
+              </button>
+            </div>
 
-      {/* DATA CONTROLS TAB */}
-      {showSection('data') && (
-        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-          <div className="flex items-center gap-2">
-            <Database className="size-4 text-[var(--accent-primary)]" />
-            <h2 className="text-sm font-semibold">Data Controls</h2>
-          </div>
+            {activeThreadId && (messagesByThread[activeThreadId]?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-4">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold">
+                    Summarize earlier messages
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Compress older turns cleanly into a compact handoff context —
+                    estimated ~
+                    {Math.max(
+                      0,
+                      Math.round(
+                        (messagesByThread[activeThreadId] ?? []).reduce(
+                          (sum, m) => sum + Math.ceil((m.content?.length ?? 0) / 4),
+                          0
+                        ) * 0.65
+                      )
+                    ).toLocaleString()}{' '}
+                    tokens freed.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void compressThreadContextNow(activeThreadId)}
+                  className="h-8 text-xs"
+                >
+                  Summarize earlier messages
+                </Button>
+              </div>
+            )}
+          </section>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+            <div className="flex items-center gap-2">
+              <Database className="size-4 text-[var(--accent-primary)]" />
+              <h2 className="text-sm font-semibold">Data Controls</h2>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-4">
               <div>
                 <div className="text-xs font-semibold">Export All Workspace Data</div>
@@ -1485,7 +1607,8 @@ function SettingsContent() {
               )}
             </div>
           </div>
-        </section>
+          </section>
+        </div>
       )}
 
       {/* SHORTCUTS TAB */}

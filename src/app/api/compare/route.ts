@@ -15,7 +15,7 @@ import {
 } from '@/lib/ai/tavily';
 import { isSupabaseMockMode } from '@/lib/db/env';
 import { ensureThreadExists, saveThreadMessage } from '@/lib/db/queries';
-import { checkRateLimit, recordTokenUsage } from '@/lib/security/rate-limit';
+import { checkRateLimitAsync, recordTokenUsage } from '@/lib/security/rate-limit';
 import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
 import { recordModelCallTrace } from '@/lib/telemetry/tracer';
 import type {
@@ -103,6 +103,7 @@ const CompareRequestSchema = z.object({
       topP: z.number().min(0.05).max(1).optional(),
     })
     .optional(),
+  demoPreviewMode: z.boolean().optional(),
 });
 
 function formatCompareFrame(event: CompareSSEEvent): string {
@@ -123,7 +124,7 @@ export async function POST(req: Request) {
   }
 
   const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = checkRateLimit(effectiveUserId);
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:compare`);
   if (!limit.allowed) {
     return NextResponse.json(
       {
@@ -477,6 +478,7 @@ export async function POST(req: Request) {
                 maxOutputTokens: body.modelParams?.maxOutputTokens,
                 topP: body.modelParams?.topP,
                 abortSignal: req.signal,
+                demoPreviewMode: body.demoPreviewMode,
               });
 
               emit({

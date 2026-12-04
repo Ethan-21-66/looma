@@ -516,6 +516,14 @@ const RailContent = memo(function RailContent({
   );
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [showFilters, setShowFilters] = useState(false);
   const [filterModel, setFilterModel] = useState('all');
   const [filterDate, setFilterDate] = useState<'all' | 'today' | '7d'>('all');
@@ -566,7 +574,7 @@ const RailContent = memo(function RailContent({
   }, [threads]);
 
   const visibleThreads = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
     return threads
       .filter((t) =>
         showAllWorkspaces ? true : t.workspaceId === activeWorkspaceId
@@ -609,7 +617,7 @@ const RailContent = memo(function RailContent({
     filterDate,
     filterHasAttachment,
     filterHasArtifact,
-    searchQuery,
+    debouncedSearchQuery,
     messagesByThread,
     artifactThreadIds,
     nowMs,
@@ -859,7 +867,7 @@ const RailContent = memo(function RailContent({
             type="button"
             onClick={handleNewThread}
             title="New Thread (⌘N)"
-            aria-label="New Thread"
+            aria-label={collapsed ? 'New Thread' : undefined}
             className={cn(
               'flex w-full items-center rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(20,20,19,0.14)] transition-all duration-150 hover:-translate-y-[0.5px] hover:bg-[var(--accent-primary-hover)] active:translate-y-0',
               collapsed
@@ -872,7 +880,10 @@ const RailContent = memo(function RailContent({
               {!collapsed && <span>New Thread</span>}
             </span>
             {!collapsed && (
-              <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-current">
+              <kbd
+                aria-hidden="true"
+                className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-current"
+              >
                 ⌘N
               </kbd>
             )}
@@ -992,7 +1003,7 @@ const RailContent = memo(function RailContent({
                     render={
                       <button
                         type="button"
-                        aria-label="Workspace switcher"
+                        aria-label={`${activeWorkspace?.name ?? 'General'} — Workspace switcher`}
                         className="flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -1127,15 +1138,9 @@ const RailContent = memo(function RailContent({
                       <X className="size-3" />
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => searchInputRef.current?.focus()}
-                      aria-label="Focus thread search"
-                      className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]"
-                    >
+                    <kbd className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
                       ⌘F
-                    </button>
+                    </kbd>
                   )}
                 </div>
 

@@ -5,6 +5,8 @@ import { isSupabaseMockMode } from '@/lib/db/env';
 import {
   deleteUserThread,
   listUserThreads,
+  restoreUserThread,
+  softDeleteUserThread,
   updateUserThread,
 } from '@/lib/db/queries';
 
@@ -15,6 +17,7 @@ const UpdateThreadSchema = z.object({
   workspaceId: z.string().nullable().optional(),
   activeModel: z.string().optional(),
   mode: z.enum(['chat', 'compare', 'studio']).optional(),
+  restore: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -71,6 +74,11 @@ export async function PATCH(req: Request) {
     );
   }
 
+  if (parsed.restore) {
+    const restored = await restoreUserThread(effectiveUserId, parsed.id);
+    return NextResponse.json({ thread: restored });
+  }
+
   const thread = await updateUserThread({
     userId: effectiveUserId,
     threadId: parsed.id,
@@ -91,7 +99,9 @@ export async function DELETE(req: Request) {
   }
   const effectiveUserId = userId ?? 'local-dev-user';
 
-  const id = new URL(req.url).searchParams.get('id');
+  const url = new URL(req.url);
+  const id = url.searchParams.get('id');
+  const permanent = url.searchParams.get('permanent') === 'true';
   if (!id) {
     return NextResponse.json(
       { error: 'Thread id is required' },
@@ -99,6 +109,10 @@ export async function DELETE(req: Request) {
     );
   }
 
-  await deleteUserThread(effectiveUserId, id);
-  return NextResponse.json({ deleted: true });
+  if (permanent) {
+    await deleteUserThread(effectiveUserId, id);
+  } else {
+    await softDeleteUserThread(effectiveUserId, id);
+  }
+  return NextResponse.json({ deleted: true, permanent });
 }

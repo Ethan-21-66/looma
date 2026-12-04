@@ -591,7 +591,6 @@ function ModelPickerPopoverImpl({
                   data-compact={compact ? 'true' : undefined}
                   variant="outline"
                   size="sm"
-                  aria-label={`Select AI model (${currentModel.name})`}
                   className={cn(
                     'h-8 max-w-full rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
                     compact ? 'gap-1.5 px-2.5' : 'gap-2 px-3'
@@ -601,12 +600,13 @@ function ModelPickerPopoverImpl({
             />
           }
         >
+          <span className="sr-only">Select AI model: </span>
           {currentModel.isAutoRoute ? (
             <LoomaMark className="size-3.5 shrink-0 text-[var(--text-primary)]" />
           ) : (
             <Image
               src={currentModel.iconPath}
-              alt={currentModel.provider}
+              alt=""
               width={15}
               height={15}
               className="shrink-0"

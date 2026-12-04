@@ -5,6 +5,7 @@ import {
   Dices,
   Film,
   ImageIcon,
+  Layers,
   Loader2,
   RefreshCw,
   SlidersHorizontal,
@@ -66,16 +67,17 @@ function MediaGeneratorFormInner({
 }) {
   const {
     studioItems,
+    studioMode,
+    demoPreviewMode,
+    setStudioMode,
+    setDemoPreviewMode,
     upsertStudioItem,
     cancelStudioJob,
     consumeStudioReuseDraft,
   } = useWorkspaceStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [mediaType, setMediaType] = useState<MediaType>(
-    initialDraft?.mediaType ?? 'image'
-  );
+  const mediaType: MediaType = studioMode === 'i2v' ? 'video' : 'image';
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '');
   const [negativePrompt, setNegativePrompt] = useState(
     initialDraft?.negativePrompt ?? ''
@@ -114,35 +116,82 @@ function MediaGeneratorFormInner({
   const [showAdvanced, setShowAdvanced] = useState(Boolean(initialDraft));
   const [submitting, setSubmitting] = useState(false);
 
-  const pollUntilComplete = async (task: MediaGenerationTask) => {
-    let current = task;
-    for (let attempt = 0; attempt < 10; attempt += 1) {
+  const pollUntilComplete = async (jobId: string, expectedType: MediaType) => {
+    for (let attempt = 0; attempt < 15; attempt += 1) {
       const storeTask = useWorkspaceStore
         .getState()
-        .studioItems.find((i) => i.taskId === current.taskId);
+        .studioItems.find((i) => i.taskId === jobId);
       if (
         storeTask?.status === 'cancelled' ||
-        current.status === 'succeed' ||
-        current.status === 'failed' ||
-        current.status === 'cancelled'
+        storeTask?.status === 'succeed' ||
+        storeTask?.status === 'failed'
       ) {
         break;
       }
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      const res = await fetch(
-        `/api/media?taskId=${encodeURIComponent(current.taskId)}&mediaType=${current.mediaType}`
-      );
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      const res = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`);
       if (!res.ok) break;
-      const data = (await res.json()) as { task?: MediaGenerationTask };
-      if (!data.task) break;
-      current = data.task;
-      upsertStudioItem(current);
+      const data = (await res.json()) as {
+        job?: {
+          id: string;
+          mode: 't2i' | 'i2v' | 'i2i';
+          prompt: string;
+          status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+          progress: number;
+          result_url: string | null;
+          error_message: string | null;
+          created_at: string;
+          settings: Record<string, unknown> | null;
+        };
+        task?: MediaGenerationTask;
+      };
+      if (!data.job) break;
+      const cfg = (data.job.settings ?? {}) as Record<string, unknown>;
+      const mappedStatus =
+        data.job.status === 'done'
+          ? 'succeed'
+          : data.job.status === 'running'
+            ? 'processing'
+            : data.job.status === 'queued'
+              ? 'submitted'
+              : data.job.status;
+      upsertStudioItem({
+        ...(data.task ?? {}),
+        taskId: data.job.id,
+        mediaType:
+          cfg.mediaType === 'video' || data.job.mode === 'i2v'
+            ? 'video'
+            : expectedType,
+        prompt: data.job.prompt,
+        aspectRatio:
+          typeof cfg.aspectRatio === 'string' ? cfg.aspectRatio : '16:9',
+        status: mappedStatus,
+        progress: data.job.progress,
+        etaSeconds: typeof cfg.etaSeconds === 'number' ? cfg.etaSeconds : 0,
+        mediaUrl: data.job.result_url ?? data.task?.mediaUrl,
+        mediaUrls: Array.isArray(cfg.mediaUrls)
+          ? (cfg.mediaUrls as string[])
+          : data.job.result_url
+            ? [data.job.result_url]
+            : data.task?.mediaUrls,
+        source: cfg.source === 'live' ? 'live' : 'mock',
+        createdAt: data.job.created_at,
+        error: data.job.error_message ?? undefined,
+      });
+      if (
+        mappedStatus === 'succeed' ||
+        mappedStatus === 'failed' ||
+        mappedStatus === 'cancelled'
+      ) {
+        break;
+      }
     }
   };
 
   const launchGeneration = async (payload: {
     prompt: string;
     mediaType: MediaType;
+    mode?: 't2i' | 'i2v' | 'i2i';
     aspectRatio: string;
     sourceImageUrl?: string;
     modelVersion: KlingModelVersion;
@@ -156,25 +205,53 @@ function MediaGeneratorFormInner({
   }) => {
     setSubmitting(true);
     try {
-      const res = await fetch('/api/media', {
+      const res = await fetch('/api/studio/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          mode:
+            payload.mode ??
+            (payload.mediaType === 'video'
+              ? 'i2v'
+              : payload.sourceImageUrl
+                ? 'i2i'
+                : studioMode),
+          demoPreviewMode,
+        }),
       });
 
       const data = (await res.json()) as {
+        job?: { id: string; created_at: string; progress: number; status: string };
         task?: MediaGenerationTask;
+        code?: string;
         error?: string;
       };
-      if (!res.ok || !data.task) {
+      if (!res.ok || !data.job || !data.task) {
+        if (data.code === 'MISSING_API_KEY') {
+          toast.error('Missing Kling API key', {
+            description:
+              'Add your Kling key in Settings or enable Demo Preview Mode.',
+            action: {
+              label: 'Enable Demo Preview',
+              onClick: () => setDemoPreviewMode(true),
+            },
+          });
+          return;
+        }
         throw new Error(data.error || 'Failed to launch generation');
       }
 
-      upsertStudioItem(data.task);
+      const queuedTask: MediaGenerationTask = {
+        ...data.task,
+        taskId: data.job.id,
+        createdAt: data.job.created_at,
+      };
+      upsertStudioItem(queuedTask);
       consumeStudioReuseDraft();
       setPrompt('');
-      toast.success(`Started ${payload.mediaType} generation`);
-      void pollUntilComplete(data.task);
+      toast.success(`Queued ${payload.mediaType} generation`);
+      void pollUntilComplete(data.job.id, payload.mediaType);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Generation failed');
     } finally {
@@ -261,11 +338,11 @@ function MediaGeneratorFormInner({
           >
             <button
               type="button"
-              aria-pressed={mediaType === 'image'}
-              onClick={() => setMediaType('image')}
+              aria-pressed={studioMode === 't2i'}
+              onClick={() => setStudioMode('t2i')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                mediaType === 'image'
+                studioMode === 't2i'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               )}
@@ -275,17 +352,31 @@ function MediaGeneratorFormInner({
             </button>
             <button
               type="button"
-              aria-pressed={mediaType === 'video'}
-              onClick={() => setMediaType('video')}
+              aria-pressed={studioMode === 'i2v'}
+              onClick={() => setStudioMode('i2v')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                mediaType === 'video'
+                studioMode === 'i2v'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
               <Film className="size-3.5" />
-              Image / Text to Video
+              Image to Video
+            </button>
+            <button
+              type="button"
+              aria-pressed={studioMode === 'i2i'}
+              onClick={() => setStudioMode('i2i')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                studioMode === 'i2i'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Layers className="size-3.5" />
+              Image to Image
             </button>
           </div>
 
@@ -667,7 +758,33 @@ function MediaGeneratorFormInner({
                           type="button"
                           size="xs"
                           variant="outline"
-                          onClick={() =>
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(
+                                `/api/studio/jobs/${encodeURIComponent(job.taskId)}`,
+                                {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    action: 'retry',
+                                    demoPreviewMode,
+                                  }),
+                                }
+                              );
+                              if (res.ok) {
+                                upsertStudioItem({
+                                  ...job,
+                                  status: 'submitted',
+                                  progress: 12,
+                                  error: undefined,
+                                });
+                                void pollUntilComplete(job.taskId, job.mediaType);
+                                toast.success('Retrying studio job');
+                                return;
+                              }
+                            } catch {
+                              // Fallback below
+                            }
                             void launchGeneration({
                               prompt: job.prompt,
                               mediaType: job.mediaType,
@@ -681,8 +798,8 @@ function MediaGeneratorFormInner({
                               duration: job.duration,
                               resolution: job.resolution ?? '1080p',
                               cameraMotion: job.cameraMotion ?? 'static',
-                            })
-                          }
+                            });
+                          }}
                           className="h-6 gap-1 px-2 text-[10px]"
                         >
                           <RefreshCw className="size-2.5" />

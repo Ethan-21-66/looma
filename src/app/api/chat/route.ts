@@ -9,7 +9,11 @@ import {
   normalizeModelId,
   selectSmartRouteModel,
 } from '@/lib/ai/registry';
-import { prewarmUserProviderKeys, streamWithFallback } from '@/lib/ai/router';
+import {
+  MissingApiKeyError,
+  prewarmUserProviderKeys,
+  streamWithFallback,
+} from '@/lib/ai/router';
 import {
   formatCitationsSystemContext,
   searchWebWithTavily,
@@ -23,7 +27,7 @@ import {
   saveThreadMessage,
   upsertStreamingMessage,
 } from '@/lib/db/queries';
-import { checkRateLimit, recordTokenUsage } from '@/lib/security/rate-limit';
+import { checkRateLimitAsync, recordTokenUsage } from '@/lib/security/rate-limit';
 import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
 import { recordModelCallTrace } from '@/lib/telemetry/tracer';
 import type {
@@ -98,6 +102,8 @@ const ChatRequestSchema = z.object({
   threadSystemPrompt: z.string().optional(),
   pinnedContexts: z.array(PinnedContextSchema).default([]),
   modelParams: ModelParamsSchema.optional(),
+  demoPreviewMode: z.boolean().optional(),
+  assistantMessageId: z.string().optional(),
 });
 
 function formatSseFrame(event: ChatSSEEvent): string {
@@ -118,7 +124,7 @@ export async function POST(req: Request) {
   }
 
   const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = checkRateLimit(effectiveUserId);
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:chat`);
   if (!limit.allowed) {
     return NextResponse.json(
       {
@@ -207,13 +213,17 @@ export async function POST(req: Request) {
       let userSavePromise: Promise<unknown> = Promise.resolve();
       let persistInFlight: Promise<unknown> = Promise.resolve();
       const startedAt = Date.now();
-      const assistantMessageId = crypto.randomUUID();
+      const assistantMessageId =
+        parsedBody.assistantMessageId &&
+        CHAT_UUID_REGEX.test(parsedBody.assistantMessageId)
+          ? parsedBody.assistantMessageId
+          : crypto.randomUUID();
       let resolvedModelId = initialResolvedModel;
       let resolvedProvider: string | undefined;
       let resolvedReason: string | undefined = initialRoutingReason;
       let citations: CitationRef[] = [];
       const toolCalls: ToolCallRecord[] = [];
-      let lastPersistAt = 0;
+      let lastPersistAt = startedAt;
 
       const upstreamAbort = new AbortController();
       const onClientAbort = () => {
@@ -377,6 +387,7 @@ export async function POST(req: Request) {
           maxOutputTokens: parsedBody.modelParams?.maxOutputTokens,
           topP: parsedBody.modelParams?.topP,
           abortSignal: upstreamAbort.signal,
+          demoPreviewMode: parsedBody.demoPreviewMode,
         });
 
         resolvedModelId = activeStream.modelId;
@@ -576,7 +587,10 @@ export async function POST(req: Request) {
           });
           emit({
             type: 'error',
-            code: 'STREAM_ERROR',
+            code:
+              err instanceof MissingApiKeyError
+                ? err.code
+                : 'STREAM_ERROR',
             message: safeErrMessage,
           });
         }

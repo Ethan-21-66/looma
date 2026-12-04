@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { testProviderConnection } from '@/lib/ai/router';
 import { isSupabaseMockMode } from '@/lib/db/env';
+import { checkRateLimitAsync } from '@/lib/security/rate-limit';
 import { validateProviderBaseUrl } from '@/lib/security/url-guard';
 
 const TestProviderSchema = z.object({
@@ -27,6 +28,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const effectiveUserId = userId ?? 'local-dev-user';
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:provider-test`, {
+    maxRequestsPerWindow: 20,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        status: 'rate_limited',
+        latencyMs: 0,
+        message: `Rate-Limited — retry in ${limit.retryAfterSeconds}s.`,
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      }
+    );
+  }
 
   let payload: z.infer<typeof TestProviderSchema>;
   try {

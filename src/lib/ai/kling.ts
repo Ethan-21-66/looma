@@ -2,7 +2,16 @@ import { createHmac } from 'node:crypto';
 import { getDecryptedUserApiKey } from '@/lib/db/queries';
 import { isUsableKey } from './router';
 
+export class MissingKlingKeyError extends Error {
+  readonly code = 'MISSING_API_KEY';
+  constructor(message = 'No Kling AI key configured. Add a BYOK key in Settings or enable Demo Preview Mode.') {
+    super(message);
+    this.name = 'MissingKlingKeyError';
+  }
+}
+
 export type MediaType = 'image' | 'video';
+export type StudioJobMode = 't2i' | 'i2v' | 'i2i';
 export type MediaTaskStatus =
   | 'submitted'
   | 'processing'
@@ -198,6 +207,7 @@ export async function startKlingGeneration(params: {
   resolution?: MediaResolution;
   cameraMotion?: KlingCameraMotion;
   userId?: string | null;
+  demoPreviewMode?: boolean;
 }): Promise<MediaGenerationTask> {
   const aspectRatio = params.aspectRatio ?? '16:9';
   const count = Math.min(4, Math.max(1, params.count ?? 1));
@@ -213,6 +223,9 @@ export async function startKlingGeneration(params: {
   const creds = await resolveKlingCredentials(params.userId);
 
   if (!creds) {
+    if (params.demoPreviewMode === false) {
+      throw new MissingKlingKeyError();
+    }
     const taskId = `mock-kling-${crypto.randomUUID().slice(0, 8)}`;
     const task: MediaGenerationTask = {
       taskId,
@@ -305,6 +318,11 @@ export async function pollKlingTaskStatus(params: {
   taskId: string;
   mediaType: MediaType;
   userId?: string | null;
+  demoPreviewMode?: boolean;
+  prompt?: string;
+  aspectRatio?: string;
+  stylePreset?: KlingStylePreset;
+  resolution?: MediaResolution;
 }): Promise<MediaGenerationTask> {
   const mock = mockMediaTasks.get(params.taskId);
   if (mock) {
@@ -358,13 +376,26 @@ export async function pollKlingTaskStatus(params: {
 
   const creds = await resolveKlingCredentials(params.userId);
   if (!creds) {
+    if (params.demoPreviewMode === false) {
+      throw new MissingKlingKeyError();
+    }
     return {
       taskId: params.taskId,
       mediaType: params.mediaType,
-      prompt: 'Generated Studio Asset',
-      aspectRatio: '16:9',
+      prompt: params.prompt ?? 'Demo Preview Asset',
+      aspectRatio: params.aspectRatio ?? '16:9',
       status: 'succeed',
-      mediaUrl: buildMockSvgDataUrl('Generated Studio Asset', params.mediaType),
+      progress: 100,
+      etaSeconds: 0,
+      mediaUrl: buildMockSvgDataUrl(
+        params.prompt ?? 'Demo Preview Asset',
+        params.mediaType,
+        {
+          stylePreset: params.stylePreset,
+          aspectRatio: params.aspectRatio,
+          resolution: params.resolution,
+        }
+      ),
       source: 'mock',
       createdAt: new Date().toISOString(),
     };

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Download,
+  Eye,
   Film,
   ImageIcon,
   Layers,
@@ -19,6 +20,13 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   type StudioMediaItem,
@@ -44,6 +52,9 @@ export function MediaGallery() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [inspectedItem, setInspectedItem] = useState<StudioMediaItem | null>(
+    null
+  );
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -384,6 +395,17 @@ export function MediaGallery() {
                       type="button"
                       variant="outline"
                       size="xs"
+                      onClick={() => setInspectedItem(item)}
+                      className="gap-1 text-[11px]"
+                    >
+                      <Eye className="size-3" />
+                      Inspect
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
                       onClick={() => {
                         reuseStudioSettings(item);
                         toast.success('Loaded settings into Studio form');
@@ -450,6 +472,114 @@ export function MediaGallery() {
           })}
         </div>
       )}
+
+      {/* Asset Detail Inspector */}
+      <Dialog
+        open={Boolean(inspectedItem)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedItem(null);
+        }}
+      >
+        <DialogContent className="max-w-lg bg-[var(--bg-surface)] opacity-100">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold">
+              Studio Asset Inspector
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[var(--text-secondary)]">
+              Prompt, generation settings, cost, and quick reuse actions.
+            </DialogDescription>
+          </DialogHeader>
+          {inspectedItem && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3">
+                <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Prompt
+                </div>
+                <p className="leading-relaxed text-[var(--text-primary)]">
+                  {inspectedItem.prompt}
+                </p>
+                {inspectedItem.negativePrompt && (
+                  <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
+                    <span className="font-mono uppercase text-[var(--text-muted)]">
+                      Negative:
+                    </span>{' '}
+                    {inspectedItem.negativePrompt}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px] sm:grid-cols-3">
+                <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                  <div className="text-[10px] text-[var(--text-muted)]">Model</div>
+                  <div>{inspectedItem.modelVersion ?? 'kling-v1.6'}</div>
+                </div>
+                <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                  <div className="text-[10px] text-[var(--text-muted)]">Ratio / Res</div>
+                  <div>
+                    {inspectedItem.aspectRatio} · {inspectedItem.resolution ?? '1080p'}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                  <div className="text-[10px] text-[var(--text-muted)]">Est. Cost</div>
+                  <div>
+                    $
+                    {(
+                      (inspectedItem.mediaType === 'video' ? 0.14 : 0.035) *
+                      (inspectedItem.count ?? 1)
+                    ).toFixed(3)}
+                  </div>
+                </div>
+                {inspectedItem.seed !== undefined && (
+                  <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">Seed</div>
+                    <div>{inspectedItem.seed}</div>
+                  </div>
+                )}
+                {inspectedItem.stylePreset && inspectedItem.stylePreset !== 'none' && (
+                  <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">Style</div>
+                    <div>{inspectedItem.stylePreset}</div>
+                  </div>
+                )}
+                {inspectedItem.cameraMotion && (
+                  <div className="rounded-lg border border-[var(--border-hairline)] p-2">
+                    <div className="text-[10px] text-[var(--text-muted)]">Camera</div>
+                    <div>{inspectedItem.cameraMotion}</div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    reuseStudioSettings(inspectedItem);
+                    setInspectedItem(null);
+                    toast.success('Loaded settings into Studio form');
+                  }}
+                  className="gap-1.5 text-xs"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reuse Settings
+                </Button>
+                {(inspectedItem.mediaUrls?.[0] ?? inspectedItem.mediaUrl) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleDownloadAsset(inspectedItem)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Download className="size-3.5" />
+                    Download
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

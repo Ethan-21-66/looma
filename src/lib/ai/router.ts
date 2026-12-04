@@ -32,6 +32,16 @@ import {
   normalizeModelId,
 } from './registry';
 
+export class MissingApiKeyError extends Error {
+  readonly code = 'MISSING_API_KEY';
+  constructor(
+    message = 'No API key configured for this provider. Add a BYOK key in Settings or enable Demo Preview Mode.'
+  ) {
+    super(message);
+    this.name = 'MissingApiKeyError';
+  }
+}
+
 export interface RouterMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
@@ -761,6 +771,7 @@ export async function streamWithFallback(options: {
   topP?: number;
   abortSignal?: AbortSignal;
   streamFactory?: StreamFactory;
+  demoPreviewMode?: boolean;
 }): Promise<StreamExecutionResult> {
   if (options.abortSignal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
@@ -953,6 +964,11 @@ export async function streamWithFallback(options: {
   }
 
   if (!attemptedLiveProvider) {
+    if (options.demoPreviewMode === false) {
+      throw new MissingApiKeyError(
+        `No API key configured for ${primaryModel.name}. Add your BYOK key in Settings or toggle Demo Preview Mode.`
+      );
+    }
     const mock = createMockStream({
       modelDef: primaryModel,
       requestedModelId: options.requestedModelId,
@@ -991,7 +1007,12 @@ export async function testProviderConnection(params: {
   customProviderId?: string;
   customBaseUrl?: string;
   customModelSlug?: string;
-}): Promise<{ ok: boolean; latencyMs: number; message: string }> {
+}): Promise<{
+  ok: boolean;
+  status: 'valid' | 'invalid' | 'rate_limited';
+  latencyMs: number;
+  message: string;
+}> {
   const startedAt = Date.now();
   try {
     if (params.provider === 'gemini') {
@@ -1001,6 +1022,7 @@ export async function testProviderConnection(params: {
       if (!resolved) {
         return {
           ok: false,
+          status: 'invalid',
           latencyMs: Date.now() - startedAt,
           message: 'No Gemini API key configured.',
         };
@@ -1016,6 +1038,7 @@ export async function testProviderConnection(params: {
       }
       return {
         ok: true,
+        status: 'valid',
         latencyMs: Date.now() - startedAt,
         message: 'Gemini 3.8 Flash responded cleanly.',
       };
@@ -1029,6 +1052,7 @@ export async function testProviderConnection(params: {
       if (!isUsableKey(key)) {
         return {
           ok: false,
+          status: 'invalid',
           latencyMs: Date.now() - startedAt,
           message: 'No Tavily API key configured.',
         };
@@ -1043,10 +1067,19 @@ export async function testProviderConnection(params: {
         }),
       });
       if (!response.ok) {
+        if (response.status === 429) {
+          return {
+            ok: false,
+            status: 'rate_limited',
+            latencyMs: Date.now() - startedAt,
+            message: 'Rate-Limited (HTTP 429) from Tavily.',
+          };
+        }
         throw new Error(`Tavily HTTP ${response.status}`);
       }
       return {
         ok: true,
+        status: 'valid',
         latencyMs: Date.now() - startedAt,
         message: 'Tavily web search verified.',
       };
@@ -1060,12 +1093,14 @@ export async function testProviderConnection(params: {
       if (!isUsableKey(key)) {
         return {
           ok: false,
+          status: 'invalid',
           latencyMs: Date.now() - startedAt,
           message: 'No Kling access key configured.',
         };
       }
       return {
         ok: true,
+        status: 'valid',
         latencyMs: Date.now() - startedAt,
         message: 'Kling credentials verified.',
       };
@@ -1107,6 +1142,7 @@ export async function testProviderConnection(params: {
       if (!text) throw new Error('Custom endpoint returned empty output.');
       return {
         ok: true,
+        status: 'valid',
         latencyMs: Date.now() - startedAt,
         message: 'Custom OpenAI-compatible endpoint verified.',
       };
@@ -1126,6 +1162,7 @@ export async function testProviderConnection(params: {
     if (!resolved) {
       return {
         ok: false,
+        status: 'invalid',
         latencyMs: Date.now() - startedAt,
         message: `No ${params.provider} API key configured.`,
       };
@@ -1147,6 +1184,7 @@ export async function testProviderConnection(params: {
     }
     return {
       ok: true,
+      status: 'valid',
       latencyMs: Date.now() - startedAt,
       message: `${modelDef.name} responded cleanly.`,
     };
@@ -1154,8 +1192,10 @@ export async function testProviderConnection(params: {
     const msg = sanitizeProviderError(
       err instanceof Error ? err.message : 'Connection failed'
     );
+    const isRateLimited = /\b429\b|rate.?limit|quota|too many/i.test(msg);
     return {
       ok: false,
+      status: isRateLimited ? 'rate_limited' : 'invalid',
       latencyMs: Date.now() - startedAt,
       message: msg,
     };

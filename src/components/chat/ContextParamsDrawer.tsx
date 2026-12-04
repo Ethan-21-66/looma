@@ -147,7 +147,11 @@ export function ContextParamsDrawer({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  aria-label="Context and Advanced Parameters"
+                  aria-label={`${presetLabel}${
+                    pinnedContexts.length > 0
+                      ? ` ${pinnedContexts.length} pin`
+                      : ''
+                  } — Context and Advanced Parameters`}
                   className="h-7 gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 />
               }

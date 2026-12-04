@@ -3,10 +3,12 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
   cancelMockMediaTask,
+  MissingKlingKeyError,
   pollKlingTaskStatus,
   startKlingGeneration,
 } from '@/lib/ai/kling';
 import { isSupabaseMockMode } from '@/lib/db/env';
+import { checkRateLimitAsync } from '@/lib/security/rate-limit';
 
 const MediaCreateSchema = z.object({
   prompt: z.string().min(1).max(2000),
@@ -39,12 +41,26 @@ const MediaCreateSchema = z.object({
   cameraMotion: z
     .enum(['static', 'pan_left', 'pan_right', 'tilt_up', 'zoom_in', 'orbit'])
     .optional(),
+  demoPreviewMode: z.boolean().default(false),
 });
 
 export async function POST(req: Request) {
   const { userId } = await auth();
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const effectiveUserId = userId ?? 'local-dev-user';
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:studio`, {
+    maxRequestsPerWindow: 20,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Studio rate limit exceeded.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      }
+    );
   }
 
   let body;
@@ -75,9 +91,16 @@ export async function POST(req: Request) {
       resolution: body.resolution,
       cameraMotion: body.cameraMotion,
       userId: userId ?? 'local-dev-user',
+      demoPreviewMode: body.demoPreviewMode,
     });
     return NextResponse.json({ ok: true, task }, { status: 201 });
   } catch (err) {
+    if (err instanceof MissingKlingKeyError) {
+      return NextResponse.json(
+        { error: err.message, code: err.code },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       {
         error:

@@ -45,11 +45,55 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const setShortcutsModalOpen = useWorkspaceStore(
     (s) => s.setShortcutsModalOpen
   );
+  const openOrCreateArtifact = useWorkspaceStore(
+    (s) => s.openOrCreateArtifact
+  );
+  const reducedMotionOverride = useWorkspaceStore(
+    (s) => s.reducedMotionOverride
+  );
   const isTourOpen = useWorkspaceStore((s) => s.isTourOpen);
 
   useEffect(() => {
     void hydrateFromServer();
   }, [hydrateFromServer]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (reducedMotionOverride) {
+      document.documentElement.dataset.reducedMotion = 'true';
+    } else {
+      delete document.documentElement.dataset.reducedMotion;
+    }
+  }, [reducedMotionOverride]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const raw = new URLSearchParams(window.location.search).get('sharedArtifact');
+    if (!raw) return;
+    try {
+      const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = '='.repeat((4 - (normalized.length % 4)) % 4);
+      const bin = atob(normalized + pad);
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+        title?: string;
+        artifactType?: 'html' | 'code' | 'markdown' | 'diagram';
+        language?: string | null;
+        content?: string;
+      };
+      if (parsed.content) {
+        openOrCreateArtifact({
+          title: parsed.title || 'Shared Artifact',
+          artifactType: parsed.artifactType ?? 'html',
+          language: parsed.language ?? 'html',
+          content: parsed.content,
+          promptNote: 'Loaded from share link',
+        });
+      }
+    } catch {
+      // Ignore malformed sharedArtifact query param
+    }
+  }, [openOrCreateArtifact]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -83,6 +127,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative isolate flex h-screen w-full overflow-hidden bg-transparent text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded-md focus:bg-[var(--bg-surface)] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
+      >
+        Skip to main content
+      </a>
       <AmbientBackground />
 
       {/* Pane 1: Collapsible & Resizable Left Rail */}
@@ -106,7 +156,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           <TopBar />
         </Suspense>
         <ConnectivityBanner />
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent focus:outline-none"
+        >
           {children}
         </main>
         <Suspense fallback={null}>

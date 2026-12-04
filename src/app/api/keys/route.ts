@@ -7,6 +7,7 @@ import {
   listUserApiKeySummaries,
   upsertUserApiKey,
 } from '@/lib/db/queries';
+import { checkRateLimitAsync } from '@/lib/security/rate-limit';
 
 const ProviderEnum = z.enum([
   'gemini',
@@ -47,6 +48,19 @@ export async function GET() {
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const effectiveUserId = userId ?? 'local-dev-user';
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
+    maxRequestsPerWindow: 30,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many API key updates. Please wait briefly.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      }
+    );
+  }
 
   const keys = await listUserApiKeySummaries(userId ?? 'local-dev-user');
   return NextResponse.json({ ok: true, keys });
@@ -63,6 +77,19 @@ export async function POST(req: Request) {
 
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const effectiveUserId = userId ?? 'local-dev-user';
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
+    maxRequestsPerWindow: 30,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many API key updates. Please wait briefly.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      }
+    );
   }
 
   if (!rawJsonResult.ok) {
@@ -114,6 +141,19 @@ export async function DELETE(req: Request) {
   const { userId } = await auth();
   if (!userId && !isSupabaseMockMode()) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const effectiveUserId = userId ?? 'local-dev-user';
+  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
+    maxRequestsPerWindow: 30,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many API key updates. Please wait briefly.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      }
+    );
   }
 
   const url = new URL(req.url);

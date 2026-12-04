@@ -17,7 +17,7 @@ import { buildSandboxedSrcDoc } from '@/lib/security/sanitize';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { UnifiedArtifact } from '@/types/ai';
+import type { ArtifactFileEntry, UnifiedArtifact } from '@/types/ai';
 
 function MarkdownRenderer({ content }: { content: string }) {
   const lines = content.split('\n');
@@ -179,6 +179,92 @@ function MermaidDiagramPreview({ source }: { source: string }) {
   );
 }
 
+function buildMultiFilePreviewHtml(
+  content: string,
+  language: string | null | undefined,
+  files?: ArtifactFileEntry[]
+): { label: string; html: string } {
+  const lang = (language ?? '').toLowerCase();
+  const extraCss = (files ?? [])
+    .filter((f) => f.path.endsWith('.css') && f.content)
+    .map((f) => `<style>${f.content}</style>`)
+    .join('\n');
+  const extraJs = (files ?? [])
+    .filter(
+      (f) =>
+        (f.path.endsWith('.js') || f.path.endsWith('.mjs')) &&
+        f.content
+    )
+    .map((f) => `<script>${f.content}</script>`)
+    .join('\n');
+
+  if (lang === 'svg' || content.trim().startsWith('<svg')) {
+    return {
+      label: 'Sandboxed SVG Vector Preview',
+      html: `<div style="display:flex;align-items:center;justify-content:center;min-height:260px;">${content}</div>`,
+    };
+  }
+
+  if (lang === 'chart') {
+    const encoded = JSON.stringify(content);
+    return {
+      label: 'Sandboxed Chart Preview',
+      html: `<canvas id="looma-chart" width="600" height="300" style="width:100%;max-width:640px;height:280px;"></canvas>
+<script>
+(function(){
+  try {
+    var raw = JSON.parse(${encoded});
+    var spec = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    var labels = Array.isArray(spec.labels) ? spec.labels : ['Q1','Q2','Q3','Q4'];
+    var values = Array.isArray(spec.values) ? spec.values : [28, 45, 62, 84];
+    var canvas = document.getElementById('looma-chart');
+    var ctx = canvas.getContext('2d');
+    var maxVal = Math.max.apply(null, values.concat([1]));
+    var barW = Math.floor((canvas.width - 60) / Math.max(1, labels.length));
+    ctx.font = '12px sans-serif';
+    values.forEach(function(val, i){
+      var h = Math.round(((canvas.height - 60) * val) / maxVal);
+      var x = 40 + i * barW + 8;
+      var y = canvas.height - 32 - h;
+      ctx.fillStyle = '#FF5630';
+      ctx.fillRect(x, y, Math.max(16, barW - 18), h);
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(String(labels[i] || ''), x, canvas.height - 12);
+    });
+  } catch (e) { console.error(e && e.message ? e.message : String(e)); }
+})();
+</script>`,
+    };
+  }
+
+  if (lang === 'jsx' || lang === 'tsx' || lang === 'react') {
+    // Extract JSX markup cleanly for strict offline CSP preview without third-party CDN scripts
+    const returnMatch = content.match(/return\s*\(([\s\S]*?)\)\s*;?\s*\}/);
+    const jsxMarkup = (returnMatch?.[1] ?? content)
+      .replace(/className=/g, 'class=')
+      .replace(/\{[^}]*\}/g, (expr) => {
+        if (/["'`]/.test(expr)) {
+          return expr.replace(/[{}]/g, '');
+        }
+        return '';
+      });
+    return {
+      label: 'Sandboxed React / TSX Preview',
+      html: `<div class="looma-react-root" style="font-family:system-ui,sans-serif;display:flex;flex-direction:column;gap:8px;">
+${jsxMarkup}
+</div>${extraCss}${extraJs}`,
+    };
+  }
+
+  return {
+    label:
+      (files?.length ?? 0) > 1
+        ? `Sandboxed Multi-File Project (${files!.length} files)`
+        : 'Sandboxed HTML Widget',
+    html: `${extraCss}${content}${extraJs}`,
+  };
+}
+
 function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
@@ -266,19 +352,36 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
     );
   }
 
-  if (artifact.artifactType === 'html') {
+  const langLower = (artifact.language ?? '').toLowerCase();
+  const isInteractiveSandbox =
+    artifact.artifactType === 'html' ||
+    langLower === 'html' ||
+    langLower === 'htm' ||
+    langLower === 'svg' ||
+    langLower === 'jsx' ||
+    langLower === 'tsx' ||
+    langLower === 'react' ||
+    langLower === 'chart' ||
+    content.trim().startsWith('<svg');
+
+  if (isInteractiveSandbox) {
     const viewportWidthClass =
       viewport === 'mobile'
         ? 'w-[375px] max-w-full mx-auto'
         : viewport === 'tablet'
           ? 'w-[768px] max-w-full mx-auto'
           : 'w-full';
+    const previewSpec = buildMultiFilePreviewHtml(
+      content,
+      artifact.language,
+      artifact.files
+    );
 
     return (
-      <div className="flex h-full min-h-[380px] flex-1 flex-col gap-2">
+      <div className="flex h-full min-h-[400px] flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="text-xs text-muted-foreground">
-            Sandboxed HTML Widget
+            {previewSpec.label}
           </span>
           <div className="flex flex-wrap items-center gap-1">
             {viewMode === 'preview' && (
@@ -385,16 +488,16 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
         </div>
 
         {viewMode === 'preview' ? (
-          <div className="flex min-h-[340px] flex-1 overflow-auto rounded-xl border border-border bg-muted/20 p-1">
+          <div className="flex min-h-[360px] flex-1 overflow-auto rounded-xl border border-border bg-muted/20 p-1">
             <iframe
               title={artifact.title}
               sandbox="allow-scripts"
-              srcDoc={buildSandboxedSrcDoc(content, {
+              srcDoc={buildSandboxedSrcDoc(previewSpec.html, {
                 theme: previewTheme,
                 inspectMode,
               })}
               className={cn(
-                'min-h-[340px] h-full flex-1 rounded-lg border border-border bg-white transition-all',
+                'h-full min-h-[350px] flex-1 rounded-lg border border-border bg-white transition-all',
                 viewportWidthClass
               )}
             />

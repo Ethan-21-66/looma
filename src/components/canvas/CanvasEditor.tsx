@@ -13,6 +13,7 @@ import type { ChatSSEEvent, UnifiedArtifact } from '@/types/ai';
 export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
   const {
     activeModel,
+    demoPreviewMode,
     appendArtifactVersion,
     canvasSelectedSnippet,
     setCanvasSelectedSnippet,
@@ -63,6 +64,7 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
           threadId: artifact.threadId,
           modelId: activeModel,
           messages: [{ role: 'user', content: prompt }],
+          demoPreviewMode,
         }),
       });
 

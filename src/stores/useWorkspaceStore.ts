@@ -243,6 +243,8 @@ export interface WorkspaceState {
   sessionUsageByModel: Record<string, ModelSessionUsage>;
   usageEvents: UsageEventRecord[];
   budgetCapUsd: number | null;
+  dailyBudgetCapUsd: number | null;
+  workspaceBudgetCaps: Record<string, number>;
   hasCompletedOnboarding: boolean;
   setupChecklistDismissed: boolean;
   isTourOpen: boolean;
@@ -252,11 +254,14 @@ export interface WorkspaceState {
   recentPaletteIds: string[];
   leftRailWidthPx: number;
   privacyMode: boolean;
+  demoPreviewMode: boolean;
+  reducedMotionOverride: boolean;
   trashedThreads: TrashedThreadRecord[];
   promptPresets: PromptPresetItem[];
 
   // Appearance & Custom Providers
   ambientMotion: boolean;
+  studioMode: 't2i' | 'i2v' | 'i2i';
   connectedProviders: string[];
   customProviders: CustomProviderItem[];
   customModels: CustomModelItem[];
@@ -355,7 +360,12 @@ export interface WorkspaceState {
   ) => void;
   resetSessionUsage: () => void;
   setBudgetCapUsd: (cap: number | null) => void;
+  setDailyBudgetCapUsd: (cap: number | null) => void;
+  setWorkspaceBudgetCapUsd: (workspaceId: string, cap: number | null) => void;
   setPrivacyMode: (enabled: boolean) => void;
+  setDemoPreviewMode: (enabled: boolean) => void;
+  setReducedMotionOverride: (enabled: boolean) => void;
+  setStudioMode: (mode: 't2i' | 'i2v' | 'i2i') => void;
   clearAllWorkspaceData: () => void;
   markOnboardingCompleted: () => void;
   dismissSetupChecklist: () => void;
@@ -610,6 +620,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       sessionUsageByModel: {},
       usageEvents: [],
       budgetCapUsd: null,
+      dailyBudgetCapUsd: null,
+      workspaceBudgetCaps: {},
       hasCompletedOnboarding: false,
       setupChecklistDismissed: false,
       isTourOpen: false,
@@ -619,10 +631,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       recentPaletteIds: [],
       leftRailWidthPx: 264,
       privacyMode: false,
+      demoPreviewMode: false,
+      reducedMotionOverride: false,
       trashedThreads: [],
       promptPresets: DEFAULT_PROMPT_PRESETS,
 
       ambientMotion: true,
+      studioMode: 't2i',
       connectedProviders: [],
       customProviders: [],
       customModels: [],
@@ -1130,12 +1145,37 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               : null,
         }),
 
+      setDailyBudgetCapUsd: (cap) =>
+        set({
+          dailyBudgetCapUsd:
+            typeof cap === 'number' && Number.isFinite(cap) && cap > 0
+              ? Number(cap.toFixed(2))
+              : null,
+        }),
+
+      setWorkspaceBudgetCapUsd: (workspaceId, cap) =>
+        set((state) => {
+          const next = { ...(state.workspaceBudgetCaps ?? {}) };
+          if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
+            next[workspaceId] = Number(cap.toFixed(2));
+          } else {
+            delete next[workspaceId];
+          }
+          return { workspaceBudgetCaps: next };
+        }),
+
       setPrivacyMode: (enabled) => {
         set({ privacyMode: enabled });
         if (enabled) {
           toast.info('Privacy Mode active — new chats stay ephemeral in memory.');
         }
       },
+
+      setDemoPreviewMode: (enabled) => set({ demoPreviewMode: enabled }),
+
+      setReducedMotionOverride: (enabled) => set({ reducedMotionOverride: enabled }),
+
+      setStudioMode: (studioMode) => set({ studioMode }),
 
       clearAllWorkspaceData: () => {
         set({
@@ -1235,15 +1275,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       hydrateFromServer: async () => {
         try {
-          const [wsRes, modelsRes, threadsRes, profileRes, routingRes, evalsRes] =
-            await Promise.all([
-              fetch('/api/workspaces').catch(() => null),
-              fetch('/api/models').catch(() => null),
-              fetch('/api/threads').catch(() => null),
-              fetch('/api/profile').catch(() => null),
-              fetch('/api/routing-logs').catch(() => null),
-              fetch('/api/compare/eval').catch(() => null),
-            ]);
+          const [
+            wsRes,
+            modelsRes,
+            threadsRes,
+            profileRes,
+            routingRes,
+            evalsRes,
+            presetsRes,
+            studioJobsRes,
+          ] = await Promise.all([
+            fetch('/api/workspaces').catch(() => null),
+            fetch('/api/models').catch(() => null),
+            fetch('/api/threads').catch(() => null),
+            fetch('/api/profile').catch(() => null),
+            fetch('/api/routing-logs').catch(() => null),
+            fetch('/api/compare/eval').catch(() => null),
+            fetch('/api/presets').catch(() => null),
+            fetch('/api/studio/jobs').catch(() => null),
+          ]);
 
           if (profileRes?.ok) {
             const pData = (await profileRes.json()) as {
@@ -1368,13 +1418,103 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               });
             }
           }
+
+          if (presetsRes?.ok) {
+            const prData = (await presetsRes.json()) as {
+              presets?: Array<{
+                id: string;
+                title: string;
+                command?: string;
+                slash_command?: string;
+                prompt?: string;
+                prompt_template?: string;
+                mode?: string;
+              }>;
+            };
+            if (Array.isArray(prData.presets) && prData.presets.length > 0) {
+              set({
+                promptPresets: prData.presets.map((p) => ({
+                  id: p.id,
+                  title: p.title,
+                  command: p.command ?? p.slash_command ?? '/preset',
+                  prompt: p.prompt ?? p.prompt_template ?? '',
+                  mode: p.mode === 'compare' ? 'compare' : 'chat',
+                })),
+              });
+            }
+          }
+
+          if (studioJobsRes?.ok) {
+            const sjData = (await studioJobsRes.json()) as {
+              jobs?: Array<{
+                id: string;
+                mode: 't2i' | 'i2v' | 'i2i';
+                prompt: string;
+                settings: Record<string, unknown> | null;
+                status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+                progress: number;
+                result_url: string | null;
+                error_message: string | null;
+                created_at: string;
+              }>;
+            };
+            if (Array.isArray(sjData.jobs) && sjData.jobs.length > 0) {
+              set((prev) => {
+                const byId = new Map(prev.studioItems.map((i) => [i.taskId, i]));
+                for (const job of sjData.jobs!) {
+                  const cfg = (job.settings ?? {}) as Record<string, unknown>;
+                  const mappedStatus =
+                    job.status === 'done'
+                      ? 'succeed'
+                      : job.status === 'running'
+                        ? 'processing'
+                        : job.status === 'queued'
+                          ? 'submitted'
+                          : job.status;
+                  const item: StudioMediaItem = {
+                    taskId: job.id,
+                    mediaType:
+                      cfg.mediaType === 'video' || job.mode === 'i2v'
+                        ? 'video'
+                        : 'image',
+                    prompt: job.prompt,
+                    aspectRatio:
+                      typeof cfg.aspectRatio === 'string'
+                        ? cfg.aspectRatio
+                        : '16:9',
+                    status: mappedStatus,
+                    progress: job.progress,
+                    etaSeconds:
+                      typeof cfg.etaSeconds === 'number' ? cfg.etaSeconds : 0,
+                    mediaUrl: job.result_url ?? byId.get(job.id)?.mediaUrl,
+                    mediaUrls: Array.isArray(cfg.mediaUrls)
+                      ? (cfg.mediaUrls as string[])
+                      : job.result_url
+                        ? [job.result_url]
+                        : undefined,
+                    source: cfg.source === 'live' ? 'live' : 'mock',
+                    createdAt: job.created_at,
+                    error: job.error_message ?? undefined,
+                    isFavorite: byId.get(job.id)?.isFavorite ?? false,
+                  };
+                  byId.set(job.id, item);
+                }
+                return { studioItems: Array.from(byId.values()) };
+              });
+            }
+          }
         } catch {
           // Hydration errors never crash UI
         }
       },
 
       hydrateThreadMessages: async (threadId) => {
-        if (!threadId || threadId === 'new' || typeof fetch !== 'function') {
+        if (
+          !threadId ||
+          threadId === 'new' ||
+          typeof fetch !== 'function' ||
+          get().streamingThreadId === threadId
+        ) {
           return;
         }
         try {
@@ -1382,16 +1522,23 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             `/api/messages?threadId=${encodeURIComponent(threadId)}`
           );
           if (!res.ok) return;
+          if (get().streamingThreadId === threadId) return;
           const data = (await res.json()) as { messages?: UnifiedMessage[] };
           const remote = data.messages ?? [];
           if (remote.length === 0) return;
 
           set((prev) => {
+            if (prev.streamingThreadId === threadId) return prev;
             const local = prev.messagesByThread[threadId] ?? [];
             const localById = new Map(local.map((m) => [m.id, m]));
-            const merged = remote.map((rm) => {
-              const existing = localById.get(rm.id);
-              if (existing && existing.content.length > rm.content.length) {
+            const merged = remote.map((rm, idx) => {
+              const existing = localById.get(rm.id) ??
+                (local[idx]?.role === rm.role ? local[idx] : undefined);
+              if (
+                existing &&
+                (existing.content.length > rm.content.length ||
+                  (existing.status === 'complete' && rm.status === 'streaming'))
+              ) {
                 return existing;
               }
               return rm;
@@ -1682,6 +1829,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         });
 
         if (target) {
+          if (!get().privacyMode) {
+            void fetch(`/api/threads?id=${encodeURIComponent(threadId)}`, {
+              method: 'DELETE',
+            }).catch(() => {});
+          }
           toast('Thread moved to Trash', {
             action: {
               label: 'Undo',
@@ -1715,6 +1867,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               }
             : prev.handoffByThread,
         }));
+        if (!get().privacyMode) {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: threadId, restore: true }),
+          }).catch(() => {});
+        }
         toast.success(`Restored "${entry.thread.title}"`);
       },
 
@@ -1724,18 +1883,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             (item) => item.thread.id !== threadId
           ),
         }));
-        void fetch(`/api/threads?id=${encodeURIComponent(threadId)}`, {
-          method: 'DELETE',
-        }).catch(() => {});
+        void fetch(
+          `/api/threads?id=${encodeURIComponent(threadId)}&permanent=true`,
+          {
+            method: 'DELETE',
+          }
+        ).catch(() => {});
       },
 
       emptyTrash: () => {
         const ids = (get().trashedThreads ?? []).map((item) => item.thread.id);
         set({ trashedThreads: [] });
         for (const id of ids) {
-          void fetch(`/api/threads?id=${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-          }).catch(() => {});
+          void fetch(
+            `/api/threads?id=${encodeURIComponent(id)}&permanent=true`,
+            {
+              method: 'DELETE',
+            }
+          ).catch(() => {});
         }
       },
 
@@ -1756,10 +1921,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             created,
           ],
         }));
+        if (!get().privacyMode) {
+          void fetch('/api/presets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: created.title,
+              command: created.command,
+              prompt: created.prompt,
+              mode: created.mode,
+            }),
+          }).catch(() => {});
+        }
         return created;
       },
 
-      updatePromptPreset: (id, patch) =>
+      updatePromptPreset: (id, patch) => {
         set((prev) => ({
           promptPresets: (prev.promptPresets ?? DEFAULT_PROMPT_PRESETS).map(
             (p) =>
@@ -1776,7 +1953,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   }
                 : p
           ),
-        })),
+        }));
+        if (!get().privacyMode) {
+          void fetch('/api/presets', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, ...patch }),
+          }).catch(() => {});
+        }
+      },
 
       duplicatePromptPreset: (id) =>
         set((prev) => {
@@ -1795,12 +1980,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return { promptPresets: next };
         }),
 
-      deletePromptPreset: (id) =>
+      deletePromptPreset: (id) => {
         set((prev) => ({
           promptPresets: (prev.promptPresets ?? DEFAULT_PROMPT_PRESETS).filter(
             (p) => p.id !== id
           ),
-        })),
+        }));
+        if (!get().privacyMode) {
+          void fetch(`/api/presets?id=${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        }
+      },
 
       reorderPromptPreset: (id, direction) =>
         set((prev) => {
@@ -1995,7 +2186,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           ),
         }));
         if (typeof fetch === 'function') {
-          await fetch(`/api/media?taskId=${encodeURIComponent(taskId)}`, {
+          await fetch(`/api/studio/jobs/${encodeURIComponent(taskId)}`, {
             method: 'DELETE',
           }).catch(() => {});
         }
@@ -2428,6 +2619,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
               pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
               modelParams: get().modelParams,
+              demoPreviewMode: get().demoPreviewMode,
+              assistantMessageId,
             }),
           });
 
@@ -2949,6 +3142,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
               pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
               modelParams: get().modelParams,
+              demoPreviewMode: get().demoPreviewMode,
             }),
           });
 
@@ -3259,6 +3453,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
               pinnedContexts: get().pinnedContextByThread[threadId] ?? [],
               modelParams: get().modelParams,
+              demoPreviewMode: get().demoPreviewMode,
             }),
           });
           if (!response.ok || !response.body) {
@@ -3715,8 +3910,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           hasCompletedOnboarding: state.hasCompletedOnboarding,
           setupChecklistDismissed: state.setupChecklistDismissed,
           ambientMotion: state.ambientMotion,
+          reducedMotionOverride: state.reducedMotionOverride,
           privacyMode: state.privacyMode,
+          demoPreviewMode: state.demoPreviewMode,
           budgetCapUsd: state.budgetCapUsd,
+          dailyBudgetCapUsd: state.dailyBudgetCapUsd,
+          workspaceBudgetCaps: state.workspaceBudgetCaps,
+          studioMode: state.studioMode,
           usageEvents: state.usageEvents,
           recentPaletteIds: state.recentPaletteIds,
           promptPresets: state.promptPresets,

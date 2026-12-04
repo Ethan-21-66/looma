@@ -9,6 +9,9 @@ const emptySubscribe = () => () => {};
 
 function AmbientBackgroundImpl() {
   const ambientMotion = useWorkspaceStore((s) => s.ambientMotion);
+  const reducedMotionOverride = useWorkspaceStore(
+    (s) => s.reducedMotionOverride
+  );
   const { resolvedTheme } = useTheme();
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -17,7 +20,7 @@ function AmbientBackgroundImpl() {
   );
 
   const isDark = mounted ? resolvedTheme !== 'light' : true;
-  const animateMesh = ambientMotion !== false;
+  const animateMesh = ambientMotion !== false && !reducedMotionOverride;
 
   const gridLineColor = isDark
     ? 'rgba(255, 255, 255, 0.035)'

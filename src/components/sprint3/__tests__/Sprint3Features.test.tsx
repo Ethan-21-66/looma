@@ -168,7 +168,7 @@ describe('Sprint 3 Looma 10/10 Features', () => {
       </TooltipProvider>
     );
 
-    expect(screen.getByLabelText('Workspace switcher')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Workspace switcher/i)).toBeInTheDocument();
     expect(screen.getByText('Today')).toBeInTheDocument();
 
     // Search matches body content ("envoy") inside thread messages

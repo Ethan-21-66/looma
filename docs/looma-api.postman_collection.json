@@ -1,0 +1,339 @@
+{
+  "info": {
+    "name": "Looma AI Workspace API",
+    "_postman_id": "a7b4f912-3011-4d88-90aa-looma2026v1",
+    "description": "Complete Postman v2.1 API collection for Looma multi-model AI workspace (Chat SSE, Compare Arena, Studio Async Queue, BYOK Vault, Presets, Threads & Sharing, Usage Analytics, RAG Upload).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "threadId", "value": "" },
+    { "key": "jobId", "value": "" },
+    { "key": "presetId", "value": "" },
+    { "key": "shareToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "System & Models",
+      "item": [
+        {
+          "name": "GET Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        },
+        {
+          "name": "GET Model Catalog & Connected Providers",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/models"
+          }
+        },
+        {
+          "name": "GET Live Provider Models",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/models/live"
+          }
+        },
+        {
+          "name": "GET Profile & Preferences",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/profile"
+          }
+        },
+        {
+          "name": "GET Usage & Spend Analytics",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/usage"
+          }
+        },
+        {
+          "name": "GET Routing Logs",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/routing-logs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Chat, Compare & AI Utilities",
+      "item": [
+        {
+          "name": "POST Chat Stream (SSE)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/chat",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"modelId\": \"gemini-3.8-flash\",\n  \"routingPolicy\": \"best_quality\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Summarize best practices for strict iframe CSP sandboxing.\" }],\n  \"demoPreviewMode\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Split Compare Parallel Stream (SSE)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/compare",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"models\": [\"gemini-3.8-flash\", \"claude-sonnet-5-5\"],\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Compare WebAssembly vs Workers for client isolation.\" }],\n  \"demoPreviewMode\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Compare Vote / Judge Evaluation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/compare/eval",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"winnerModel\": \"claude-sonnet-5-5\",\n  \"models\": [\"gemini-3.8-flash\", \"claude-sonnet-5-5\"],\n  \"blindMode\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Prompt Enhancer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/enhance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"Write API docs for auth\",\n  \"mode\": \"chat\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Context Handoff Compression",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/handoff",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"previousModelId\": \"gemini-4-hydrogen\",\n  \"nextModelId\": \"claude-sonnet-5-5\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Plan PostgreSQL RLS schema.\" }]\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Thread Auto-Title",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/title",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"prompt\": \"Analyze TypeScript monorepo caching strategies\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Tavily Web Search",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/search",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Next.js 16 Cache Components documentation\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "BYOK Provider Keys Vault",
+      "item": [
+        {
+          "name": "GET Listed Masked BYOK Keys",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/keys"
+          }
+        },
+        {
+          "name": "POST Encrypt & Store BYOK Key",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/keys",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"gemini\",\n  \"apiKey\": \"AIzaSyReplaceWithYourKey\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Test Provider Key Connectivity",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/providers/test",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"gemini\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE Revoke BYOK Key",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/keys?provider=gemini"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Async Media Studio Queue",
+      "item": [
+        {
+          "name": "GET List Studio Jobs",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/studio/jobs"
+          }
+        },
+        {
+          "name": "POST Queue New Studio Generation Job",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/studio/jobs",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"Volumetric brutalist concrete gallery bathed in morning light\",\n  \"mediaType\": \"image\",\n  \"mode\": \"t2i\",\n  \"aspectRatio\": \"16:9\",\n  \"modelVersion\": \"kling-v1.6\",\n  \"resolution\": \"1080p\",\n  \"demoPreviewMode\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "GET Poll Studio Job Progress",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}"
+          }
+        },
+        {
+          "name": "PATCH Retry Cancelled or Failed Job",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"retry\",\n  \"demoPreviewMode\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE Cancel Running Studio Job",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Threads, Messages, Workspaces, Presets & Uploads",
+      "item": [
+        {
+          "name": "GET Workspaces",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/workspaces" }
+        },
+        {
+          "name": "GET Threads (Active)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/threads?limit=50" }
+        },
+        {
+          "name": "PATCH Thread (Rename / Pin / Restore)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/threads",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{threadId}}\",\n  \"title\": \"Updated Architecture Thread\",\n  \"isPinned\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE Soft-Delete Thread",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/threads?id={{threadId}}"
+          }
+        },
+        {
+          "name": "POST Enable/Disable Share Thread Link",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/threads/share",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"enabled\": true,\n  \"includeAttachments\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "GET Public Shared Thread Snapshot",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/threads/share?token={{shareToken}}"
+          }
+        },
+        {
+          "name": "GET Prompt Presets",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/presets" }
+        },
+        {
+          "name": "POST Create Prompt Preset",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/presets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Security Audit\",\n  \"command\": \"/audit\",\n  \"prompt\": \"Audit {{component}} for XSS, CSRF, and auth gaps.\",\n  \"mode\": \"chat\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Upload & RAG Index Document",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "threadId", "value": "{{threadId}}", "type": "text" },
+                { "key": "files", "type": "file", "src": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Export Canvas Artifact to Google Docs",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/export/google-docs",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Architecture Brief\",\n  \"content\": \"# Looma Brief\\nGenerated summary.\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
