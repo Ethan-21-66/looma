@@ -98,13 +98,80 @@ export function MediaGallery() {
 
   if (studioItems.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 p-10 text-center">
-        <ImageIcon className="mb-2 size-6 text-muted-foreground" />
-        <h2 className="text-sm font-semibold">No media generated yet</h2>
-        <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-          Enter a prompt above to generate images or videos via Kling AI and
-          send them directly to the Living Canvas.
-        </p>
+      <div className="space-y-4 rounded-2xl border border-dashed border-border bg-card/50 p-6 sm:p-8">
+        <div className="mx-auto max-w-lg text-center">
+          <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <ImageIcon className="size-5" />
+          </div>
+          <h2 className="text-sm font-semibold">
+            Kling AI Studio · Start Your First Render
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Generate crisp multi-output images or camera-directed videos with
+            custom aspect ratios, style presets, and seed reproducibility.
+          </p>
+        </div>
+
+        <div className="grid gap-2.5 text-left text-xs sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() =>
+              reuseStudioSettings({
+                taskId: 'guide-img',
+                mediaType: 'image',
+                prompt:
+                  'Architectural brutalist concrete studio bathed in late afternoon amber sunlight, medium format photo',
+                aspectRatio: '16:9',
+                modelVersion: 'kling-v2-master',
+                stylePreset: 'photoreal',
+                resolution: '4k',
+                status: 'submitted',
+                source: 'mock',
+                createdAt: '',
+              })
+            }
+            className="min-h-[44px] rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-[var(--accent-primary)]/45"
+          >
+            <div className="font-semibold text-foreground">Try Text-to-Image</div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              4K Photoreal architectural interior preset
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              reuseStudioSettings({
+                taskId: 'guide-vid',
+                mediaType: 'video',
+                prompt:
+                  'Slow cinematic drone orbit around a misty alpine glass observatory at dawn',
+                aspectRatio: '21:9',
+                modelVersion: 'kling-v1.6',
+                stylePreset: 'cinematic',
+                duration: '5',
+                cameraMotion: 'orbit',
+                resolution: '1080p',
+                status: 'submitted',
+                source: 'mock',
+                createdAt: '',
+              })
+            }
+            className="min-h-[44px] rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-[var(--accent-primary)]/45"
+          >
+            <div className="font-semibold text-foreground">Try Video Motion</div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Orbit camera tracking shot in 21:9 cinema crop
+            </p>
+          </button>
+
+          <div className="rounded-xl border border-border bg-background/40 p-3">
+            <div className="font-semibold text-foreground">Send Anywhere</div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Inspect renders in Living Canvas or reuse settings into Chat.
+            </p>
+          </div>
+        </div>
       </div>
     );
   }

@@ -111,10 +111,20 @@ describe('WorkspaceShell', () => {
     expect(useWorkspaceStore.getState().mode).toBe('compare');
   });
 
-  it('opens usage popover safely on token/cost pill click even with unknown model or missing stats', () => {
+  it('hides usage meter at zero usage and opens popover safely on click when usage > 0 with unknown model or missing stats', () => {
+    const { rerender } = render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    expect(
+      screen.queryByTitle(/inspect session tokens, cost & context window/i)
+    ).not.toBeInTheDocument();
+
     useWorkspaceStore.setState({
       activeModel: 'unknown-custom-slug',
-      sessionTokens: undefined as unknown as number,
+      sessionTokens: 120,
       sessionInputTokens: undefined as unknown as number,
       sessionOutputTokens: undefined as unknown as number,
       sessionCostUsd: undefined as unknown as number,
@@ -129,7 +139,7 @@ describe('WorkspaceShell', () => {
       >,
     });
 
-    render(
+    rerender(
       <WorkspaceShell>
         <div>Stage</div>
       </WorkspaceShell>

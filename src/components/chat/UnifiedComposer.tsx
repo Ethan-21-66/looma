@@ -59,8 +59,16 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import {
+  extractTemplateVariables,
+  PresetVariablesModal,
+} from '@/components/shell/PresetVariablesModal';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { AttachmentRef, ModelDefinition } from '@/types/ai';
+import type {
+  AttachmentRef,
+  ModelDefinition,
+  PromptPresetItem,
+} from '@/types/ai';
 import { ContextParamsDrawer } from './ContextParamsDrawer';
 import {
   getFilteredSlashCommands,
@@ -248,6 +256,8 @@ function UnifiedComposerImpl({
   const [slashIndex, setSlashIndex] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [historyCursor, setHistoryCursor] = useState(-1);
+  const [variablePreset, setVariablePreset] =
+    useState<PromptPresetItem | null>(null);
 
   const persistedDraft = useWorkspaceStore((s) => s.drafts[threadKey] ?? '');
   const isStreaming = useWorkspaceStore(
@@ -265,6 +275,7 @@ function UnifiedComposerImpl({
     messagesByThread,
     pinnedContextByThread,
     promptHistory,
+    promptPresets,
     setDraft,
     clearDraft,
     toggleTavily,
@@ -289,6 +300,7 @@ function UnifiedComposerImpl({
       messagesByThread: s.messagesByThread,
       pinnedContextByThread: s.pinnedContextByThread,
       promptHistory: s.promptHistory,
+      promptPresets: s.promptPresets,
       setDraft: s.setDraft,
       clearDraft: s.clearDraft,
       toggleTavily: s.toggleTavily,
@@ -405,10 +417,14 @@ function UnifiedComposerImpl({
   );
   const showSlashMenu =
     value.startsWith('/') && !value.includes(' ') && !mentionMatch;
-  const filteredSlashCommands = useMemo(
-    () => (showSlashMenu ? getFilteredSlashCommands(value) : []),
-    [showSlashMenu, value]
-  );
+  const filteredSlashCommands = useMemo(() => {
+    if (!showSlashMenu) return [];
+    const customCmds = (promptPresets ?? []).map((p) => ({
+      cmd: p.command,
+      hint: p.title,
+    }));
+    return getFilteredSlashCommands(value, customCmds);
+  }, [showSlashMenu, value, promptPresets]);
 
   const filteredMentionModels = useMemo(() => {
     if (!mentionMatch) return [];
@@ -736,6 +752,17 @@ function UnifiedComposerImpl({
       clearDraft(threadKey);
       setMode('studio');
       router.push('/studio');
+      return;
+    }
+    const matchingPreset = (promptPresets ?? []).find((p) => p.command === cmd);
+    if (matchingPreset && !['/compare', '/summarize', '/canvas'].includes(cmd)) {
+      if (extractTemplateVariables(matchingPreset.prompt).length > 0) {
+        setVariablePreset(matchingPreset);
+        return;
+      }
+      commitDraftImmediately(matchingPreset.prompt);
+      setMode(matchingPreset.mode);
+      textareaRef.current?.focus();
       return;
     }
     commitDraftImmediately(`${cmd} `);
@@ -1591,7 +1618,7 @@ function UnifiedComposerImpl({
                             ? 'Enter a message or attach a file'
                             : 'Send message (Enter)'
                         }
-                        className="h-8 gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none"
+                        className="min-h-[44px] min-w-[44px] gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none sm:h-8 sm:min-h-0 sm:min-w-0"
                       >
                         {isUploading ? (
                           <Loader2 className="size-4 animate-spin" />
@@ -1647,6 +1674,16 @@ function UnifiedComposerImpl({
           </span>
         </span>
       </div>
+
+      <PresetVariablesModal
+        preset={variablePreset}
+        onApply={(resolved, p) => {
+          commitDraftImmediately(resolved);
+          setMode(p.mode);
+          textareaRef.current?.focus();
+        }}
+        onClose={() => setVariablePreset(null)}
+      />
     </div>
   );
 }

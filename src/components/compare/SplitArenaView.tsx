@@ -87,6 +87,8 @@ export function SplitArenaView({
   const [voteNoteDraft, setVoteNoteDraft] = useState('');
   const [newLineupName, setNewLineupName] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [mobileLayout, setMobileLayout] = useState<'stacked' | 'tabs'>('stacked');
+  const [mobileTabIdx, setMobileTabIdx] = useState(0);
 
   const {
     customModels,
@@ -791,6 +793,65 @@ export function SplitArenaView({
         </div>
       )}
 
+      {/* Mobile Stacked vs Tabbed Column Switcher (<768px) */}
+      {visibleCols.length > 1 && (
+        <div className="space-y-2 md:hidden">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              Mobile View
+            </span>
+            <div className="flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setMobileLayout('stacked')}
+                className={cn(
+                  'min-h-[32px] rounded px-2.5 py-0.5 font-medium',
+                  mobileLayout === 'stacked'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                )}
+              >
+                Stacked
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileLayout('tabs')}
+                className={cn(
+                  'min-h-[32px] rounded px-2.5 py-0.5 font-medium',
+                  mobileLayout === 'tabs'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                )}
+              >
+                Tabbed
+              </button>
+            </div>
+          </div>
+
+          {mobileLayout === 'tabs' && (
+            <div className="flex gap-1 overflow-x-auto pb-1" role="tablist">
+              {visibleCols.map((col, idx) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={Math.min(mobileTabIdx, visibleCols.length - 1) === idx}
+                  onClick={() => setMobileTabIdx(idx)}
+                  className={cn(
+                    'min-h-[44px] shrink-0 rounded-lg border px-3 text-xs font-medium',
+                    Math.min(mobileTabIdx, visibleCols.length - 1) === idx
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  )}
+                >
+                  {getDisplayName(col.modelId, idx)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Parallel Comparison Columns Grid */}
       <div className={cn('grid grid-cols-1 gap-3.5', gridColsClass)}>
         {visibleCols.map((col, idx) => {
@@ -807,12 +868,16 @@ export function SplitArenaView({
           const totalTok = col.tokenUsage
             ? col.tokenUsage.promptTokens + col.tokenUsage.completionTokens
             : 0;
+          const hiddenOnMobileTab =
+            mobileLayout === 'tabs' &&
+            Math.min(mobileTabIdx, visibleCols.length - 1) !== idx;
 
           return (
             <div
               key={col.id}
               className={cn(
                 'flex flex-col rounded-2xl border bg-[var(--bg-surface)] p-4 transition-all',
+                hiddenOnMobileTab && 'hidden md:flex',
                 isExpanded && 'col-span-full',
                 isWinner
                   ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/25'

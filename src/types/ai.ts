@@ -114,7 +114,27 @@ export interface CitationRef {
 export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
+  cachedTokens?: number;
   estimatedCostUsd: number;
+}
+
+export interface PromptPresetItem {
+  id: string;
+  command: string;
+  title: string;
+  mode: 'chat' | 'compare';
+  prompt: string;
+}
+
+export interface UsageEventRecord {
+  id: string;
+  threadId: string | null;
+  modelId: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  costUsd: number;
+  createdAt: string;
 }
 
 export interface HandoffLedger {

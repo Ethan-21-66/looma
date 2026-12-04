@@ -2,13 +2,30 @@
 
 import { useEffect } from 'react';
 import Image from 'next/image';
-import { Check, ChevronDown, Columns2, MessageSquare } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Columns2,
+  Download,
+  FileText,
+  Link2,
+  MessageSquare,
+  Printer,
+  Share2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import {
   DEFAULT_MODEL_ID,
   getModelById,
   getModelsByMode,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
+import {
+  encodeThreadSharePayload,
+  triggerThreadJsonExport,
+  triggerThreadMarkdownExport,
+  triggerThreadPdfPrint,
+} from '@/lib/ai/share';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +46,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     customModels,
     liveFetchedModels,
     threads,
+    messagesByThread,
     mode,
     pinnedContextByThread,
     setActiveThreadId,
@@ -37,6 +55,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
   } = useWorkspaceStore();
 
   const currentThread = threads.find((t) => t.id === threadId);
+  const threadMessages = messagesByThread[threadId] ?? [];
 
   useEffect(() => {
     setActiveThreadId(threadId);
@@ -146,6 +165,83 @@ export function ThreadStage({ threadId }: { threadId: string }) {
               <Columns2 className="size-3" />
               {mode === 'compare' ? 'Compare Arena' : 'Live Stream'}
             </Badge>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    aria-label="Share or export thread"
+                    className="h-7 gap-1 border-[var(--border-hairline)] px-2 text-[11px]"
+                  >
+                    <Share2 className="size-3" />
+                    <span className="hidden sm:inline">Share</span>
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel className="text-[11px]">
+                  Share &amp; Export Thread
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={async () => {
+                    const encoded = encodeThreadSharePayload({
+                      title: currentThread?.title ?? `Thread ${threadId}`,
+                      messages: threadMessages,
+                    });
+                    const shareUrl = `${window.location.origin}/share?d=${encoded}`;
+                    await navigator.clipboard.writeText(shareUrl);
+                    toast.success('Copied read-only thread share link');
+                  }}
+                  className="gap-2 text-xs"
+                >
+                  <Link2 className="size-3.5" />
+                  Copy Read-Only Link
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() =>
+                    triggerThreadMarkdownExport({
+                      title: currentThread?.title ?? `thread-${threadId}`,
+                      messages: threadMessages,
+                    })
+                  }
+                  className="gap-2 text-xs"
+                >
+                  <FileText className="size-3.5" />
+                  Export Markdown (.md)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    triggerThreadJsonExport({
+                      title: currentThread?.title ?? `thread-${threadId}`,
+                      threadId,
+                      messages: threadMessages,
+                    })
+                  }
+                  className="gap-2 text-xs"
+                >
+                  <Download className="size-3.5" />
+                  Export JSON (.json)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    const ok = triggerThreadPdfPrint({
+                      title: currentThread?.title ?? `Thread ${threadId}`,
+                      messages: threadMessages,
+                    });
+                    if (!ok) toast.error('Allow popups to export as PDF');
+                  }}
+                  className="gap-2 text-xs"
+                >
+                  <Printer className="size-3.5" />
+                  Print / Save PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>

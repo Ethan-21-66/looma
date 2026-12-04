@@ -18,17 +18,24 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  Copy,
+  Download,
+  FileCode2,
+  Filter,
   FolderInput,
   HelpCircle,
+  Keyboard,
   KeyRound,
   LogIn,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Paperclip,
   Pencil,
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Sparkles,
@@ -38,6 +45,10 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
+import {
+  triggerThreadJsonExport,
+  triggerThreadMarkdownExport,
+} from '@/lib/ai/share';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -54,6 +65,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -70,8 +84,17 @@ import {
   useWorkspaceStore,
   type WorkspaceThread,
 } from '@/stores/useWorkspaceStore';
-import type { CustomModelItem, WorkspaceItem } from '@/types/ai';
+import type {
+  CustomModelItem,
+  PromptPresetItem,
+  UnifiedMessage,
+  WorkspaceItem,
+} from '@/types/ai';
 import { LoomaMark } from './LoomaMark';
+import {
+  extractTemplateVariables,
+  PresetVariablesModal,
+} from './PresetVariablesModal';
 
 const WORKSPACE_COLORS = [
   '#E04422',
@@ -82,40 +105,7 @@ const WORKSPACE_COLORS = [
   '#B91C1C',
 ] as const;
 
-interface PromptPreset {
-  id: string;
-  command: string;
-  title: string;
-  mode: 'chat' | 'compare';
-  prompt: string;
-}
-
-const PROMPT_PRESETS: PromptPreset[] = [
-  {
-    id: 'compare-architecture',
-    command: '/compare',
-    title: 'Architecture Trade-offs',
-    mode: 'compare',
-    prompt:
-      '/compare Evaluate architectural trade-offs, latency, cost, and operational complexity for: ',
-  },
-  {
-    id: 'summarize-brief',
-    command: '/summarize',
-    title: 'Executive Brief',
-    mode: 'chat',
-    prompt:
-      '/summarize Distill this into an executive summary with key decisions, risks, and next steps:\n\n',
-  },
-  {
-    id: 'canvas-spec',
-    command: '/canvas',
-    title: 'Interactive Prototype',
-    mode: 'chat',
-    prompt:
-      '/canvas Create a clean, responsive interactive HTML/CSS/JS prototype for: ',
-  },
-];
+type DateGroupLabel = 'Today' | 'Yesterday' | 'Last 7 Days' | 'Older';
 
 function formatRelativeTime(isoDate: string, nowMs: number): string {
   const timestamp = Date.parse(isoDate);
@@ -130,6 +120,27 @@ function formatRelativeTime(isoDate: string, nowMs: number): string {
   if (diffDays < 7) return `${diffDays}d`;
   const diffWeeks = Math.floor(diffDays / 7);
   return `${diffWeeks}w`;
+}
+
+function getDateBucket(isoDate: string, nowMs: number): DateGroupLabel {
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return 'Today';
+  const d = new Date(ts);
+  const now = new Date(nowMs);
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  ).getTime();
+  const startOfYesterday = startOfToday - 86_400_000;
+  const startOfSevenDays = startOfToday - 6 * 86_400_000;
+
+  if (ts >= startOfToday || d.toDateString() === now.toDateString()) {
+    return 'Today';
+  }
+  if (ts >= startOfYesterday) return 'Yesterday';
+  if (ts >= startOfSevenDays) return 'Last 7 Days';
+  return 'Older';
 }
 
 function RailTooltip({
@@ -161,6 +172,7 @@ function RailTooltip({
 
 interface ThreadRowProps {
   thread: WorkspaceThread;
+  messages: UnifiedMessage[];
   isActive: boolean;
   isRenaming: boolean;
   renameValue: string;
@@ -173,12 +185,14 @@ interface ThreadRowProps {
   onChangeRename: (val: string) => void;
   onConfirmRename: () => void;
   onCancelRename: () => void;
+  onDuplicate: () => void;
   onMove: (workspaceId: string) => void;
   onDelete: () => void;
 }
 
 const ThreadRow = memo(function ThreadRow({
   thread,
+  messages,
   isActive,
   isRenaming,
   renameValue,
@@ -191,6 +205,7 @@ const ThreadRow = memo(function ThreadRow({
   onChangeRename,
   onConfirmRename,
   onCancelRename,
+  onDuplicate,
   onMove,
   onDelete,
 }: ThreadRowProps) {
@@ -245,7 +260,7 @@ const ThreadRow = memo(function ThreadRow({
   return (
     <div
       className={cn(
-        'group relative flex items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] transition-colors',
+        'group relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] transition-colors',
         isActive
           ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
           : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
@@ -258,29 +273,38 @@ const ThreadRow = memo(function ThreadRow({
         />
       )}
 
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        title={thread.title}
-      >
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          {modelDef?.iconPath ? (
-            <Image
-              src={modelDef.iconPath}
-              alt={modelDef.name}
-              width={13}
-              height={13}
-              className="size-3.5 shrink-0 opacity-85"
-            />
-          ) : (
-            <LoomaMark className="size-3.5 text-[var(--text-secondary)]" />
-          )}
-        </span>
-        <span className="truncate font-medium leading-tight">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              onClick={onSelect}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              title={thread.title}
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                {modelDef?.iconPath ? (
+                  <Image
+                    src={modelDef.iconPath}
+                    alt={modelDef.name}
+                    width={13}
+                    height={13}
+                    className="size-3.5 shrink-0 opacity-85"
+                  />
+                ) : (
+                  <LoomaMark className="size-3.5 text-[var(--text-secondary)]" />
+                )}
+              </span>
+              <span className="truncate font-medium leading-tight">
+                {thread.title}
+              </span>
+            </button>
+          }
+        />
+        <TooltipContent side="right" sideOffset={8} className="max-w-xs break-words">
           {thread.title}
-        </span>
-      </button>
+        </TooltipContent>
+      </Tooltip>
 
       {/* Idle Timestamp & Pin Marker */}
       <div
@@ -300,7 +324,7 @@ const ThreadRow = memo(function ThreadRow({
         <span>{relativeTime}</span>
       </div>
 
-      {/* Quick Actions on Hover: Pin, Inline Rename, Move (if >1 ws), Delete */}
+      {/* Hover Actions Menu */}
       <div
         className={cn(
           'shrink-0 items-center gap-0.5',
@@ -309,79 +333,107 @@ const ThreadRow = memo(function ThreadRow({
             : 'hidden group-focus-within:flex group-hover:flex'
         )}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={onTogglePin}
-          title={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
-          aria-label={thread.isPinned ? 'Unpin thread' : 'Pin thread'}
-          className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        >
-          {thread.isPinned ? (
-            <PinOff className="size-3" />
-          ) : (
-            <Pin className="size-3" />
-          )}
-        </Button>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={onStartRename}
-          title="Rename thread"
-          aria-label="Rename thread"
-          className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        >
-          <Pencil className="size-3" />
-        </Button>
-
-        {otherWorkspaces.length > 0 && (
-          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  title="Move to workspace"
-                  aria-label={`Move ${thread.title} to workspace`}
-                  className="size-5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                title="Thread actions"
+                aria-label={`Thread actions for ${thread.title}`}
+                className="size-6 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={onStartRename} className="gap-2 text-xs">
+              <Pencil className="size-3.5" />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onTogglePin} className="gap-2 text-xs">
+              {thread.isPinned ? (
+                <>
+                  <PinOff className="size-3.5" />
+                  Unpin
+                </>
+              ) : (
+                <>
+                  <Pin className="size-3.5" />
+                  Pin
+                </>
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onDuplicate} className="gap-2 text-xs">
+              <Copy className="size-3.5" />
+              Duplicate
+            </DropdownMenuItem>
+            {otherWorkspaces.length > 0 && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger className="gap-2 text-xs">
+                  <FolderInput className="size-3.5" />
+                  Move to Workspace
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-44">
+                  {otherWorkspaces.map((ws) => (
+                    <DropdownMenuItem
+                      key={ws.id}
+                      onClick={() => onMove(ws.id)}
+                      className="gap-2 text-xs"
+                    >
+                      <span
+                        className="size-2 rounded-[2px]"
+                        style={{ backgroundColor: ws.color }}
+                      />
+                      <span className="truncate">{ws.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger className="gap-2 text-xs">
+                <Download className="size-3.5" />
+                Export Thread
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-44">
+                <DropdownMenuItem
+                  onClick={() =>
+                    triggerThreadMarkdownExport({
+                      title: thread.title,
+                      messages,
+                    })
+                  }
+                  className="text-xs"
                 >
-                  <FolderInput className="size-3" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-                Move to workspace
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {otherWorkspaces.map((ws) => (
-                <DropdownMenuItem key={ws.id} onClick={() => onMove(ws.id)}>
-                  <span
-                    className="size-1.5 rounded-[2px]"
-                    style={{ backgroundColor: ws.color }}
-                  />
-                  <span className="truncate">{ws.name}</span>
+                  Markdown (.md)
                 </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={onDelete}
-          title="Delete thread"
-          aria-label={`Delete thread ${thread.title}`}
-          className="size-5 text-[var(--text-muted)] hover:text-destructive"
-        >
-          <Trash2 className="size-3" />
-        </Button>
+                <DropdownMenuItem
+                  onClick={() =>
+                    triggerThreadJsonExport({
+                      title: thread.title,
+                      threadId: thread.id,
+                      messages,
+                    })
+                  }
+                  className="text-xs"
+                >
+                  JSON (.json)
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={onDelete}
+              className="gap-2 text-xs text-destructive focus:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+              Delete (Trash)
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -403,6 +455,10 @@ const RailContent = memo(function RailContent({
     activeWorkspaceId,
     activeThreadId,
     threads,
+    trashedThreads,
+    messagesByThread,
+    artifactsById,
+    promptPresets,
     customModels,
     connectedProviders,
     isLeftRailCollapsed,
@@ -417,14 +473,23 @@ const RailContent = memo(function RailContent({
     renameThread,
     togglePinThread,
     moveThreadToWorkspace,
+    duplicateThread,
     deleteThread,
+    restoreTrashedThread,
+    permanentlyDeleteThread,
+    emptyTrash,
     startFeatureTour,
+    setShortcutsModalOpen,
   } = useWorkspaceStore(
     useShallow((s) => ({
       workspaces: s.workspaces,
       activeWorkspaceId: s.activeWorkspaceId,
       activeThreadId: s.activeThreadId,
       threads: s.threads,
+      trashedThreads: s.trashedThreads,
+      messagesByThread: s.messagesByThread,
+      artifactsById: s.artifactsById,
+      promptPresets: s.promptPresets,
       customModels: s.customModels,
       connectedProviders: s.connectedProviders,
       isLeftRailCollapsed: s.isLeftRailCollapsed,
@@ -439,16 +504,29 @@ const RailContent = memo(function RailContent({
       renameThread: s.renameThread,
       togglePinThread: s.togglePinThread,
       moveThreadToWorkspace: s.moveThreadToWorkspace,
+      duplicateThread: s.duplicateThread,
       deleteThread: s.deleteThread,
+      restoreTrashedThread: s.restoreTrashedThread,
+      permanentlyDeleteThread: s.permanentlyDeleteThread,
+      emptyTrash: s.emptyTrash,
       startFeatureTour: s.startFeatureTour,
+      setShortcutsModalOpen: s.setShortcutsModalOpen,
     }))
   );
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [filterModel, setFilterModel] = useState('all');
+  const [filterDate, setFilterDate] = useState<'all' | 'today' | '7d'>('all');
+  const [filterHasAttachment, setFilterHasAttachment] = useState(false);
+  const [filterHasArtifact, setFilterHasArtifact] = useState(false);
   const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
   const [presetsExpanded, setPresetsExpanded] = useState(true);
+  const [trashExpanded, setTrashExpanded] = useState(false);
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [variableModalPreset, setVariableModalPreset] =
+    useState<PromptPresetItem | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Workspace modal state
@@ -478,32 +556,94 @@ const RailContent = memo(function RailContent({
     return counts;
   }, [threads]);
 
+  const artifactThreadIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const art of Object.values(artifactsById)) {
+      if (art.threadId) set.add(art.threadId);
+    }
+    return set;
+  }, [artifactsById]);
+
+  const distinctThreadModels = useMemo(() => {
+    const ids = new Set<string>();
+    for (const t of threads) {
+      ids.add(resolveActiveModelId(t.activeModel));
+    }
+    return Array.from(ids);
+  }, [threads]);
+
   const visibleThreads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return threads
       .filter((t) =>
         showAllWorkspaces ? true : t.workspaceId === activeWorkspaceId
       )
-      .filter((t) => (!q ? true : t.title.toLowerCase().includes(q)))
-      .sort((a, b) => {
-        if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
-          return a.isPinned ? -1 : 1;
+      .filter((t) => {
+        if (filterModel !== 'all' && resolveActiveModelId(t.activeModel) !== filterModel) {
+          return false;
         }
-        return (
+        if (filterDate !== 'all') {
+          const ts = Date.parse(t.updatedAt);
+          if (Number.isFinite(ts)) {
+            const ageMs = nowMs - ts;
+            if (filterDate === 'today' && ageMs > 86_400_000) return false;
+            if (filterDate === '7d' && ageMs > 7 * 86_400_000) return false;
+          }
+        }
+        const msgs = messagesByThread[t.id] ?? [];
+        if (
+          filterHasAttachment &&
+          !msgs.some((m) => (m.attachments?.length ?? 0) > 0)
+        ) {
+          return false;
+        }
+        if (filterHasArtifact && !artifactThreadIds.has(t.id)) {
+          return false;
+        }
+        if (!q) return true;
+        if (t.title.toLowerCase().includes(q)) return true;
+        return msgs.some((m) => m.content.toLowerCase().includes(q));
+      })
+      .sort(
+        (a, b) =>
           new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-        );
-      });
-  }, [threads, showAllWorkspaces, activeWorkspaceId, searchQuery]);
+      );
+  }, [
+    threads,
+    showAllWorkspaces,
+    activeWorkspaceId,
+    filterModel,
+    filterDate,
+    filterHasAttachment,
+    filterHasArtifact,
+    searchQuery,
+    messagesByThread,
+    artifactThreadIds,
+    nowMs,
+  ]);
 
   const pinnedThreads = useMemo(
     () => visibleThreads.filter((t) => Boolean(t.isPinned)),
     [visibleThreads]
   );
 
-  const recentThreads = useMemo(
-    () => visibleThreads.filter((t) => !t.isPinned),
-    [visibleThreads]
-  );
+  const groupedRecentBuckets = useMemo(() => {
+    const nonPinned = visibleThreads.filter((t) => !t.isPinned);
+    const buckets: Record<DateGroupLabel, WorkspaceThread[]> = {
+      Today: [],
+      Yesterday: [],
+      'Last 7 Days': [],
+      Older: [],
+    };
+    for (const thread of nonPinned) {
+      buckets[getDateBucket(thread.updatedAt, nowMs)].push(thread);
+    }
+    return (
+      ['Today', 'Yesterday', 'Last 7 Days', 'Older'] as DateGroupLabel[]
+    )
+      .map((label) => ({ label, items: buckets[label] }))
+      .filter((group) => group.items.length > 0);
+  }, [visibleThreads, nowMs]);
 
   const handleNewThread = useCallback(() => {
     setActiveThreadId(null);
@@ -514,13 +654,18 @@ const RailContent = memo(function RailContent({
     onNavigate?.();
   }, [setActiveThreadId, setMode, pathname, router, onNavigate]);
 
-  // Global keyboard shortcuts (Cmd/Ctrl+N for new thread, Cmd/Ctrl+\ for rail toggle)
+  // Global keyboard shortcuts (Cmd/Ctrl+N, Cmd/Ctrl+\, Cmd/Ctrl+F)
   useEffect(() => {
     if (onNavigate) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
         toggleLeftRail();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
         return;
       }
       if (
@@ -546,14 +691,23 @@ const RailContent = memo(function RailContent({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleNewThread, onNavigate, toggleLeftRail]);
 
-  const handlePresetClick = (preset: PromptPreset) => {
+  const applyResolvedPreset = (resolvedPrompt: string, preset: PromptPresetItem) => {
     const draftKey = activeThreadId ?? 'new';
-    setDraft(draftKey, preset.prompt);
+    setDraft(draftKey, resolvedPrompt);
     setMode(preset.mode);
     if (pathname !== '/') {
       router.push('/');
     }
     onNavigate?.();
+  };
+
+  const handlePresetClick = (preset: PromptPresetItem) => {
+    const vars = extractTemplateVariables(preset.prompt);
+    if (vars.length > 0) {
+      setVariableModalPreset(preset);
+      return;
+    }
+    applyResolvedPreset(preset.prompt, preset);
   };
 
   const openCreateWsModal = () => {
@@ -595,6 +749,49 @@ const RailContent = memo(function RailContent({
   };
 
   const hasLiveApi = connectedProviders.length > 0;
+  const activeFilterCount =
+    (filterModel !== 'all' ? 1 : 0) +
+    (filterDate !== 'all' ? 1 : 0) +
+    (filterHasAttachment ? 1 : 0) +
+    (filterHasArtifact ? 1 : 0);
+
+  const renderThreadItem = (thread: WorkspaceThread) => (
+    <ThreadRow
+      key={thread.id}
+      thread={thread}
+      messages={messagesByThread[thread.id] ?? []}
+      isActive={thread.id === activeThreadId}
+      isRenaming={renamingThreadId === thread.id}
+      renameValue={renameValue}
+      nowMs={nowMs}
+      workspaces={workspaces}
+      customModels={customModels}
+      onSelect={() => {
+        setActiveThreadId(thread.id);
+        router.push(`/c/${thread.id}`);
+        onNavigate?.();
+      }}
+      onTogglePin={() => void togglePinThread(thread.id)}
+      onStartRename={() => {
+        setRenamingThreadId(thread.id);
+        setRenameValue(thread.title);
+      }}
+      onChangeRename={setRenameValue}
+      onConfirmRename={() => {
+        const next = renameValue.trim();
+        if (next) void renameThread(thread.id, next);
+        setRenamingThreadId(null);
+      }}
+      onCancelRename={() => setRenamingThreadId(null)}
+      onDuplicate={() => {
+        const newId = duplicateThread(thread.id);
+        if (newId) router.push(`/c/${newId}`);
+        onNavigate?.();
+      }}
+      onMove={(wsId) => void moveThreadToWorkspace(thread.id, wsId)}
+      onDelete={() => void deleteThread(thread.id)}
+    />
+  );
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--text-primary)]">
@@ -672,7 +869,7 @@ const RailContent = memo(function RailContent({
               'flex w-full items-center rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(20,20,19,0.14)] transition-all duration-150 hover:-translate-y-[0.5px] hover:bg-[var(--accent-primary-hover)] active:translate-y-0',
               collapsed
                 ? 'mx-auto size-9 justify-center p-0'
-                : 'h-9 justify-between px-3 text-[13px] font-medium'
+                : 'min-h-[40px] justify-between px-3 text-[13px] font-medium'
             )}
           >
             <span className="flex items-center gap-2">
@@ -691,146 +888,175 @@ const RailContent = memo(function RailContent({
       {/* Main Scrollable Navigation */}
       <ScrollArea className="min-h-0 flex-1">
         <div className={cn('space-y-4 py-2', collapsed ? 'px-2' : 'px-3.5')}>
-          {/* Section 1: WORKSPACES */}
+          {/* Section 1: WORKSPACE SWITCHER DROPDOWN */}
           <div>
-            {!collapsed && (
-              <div className="mb-1.5 flex items-center justify-between px-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Workspaces
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={openCreateWsModal}
-                  title="Create workspace"
-                  aria-label="Create workspace"
-                  className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                >
-                  <Plus className="size-3.5" />
-                </Button>
-              </div>
-            )}
-
-            <div className={cn('space-y-1', collapsed && 'flex flex-col items-center')}>
-              {workspaces.map((ws) => {
-                const isActive = ws.id === activeWorkspaceId;
-                const count = threadCountsByWorkspace[ws.id] ?? 0;
-
-                if (collapsed) {
-                  return (
-                    <RailTooltip
-                      key={ws.id}
-                      enabled
-                      label={`${ws.name} (${String(count).padStart(2, '0')})`}
-                    >
+            {collapsed ? (
+              <RailTooltip
+                enabled
+                label={`${activeWorkspace?.name ?? 'Workspace'} (${threadCountsByWorkspace[activeWorkspace?.id ?? ''] ?? 0})`}
+              >
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
                       <button
                         type="button"
+                        aria-label="Switch workspace"
+                        className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)]"
+                      >
+                        <span
+                          className="size-2.5 rounded-[2px]"
+                          style={{
+                            backgroundColor: activeWorkspace?.color ?? '#6366F1',
+                          }}
+                        />
+                      </button>
+                    }
+                  />
+                  <DropdownMenuContent side="right" className="w-52">
+                    <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {workspaces.map((ws) => (
+                      <DropdownMenuItem
+                        key={ws.id}
                         onClick={() => {
                           setActiveWorkspaceId(ws.id);
                           setActiveThreadId(null);
                           if (pathname !== '/') router.push('/');
                         }}
-                        title={ws.name}
-                        aria-label={ws.name}
-                        className={cn(
-                          'relative flex size-9 items-center justify-center rounded-md border transition-colors',
-                          isActive
-                            ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                            : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
-                        )}
+                        className="gap-2 text-xs"
                       >
                         <span
-                          className="size-2.5 rounded-[2px]"
+                          className="size-2 rounded-[2px]"
                           style={{ backgroundColor: ws.color }}
                         />
-                        {isActive && (
-                          <span className="absolute top-2 bottom-2 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]" />
-                        )}
-                      </button>
-                    </RailTooltip>
-                  );
-                }
-
-                return (
-                  <div
-                    key={ws.id}
-                    className={cn(
-                      'group relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors',
-                      isActive
-                        ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                        : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
+                        <span className="flex-1 truncate">{ws.name}</span>
+                        <span className="font-mono text-[10px] opacity-60">
+                          {threadCountsByWorkspace[ws.id] ?? 0}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </RailTooltip>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Workspaces
+                  </span>
+                  <div className="flex items-center gap-0.5">
+                    {activeWorkspace && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => openEditWsModal(activeWorkspace)}
+                        title={`Edit ${activeWorkspace.name}`}
+                        aria-label={`Edit workspace ${activeWorkspace.name}`}
+                        className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      >
+                        <Pencil className="size-3" />
+                      </Button>
                     )}
-                  >
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]"
-                      />
-                    )}
-
-                    <button
+                    <Button
                       type="button"
-                      onClick={() => {
-                        setActiveWorkspaceId(ws.id);
-                        setActiveThreadId(null);
-                        if (pathname !== '/') router.push('/');
-                        onNavigate?.();
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={openCreateWsModal}
+                      title="Create workspace"
+                      aria-label="Create workspace"
+                      className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                     >
-                      <span
-                        className="size-1.5 shrink-0 rounded-[2px]"
-                        style={{ backgroundColor: ws.color }}
-                      />
-                      <span className="truncate font-medium">{ws.name}</span>
-                    </button>
-
-                    {count > 0 && (
-                      <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)] ring-1 ring-[var(--border-hairline)] group-focus-within:hidden group-hover:hidden">
-                        {count}
-                      </span>
-                    )}
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Workspace options for ${ws.name}`}
-                            className="hidden size-5 shrink-0 text-[var(--text-muted)] group-focus-within:inline-flex group-hover:inline-flex hover:text-[var(--text-primary)]"
-                          >
-                            <MoreHorizontal className="size-3.5" />
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => openEditWsModal(ws)}>
-                          <Pencil className="size-3.5" />
-                          Edit workspace
-                        </DropdownMenuItem>
-                        {ws.id !== 'ws-general' && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onClick={() => void deleteWorkspace(ws.id)}
-                              className="text-destructive focus:text-destructive"
-                            >
-                              <Trash2 className="size-3.5" />
-                              Delete workspace
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      <Plus className="size-3.5" />
+                    </Button>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Workspace switcher"
+                        className="flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="size-2 shrink-0 rounded-[2px]"
+                            style={{
+                              backgroundColor:
+                                activeWorkspace?.color ?? '#6366F1',
+                            }}
+                          />
+                          <span className="truncate">
+                            {activeWorkspace?.name ?? 'General'}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)] ring-1 ring-[var(--border-hairline)]">
+                            {threadCountsByWorkspace[activeWorkspace?.id ?? ''] ?? 0}
+                          </span>
+                          <ChevronDown className="size-3.5 text-[var(--text-muted)]" />
+                        </span>
+                      </button>
+                    }
+                  />
+                  <DropdownMenuContent align="start" className="w-60">
+                    <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-muted)]">
+                      Switch Workspace
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {workspaces.map((ws) => {
+                      const isActive = ws.id === activeWorkspaceId;
+                      const count = threadCountsByWorkspace[ws.id] ?? 0;
+                      return (
+                        <DropdownMenuItem
+                          key={ws.id}
+                          onClick={() => {
+                            setActiveWorkspaceId(ws.id);
+                            setActiveThreadId(null);
+                            if (pathname !== '/') router.push('/');
+                            onNavigate?.();
+                          }}
+                          className="flex items-center gap-2 text-xs"
+                        >
+                          <span
+                            className="size-2 shrink-0 rounded-[2px]"
+                            style={{ backgroundColor: ws.color }}
+                          />
+                          <span className="flex-1 truncate font-medium">
+                            {ws.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                            {count}
+                          </span>
+                          {isActive && (
+                            <Check className="size-3.5 text-[var(--accent-primary)]" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={openCreateWsModal}
+                      className="gap-2 text-xs text-[var(--accent-primary)]"
+                    >
+                      <Plus className="size-3.5" />
+                      New Workspace
+                    </DropdownMenuItem>
+                    {activeWorkspace && activeWorkspace.id !== 'ws-general' && (
+                      <DropdownMenuItem
+                        onClick={() => void deleteWorkspace(activeWorkspace.id)}
+                        className="gap-2 text-xs text-destructive focus:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete “{activeWorkspace.name}”
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
           </div>
 
           {/* Section 2: THREADS (Expanded only) */}
@@ -840,26 +1066,40 @@ const RailContent = memo(function RailContent({
 
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Threads
-                    </span>
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Threads
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters((f) => !f)}
+                      aria-label="Toggle thread search filters"
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors',
+                        showFilters || activeFilterCount > 0
+                          ? 'bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <Filter className="size-2.5" />
+                      {activeFilterCount > 0 ? activeFilterCount : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllWorkspaces((v) => !v)}
+                      className={cn(
+                        'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                        showAllWorkspaces
+                          ? 'border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {showAllWorkspaces ? 'All Spaces' : 'Space'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllWorkspaces((v) => !v)}
-                    className={cn(
-                      'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
-                      showAllWorkspaces
-                        ? 'border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
-                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {showAllWorkspaces ? 'All Spaces' : 'Space'}
-                  </button>
                 </div>
 
-                {/* Recessed Search Input */}
+                {/* Full-Content Search Input */}
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                   <input
@@ -867,7 +1107,7 @@ const RailContent = memo(function RailContent({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search threads..."
+                    placeholder="Search titles & messages..."
                     aria-label="Search threads"
                     className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-9 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:outline-none"
                   />
@@ -893,20 +1133,87 @@ const RailContent = memo(function RailContent({
                   )}
                 </div>
 
+                {/* Expandable Thread Search Filters */}
+                {showFilters && (
+                  <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-2 text-[11px]">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        aria-label="Filter threads by model"
+                        value={filterModel}
+                        onChange={(e) => setFilterModel(e.target.value)}
+                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                      >
+                        <option value="all">All models</option>
+                        {distinctThreadModels.map((mId) => (
+                          <option key={mId} value={mId}>
+                            {getModelById(mId, customModels)?.name ?? mId}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Filter threads by date"
+                        value={filterDate}
+                        onChange={(e) =>
+                          setFilterDate(e.target.value as 'all' | 'today' | '7d')
+                        }
+                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                      >
+                        <option value="all">Any date</option>
+                        <option value="today">Last 24h</option>
+                        <option value="7d">Last 7 days</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setFilterHasAttachment((v) => !v)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                          filterHasAttachment
+                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        )}
+                      >
+                        <Paperclip className="size-2.5" />
+                        Attachment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterHasArtifact((v) => !v)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                          filterHasArtifact
+                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        )}
+                      >
+                        <FileCode2 className="size-2.5" />
+                        Artifact
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {visibleThreads.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-3.5 text-center">
                     <p className="text-[11px] text-[var(--text-secondary)]">
-                      {searchQuery
+                      {searchQuery || activeFilterCount > 0
                         ? 'No matching threads'
                         : `No sessions in ${activeWorkspace?.name ?? 'Workspace'}`}
                     </p>
-                    {searchQuery ? (
+                    {searchQuery || activeFilterCount > 0 ? (
                       <button
                         type="button"
-                        onClick={() => setSearchQuery('')}
+                        onClick={() => {
+                          setSearchQuery('');
+                          setFilterModel('all');
+                          setFilterDate('all');
+                          setFilterHasAttachment(false);
+                          setFilterHasArtifact(false);
+                        }}
                         className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
                       >
-                        Clear search
+                        Clear filters
                       </button>
                     ) : (
                       <button
@@ -926,80 +1233,81 @@ const RailContent = memo(function RailContent({
                         <div className="px-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                           Pinned
                         </div>
-                        {pinnedThreads.map((thread) => (
-                          <ThreadRow
-                            key={thread.id}
-                            thread={thread}
-                            isActive={thread.id === activeThreadId}
-                            isRenaming={renamingThreadId === thread.id}
-                            renameValue={renameValue}
-                            nowMs={nowMs}
-                            workspaces={workspaces}
-                            customModels={customModels}
-                            onSelect={() => {
-                              setActiveThreadId(thread.id);
-                              if (pathname !== '/') router.push('/');
-                              onNavigate?.();
-                            }}
-                            onTogglePin={() => void togglePinThread(thread.id)}
-                            onStartRename={() => {
-                              setRenamingThreadId(thread.id);
-                              setRenameValue(thread.title);
-                            }}
-                            onChangeRename={setRenameValue}
-                            onConfirmRename={() => {
-                              const next = renameValue.trim();
-                              if (next) void renameThread(thread.id, next);
-                              setRenamingThreadId(null);
-                            }}
-                            onCancelRename={() => setRenamingThreadId(null)}
-                            onMove={(wsId) =>
-                              void moveThreadToWorkspace(thread.id, wsId)
-                            }
-                            onDelete={() => void deleteThread(thread.id)}
-                          />
-                        ))}
+                        {pinnedThreads.map(renderThreadItem)}
                       </div>
                     )}
 
-                    {recentThreads.length > 0 && (
-                      <div className="space-y-0.5">
+                    {groupedRecentBuckets.map((bucket) => (
+                      <div key={bucket.label} className="space-y-0.5">
                         <div className="px-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                          Recent
+                          {bucket.label}
                         </div>
-                        {recentThreads.map((thread) => (
-                          <ThreadRow
-                            key={thread.id}
-                            thread={thread}
-                            isActive={thread.id === activeThreadId}
-                            isRenaming={renamingThreadId === thread.id}
-                            renameValue={renameValue}
-                            nowMs={nowMs}
-                            workspaces={workspaces}
-                            customModels={customModels}
-                            onSelect={() => {
-                              setActiveThreadId(thread.id);
-                              if (pathname !== '/') router.push('/');
-                              onNavigate?.();
-                            }}
-                            onTogglePin={() => void togglePinThread(thread.id)}
-                            onStartRename={() => {
-                              setRenamingThreadId(thread.id);
-                              setRenameValue(thread.title);
-                            }}
-                            onChangeRename={setRenameValue}
-                            onConfirmRename={() => {
-                              const next = renameValue.trim();
-                              if (next) void renameThread(thread.id, next);
-                              setRenamingThreadId(null);
-                            }}
-                            onCancelRename={() => setRenamingThreadId(null)}
-                            onMove={(wsId) =>
-                              void moveThreadToWorkspace(thread.id, wsId)
-                            }
-                            onDelete={() => void deleteThread(thread.id)}
-                          />
+                        {bucket.items.map(renderThreadItem)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Trash & Restore Drawer */}
+                {(trashedThreads ?? []).length > 0 && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setTrashExpanded((v) => !v)}
+                      className="flex w-full items-center justify-between rounded px-1 py-1 text-left font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <span className="flex items-center gap-1">
+                        <Trash2 className="size-3" />
+                        Trash ({trashedThreads.length})
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          'size-3 transition-transform',
+                          !trashExpanded && '-rotate-90'
+                        )}
+                      />
+                    </button>
+                    {trashExpanded && (
+                      <div className="mt-1 space-y-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
+                        {trashedThreads.map((entry) => (
+                          <div
+                            key={entry.thread.id}
+                            className="flex items-center justify-between gap-1 rounded px-1.5 py-1 text-[11px]"
+                          >
+                            <span className="truncate text-[var(--text-secondary)]">
+                              {entry.thread.title}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => restoreTrashedThread(entry.thread.id)}
+                                title="Restore thread"
+                                aria-label={`Restore ${entry.thread.title}`}
+                                className="rounded p-1 text-[var(--accent-primary)] hover:bg-[var(--bg-surface)]"
+                              >
+                                <RotateCcw className="size-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void permanentlyDeleteThread(entry.thread.id)
+                                }
+                                title="Delete permanently"
+                                aria-label={`Permanently delete ${entry.thread.title}`}
+                                className="rounded p-1 text-destructive hover:bg-[var(--bg-surface)]"
+                              >
+                                <X className="size-3" />
+                              </button>
+                            </div>
+                          </div>
                         ))}
+                        <button
+                          type="button"
+                          onClick={emptyTrash}
+                          className="w-full pt-0.5 text-center text-[10px] text-[var(--text-muted)] hover:text-destructive"
+                        >
+                          Empty Trash
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1010,28 +1318,36 @@ const RailContent = memo(function RailContent({
 
               {/* Section 3: Collapsible PROMPT PRESETS */}
               <div>
-                <button
-                  type="button"
-                  onClick={() => setPresetsExpanded((v) => !v)}
-                  aria-expanded={presetsExpanded}
-                  className="mb-1.5 flex w-full items-center justify-between px-1 text-left transition-colors hover:text-[var(--text-primary)]"
-                >
-                  <span className="flex items-center gap-1.5">
+                <div className="mb-1.5 flex items-center justify-between px-1">
+                  <button
+                    type="button"
+                    onClick={() => setPresetsExpanded((v) => !v)}
+                    aria-expanded={presetsExpanded}
+                    className="flex flex-1 items-center justify-between text-left transition-colors hover:text-[var(--text-primary)]"
+                  >
                     <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Prompt Presets
                     </span>
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      'size-3.5 text-[var(--text-muted)] transition-transform duration-150',
-                      !presetsExpanded && '-rotate-90'
-                    )}
-                  />
-                </button>
+                    <ChevronDown
+                      className={cn(
+                        'size-3.5 text-[var(--text-muted)] transition-transform duration-150',
+                        !presetsExpanded && '-rotate-90'
+                      )}
+                    />
+                  </button>
+                  <Link
+                    href="/settings?tab=general"
+                    title="Manage Prompt Presets"
+                    aria-label="Edit prompt presets in settings"
+                    className="ml-1.5 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <Pencil className="size-3" />
+                  </Link>
+                </div>
 
                 {presetsExpanded && (
                   <div className="space-y-1">
-                    {PROMPT_PRESETS.map((preset) => (
+                    {(promptPresets ?? []).map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
@@ -1074,7 +1390,7 @@ const RailContent = memo(function RailContent({
                 'flex items-center rounded-md text-[12.5px] transition-colors',
                 collapsed
                   ? 'mx-auto size-9 justify-center p-0'
-                  : 'gap-2.5 px-2.5 py-1.5',
+                  : 'min-h-[36px] gap-2.5 px-2.5 py-1.5',
                 pathname === '/studio'
                   ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
                   : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
@@ -1104,7 +1420,7 @@ const RailContent = memo(function RailContent({
                 'relative flex items-center rounded-md text-[12.5px] transition-colors',
                 collapsed
                   ? 'mx-auto size-9 justify-center p-0'
-                  : 'gap-2.5 px-2.5 py-1.5',
+                  : 'min-h-[36px] gap-2.5 px-2.5 py-1.5',
                 pathname === '/settings'
                   ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
                   : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
@@ -1131,26 +1447,48 @@ const RailContent = memo(function RailContent({
             </Link>
           </RailTooltip>
 
-          <RailTooltip enabled={collapsed} label="Feature Tour">
-            <button
-              type="button"
-              onClick={() => {
-                router.push('/');
-                startFeatureTour(0);
-                onNavigate?.();
-              }}
-              title="Feature Tour"
-              className={cn(
-                'flex items-center rounded-md text-[12.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
-                collapsed
-                  ? 'mx-auto size-9 justify-center p-0'
-                  : 'w-full gap-2.5 px-2.5 py-1.5'
-              )}
-            >
-              <HelpCircle className="size-4 shrink-0" strokeWidth={1.75} />
-              {!collapsed && <span>Feature Tour</span>}
-            </button>
-          </RailTooltip>
+          <div className="flex items-center gap-1">
+            <RailTooltip enabled={collapsed} label="Feature Tour">
+              <button
+                type="button"
+                onClick={() => {
+                  router.push('/');
+                  startFeatureTour(0);
+                  onNavigate?.();
+                }}
+                title="Feature Tour"
+                className={cn(
+                  'flex items-center rounded-md text-[12.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+                  collapsed
+                    ? 'mx-auto size-9 justify-center p-0'
+                    : 'min-h-[36px] flex-1 gap-2.5 px-2.5 py-1.5'
+                )}
+              >
+                <HelpCircle className="size-4 shrink-0" strokeWidth={1.75} />
+                {!collapsed && <span>Feature Tour</span>}
+              </button>
+            </RailTooltip>
+
+            {!collapsed && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={() => setShortcutsModalOpen(true)}
+                      aria-label="Keyboard shortcuts"
+                      title="Keyboard shortcuts (?)"
+                      className="flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    >
+                      <Keyboard className="size-3.5" />
+                      <kbd className="font-mono text-[10px]">?</kbd>
+                    </button>
+                  }
+                />
+                <TooltipContent side="right">Keyboard shortcuts (?)</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         </nav>
 
         {/* Compact Account Row */}
@@ -1207,7 +1545,7 @@ const RailContent = memo(function RailContent({
                         Sign in to Looma
                       </div>
                       <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                        Sync threads & keys
+                        Sync threads &amp; keys
                       </div>
                     </div>
                     <LogIn
@@ -1221,6 +1559,13 @@ const RailContent = memo(function RailContent({
           </Suspense>
         </div>
       </div>
+
+      {/* Parameterized Prompt Variables Modal */}
+      <PresetVariablesModal
+        preset={variableModalPreset}
+        onApply={applyResolvedPreset}
+        onClose={() => setVariableModalPreset(null)}
+      />
 
       {/* Create / Edit Workspace Dialog */}
       <Dialog open={wsModalOpen} onOpenChange={setWsModalOpen}>
@@ -1359,27 +1704,67 @@ function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
 }
 
 function LeftRailImpl() {
-  const { isLeftRailCollapsed, isMobileRailOpen, setMobileRailOpen } =
-    useWorkspaceStore(
-      useShallow((s) => ({
-        isLeftRailCollapsed: s.isLeftRailCollapsed,
-        isMobileRailOpen: s.isMobileRailOpen,
-        setMobileRailOpen: s.setMobileRailOpen,
-      }))
-    );
+  const {
+    isLeftRailCollapsed,
+    leftRailWidthPx,
+    isMobileRailOpen,
+    setMobileRailOpen,
+    setLeftRailWidthPx,
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      isLeftRailCollapsed: s.isLeftRailCollapsed,
+      leftRailWidthPx: s.leftRailWidthPx,
+      isMobileRailOpen: s.isMobileRailOpen,
+      setMobileRailOpen: s.setMobileRailOpen,
+      setLeftRailWidthPx: s.setLeftRailWidthPx,
+    }))
+  );
   const isCompactViewport = useMediaQuery('(max-width: 1023px)');
+
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = leftRailWidthPx || 264;
+
+      const onMove = (ev: PointerEvent) => {
+        setLeftRailWidthPx(startWidth + (ev.clientX - startX));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [leftRailWidthPx, setLeftRailWidthPx]
+  );
 
   return (
     <>
-      {/* Desktop Collapsible Rail */}
+      {/* Desktop Collapsible & Resizable Rail */}
       <aside
         aria-label="Workspace navigation"
+        style={
+          isLeftRailCollapsed
+            ? undefined
+            : { width: `${leftRailWidthPx || 264}px` }
+        }
         className={cn(
-          'hidden h-full shrink-0 border-r border-[var(--border-hairline)] transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] lg:block',
-          isLeftRailCollapsed ? 'w-[60px]' : 'w-[256px]'
+          'relative hidden h-full shrink-0 border-r border-[var(--border-hairline)] transition-[width] duration-150 lg:block',
+          isLeftRailCollapsed && 'w-[60px]'
         )}
       >
         <RailContent collapsed={isLeftRailCollapsed} />
+        {!isLeftRailCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onPointerDown={handleResizePointerDown}
+            className="absolute top-0 -right-1 bottom-0 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35"
+          />
+        )}
       </aside>
 
       {/* Mobile Drawer */}

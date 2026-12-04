@@ -18,6 +18,7 @@ import {
   PinOff,
   RefreshCw,
   Send,
+  Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
@@ -114,6 +115,7 @@ function MessageCardImpl({
     setMessageFeedback,
     switchMessageBranch,
     addPinnedContext,
+    addPromptPreset,
   } = useWorkspaceStore(
     useShallow((s) => ({
       customModels: s.customModels,
@@ -125,6 +127,7 @@ function MessageCardImpl({
       setMessageFeedback: s.setMessageFeedback,
       switchMessageBranch: s.switchMessageBranch,
       addPinnedContext: s.addPinnedContext,
+      addPromptPreset: s.addPromptPreset,
     }))
   );
 
@@ -187,6 +190,29 @@ function MessageCardImpl({
     await navigator.clipboard.writeText(visibleContent);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const handleSaveAsPreset = () => {
+    const raw = (visibleContent || message.content).trim();
+    if (!raw) return;
+    const title =
+      raw
+        .split('\n')[0]
+        ?.replace(/^#+\s*/, '')
+        .slice(0, 36) || 'Saved Prompt';
+    const slug =
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 14) || 'saved';
+    addPromptPreset({
+      title,
+      command: `/${slug}`,
+      mode: 'chat',
+      prompt: raw,
+    });
+    toast.success(`Saved preset "${title}" (/${slug})`);
   };
 
   const handleToggleSpeech = () => {
@@ -398,6 +424,25 @@ function MessageCardImpl({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
+                        onClick={handleSaveAsPreset}
+                        aria-label="Save message as preset"
+                        title="Save message as preset"
+                        className="size-6 text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                      >
+                        <Sparkles className="size-3" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="bottom">Save as preset</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
                         onClick={() => togglePinMessage(message.threadId, message.id)}
                         aria-label={message.isPinned ? 'Unpin message' : 'Pin message'}
                         title={message.isPinned ? 'Unpin message' : 'Pin message'}
@@ -561,11 +606,28 @@ function MessageCardImpl({
             </time>
           )}
 
-          {totalTokens > 0 && (
-            <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-              {totalTokens.toLocaleString()} tok · $
-              {message.tokenUsage!.estimatedCostUsd.toFixed(4)}
-            </span>
+          {totalTokens > 0 && message.tokenUsage && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    tabIndex={0}
+                    className="cursor-default rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)] transition-colors group-hover:bg-[var(--bg-subtle)] group-hover:text-[var(--text-primary)]"
+                  >
+                    {totalTokens.toLocaleString()} tok · $
+                    {message.tokenUsage.estimatedCostUsd.toFixed(4)}
+                  </span>
+                }
+              />
+              <TooltipContent side="bottom" className="font-mono text-[11px]">
+                In {message.tokenUsage.promptTokens.toLocaleString()} · Out{' '}
+                {message.tokenUsage.completionTokens.toLocaleString()}
+                {(message.tokenUsage.cachedTokens ?? 0) > 0
+                  ? ` · Cache ${message.tokenUsage.cachedTokens!.toLocaleString()}`
+                  : ''}{' '}
+                · Cost ${message.tokenUsage.estimatedCostUsd.toFixed(6)}
+              </TooltipContent>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -808,6 +870,27 @@ function MessageCardImpl({
             <TooltipContent side="bottom">
               Save into persistent Pinned Context
             </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={!visibleContent}
+                  onClick={handleSaveAsPreset}
+                  aria-label="Save message as preset"
+                  title="Save message as preset"
+                  className="h-7 gap-1 px-2 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                >
+                  <Sparkles className="size-3 text-[var(--accent-primary)]" />
+                  <span className="hidden md:inline">Save Preset</span>
+                </Button>
+              }
+            />
+            <TooltipContent side="bottom">Save as reusable preset</TooltipContent>
           </Tooltip>
 
           <Tooltip>

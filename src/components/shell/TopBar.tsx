@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, Suspense, useMemo, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Show,
@@ -10,8 +11,10 @@ import {
 } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import {
+  BarChart3,
   Columns2,
   Cpu,
+  Keyboard,
   Layers,
   Menu,
   MessageSquare,
@@ -20,6 +23,7 @@ import {
   PanelRightOpen,
   RotateCcw,
   Search,
+  ShieldAlert,
   Sun,
   Video,
 } from 'lucide-react';
@@ -117,19 +121,23 @@ function TopBarImpl() {
     isCanvasOpen,
     artifactsById,
     activeThreadId,
+    threads,
     messagesByThread,
     sessionTokens,
     sessionInputTokens,
     sessionOutputTokens,
+    sessionCachedTokens,
     sessionCostUsd,
     sessionUsageByModel,
     routingLogs,
+    privacyMode,
     compressThreadContextNow,
     resetSessionUsage,
     setMode,
     setMobileRailOpen,
     toggleCanvas,
     setCommandPaletteOpen,
+    setShortcutsModalOpen,
   } = useWorkspaceStore(
     useShallow((s) => ({
       activeModel: s.activeModel,
@@ -139,19 +147,23 @@ function TopBarImpl() {
       isCanvasOpen: s.isCanvasOpen,
       artifactsById: s.artifactsById,
       activeThreadId: s.activeThreadId,
+      threads: s.threads,
       messagesByThread: s.messagesByThread,
       sessionTokens: s.sessionTokens,
       sessionInputTokens: s.sessionInputTokens,
       sessionOutputTokens: s.sessionOutputTokens,
+      sessionCachedTokens: s.sessionCachedTokens,
       sessionCostUsd: s.sessionCostUsd,
       sessionUsageByModel: s.sessionUsageByModel,
       routingLogs: s.routingLogs,
+      privacyMode: s.privacyMode,
       compressThreadContextNow: s.compressThreadContextNow,
       resetSessionUsage: s.resetSessionUsage,
       setMode: s.setMode,
       setMobileRailOpen: s.setMobileRailOpen,
       toggleCanvas: s.toggleCanvas,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
+      setShortcutsModalOpen: s.setShortcutsModalOpen,
     }))
   );
 
@@ -168,6 +180,7 @@ function TopBarImpl() {
   const safeSessionTokens = toFinite(sessionTokens, 0);
   const safeInputTokens = toFinite(sessionInputTokens, 0);
   const safeOutputTokens = toFinite(sessionOutputTokens, 0);
+  const safeCachedTokens = toFinite(sessionCachedTokens, 0);
   const safeCostUsd = toFinite(sessionCostUsd, 0);
   const safeContextWindow = Math.max(
     4096,
@@ -208,6 +221,50 @@ function TopBarImpl() {
     100,
     Math.round((activeThreadEstimatedTokens / safeContextWindow) * 100)
   );
+  const hasVisibleUsage =
+    safeSessionTokens > 0 || safeCostUsd > 0 || activeThreadEstimatedTokens > 0;
+
+  const estimatedFreedTokens = useMemo(() => {
+    if (activeThreadMessages.length <= 2) return 0;
+    const earlierTokens = activeThreadMessages.slice(0, -2).reduce((sum, m) => {
+      if (m.tokenUsage) {
+        return (
+          sum +
+          toFinite(m.tokenUsage.promptTokens, 0) +
+          toFinite(m.tokenUsage.completionTokens, 0)
+        );
+      }
+      return sum + Math.max(8, Math.ceil((m.content?.length ?? 0) / 4));
+    }, 0);
+    return Math.max(0, Math.round(earlierTokens * 0.72));
+  }, [activeThreadMessages]);
+
+  const threadUsageBreakdown = useMemo(() => {
+    if (!messagesByThread) return [];
+    const titleById = new Map((threads ?? []).map((t) => [t.id, t.title]));
+    return Object.entries(messagesByThread)
+      .map(([tId, list]) => {
+        let tokens = 0;
+        let cost = 0;
+        for (const msg of list) {
+          if (msg.tokenUsage) {
+            tokens +=
+              toFinite(msg.tokenUsage.promptTokens, 0) +
+              toFinite(msg.tokenUsage.completionTokens, 0);
+            cost += toFinite(msg.tokenUsage.estimatedCostUsd, 0);
+          }
+        }
+        return {
+          threadId: tId,
+          title: titleById.get(tId) ?? 'Conversation',
+          tokens,
+          cost,
+        };
+      })
+      .filter((row) => row.tokens > 0)
+      .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens)
+      .slice(0, 4);
+  }, [messagesByThread, threads]);
 
   const hasArtifacts = Object.keys(artifactsById).length > 0;
   const activeModeIdx = Math.max(
@@ -324,7 +381,39 @@ function TopBarImpl() {
           </TooltipContent>
         </Tooltip>
 
-        {/* Interactive Session Telemetry Pill */}
+        {privacyMode && (
+          <Link
+            href="/settings?tab=privacy"
+            title="Privacy Mode active — history is not saved"
+            className="hidden items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 md:inline-flex"
+          >
+            <ShieldAlert className="size-3" />
+            <span>Privacy Mode</span>
+          </Link>
+        )}
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setShortcutsModalOpen(true)}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+                className="hidden size-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:inline-flex"
+              >
+                <Keyboard className="size-3.5" />
+              </Button>
+            }
+          />
+          <TooltipContent side="bottom" sideOffset={6}>
+            Keyboard Shortcuts (?)
+          </TooltipContent>
+        </Tooltip>
+
+        {/* Interactive Session Telemetry Pill — hidden until actual usage */}
+        {hasVisibleUsage && (
         <Popover>
           <PopoverTrigger
             render={
@@ -350,7 +439,7 @@ function TopBarImpl() {
             <span>${safeCostUsd.toFixed(4)}</span>
           </PopoverTrigger>
 
-          <PopoverContent className="w-80 p-3.5" align="end">
+          <PopoverContent className="w-88 p-3.5" align="end">
             <LocalErrorBoundary title="Usage HUD Fallback">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -369,7 +458,7 @@ function TopBarImpl() {
                 </Button>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 text-center text-[11px]">
+              <div className="mt-2.5 grid grid-cols-4 gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 text-center text-[11px]">
                 <div>
                   <div className="text-[var(--text-muted)]">Input</div>
                   <div className="font-mono font-semibold tabular-nums">
@@ -380,6 +469,12 @@ function TopBarImpl() {
                   <div className="text-[var(--text-muted)]">Output</div>
                   <div className="font-mono font-semibold tabular-nums">
                     {safeOutputTokens.toLocaleString()}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--text-muted)]">Cached</div>
+                  <div className="font-mono font-semibold tabular-nums">
+                    {safeCachedTokens.toLocaleString()}
                   </div>
                 </div>
                 <div>
@@ -421,6 +516,7 @@ function TopBarImpl() {
                   {safeModelUsageList.map((entry) => {
                     const entryIn = toFinite(entry.inputTokens, 0);
                     const entryOut = toFinite(entry.outputTokens, 0);
+                    const entryCache = toFinite(entry.cachedTokens, 0);
                     const entryCost = toFinite(entry.costUsd, 0);
                     const resolvedEntryId = resolveActiveModelId(entry.modelId);
                     return (
@@ -433,12 +529,34 @@ function TopBarImpl() {
                             entry.modelId}
                         </span>
                         <span className="font-mono tabular-nums text-[var(--text-muted)]">
-                          {(entryIn + entryOut).toLocaleString()} · $
+                          {(entryIn + entryOut).toLocaleString()}
+                          {entryCache > 0 ? ` (${entryCache}c)` : ''} · $
                           {entryCost.toFixed(4)}
                         </span>
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {threadUsageBreakdown.length > 0 && (
+                <div className="mt-2.5 space-y-1 border-t border-[var(--border-hairline)] pt-2">
+                  <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    By Thread
+                  </div>
+                  {threadUsageBreakdown.map((t) => (
+                    <div
+                      key={t.threadId}
+                      className="flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="truncate text-[var(--text-secondary)]">
+                        {t.title}
+                      </span>
+                      <span className="shrink-0 font-mono tabular-nums text-[var(--text-muted)]">
+                        {t.tokens.toLocaleString()} · ${t.cost.toFixed(4)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -464,14 +582,30 @@ function TopBarImpl() {
                 onClick={() =>
                   activeThreadId && void compressThreadContextNow(activeThreadId)
                 }
-                className="mt-3 w-full gap-1.5 border-[var(--border-hairline)] text-xs"
+                className="mt-3 w-full justify-between gap-1.5 border-[var(--border-hairline)] text-xs"
               >
-                <Layers className="size-3.5 text-[var(--accent-primary)]" />
-                Compress Context Ledger
+                <span className="flex items-center gap-1.5">
+                  <Layers className="size-3.5 text-[var(--accent-primary)]" />
+                  Summarize earlier messages
+                </span>
+                {estimatedFreedTokens > 0 && (
+                  <span className="font-mono text-[10px] text-[var(--status-live)]">
+                    frees ~{estimatedFreedTokens.toLocaleString()} tok
+                  </span>
+                )}
               </Button>
+
+              <Link
+                href="/settings?tab=usage"
+                className="mt-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+              >
+                <BarChart3 className="size-3" />
+                Open Usage Dashboard
+              </Link>
             </LocalErrorBoundary>
           </PopoverContent>
         </Popover>
+        )}
 
         <ThemeToggleButton />
 

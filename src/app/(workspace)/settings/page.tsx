@@ -1,21 +1,27 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
   Activity,
   CheckCircle2,
   Compass,
+  Database,
+  Download,
   ExternalLink,
+  Keyboard,
   KeyRound,
   Loader2,
+  Lock,
   Moon,
   Palette,
   Plug,
   Plus,
   RefreshCw,
+  Search,
   Server,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -33,8 +39,31 @@ import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PromptPresetsManager } from '@/components/settings/PromptPresetsManager';
+import { UsageDashboardTab } from '@/components/settings/UsageDashboardTab';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ApiKeyProvider } from '@/types/database';
+
+type SettingsTabId =
+  | 'general'
+  | 'models'
+  | 'keys'
+  | 'appearance'
+  | 'usage'
+  | 'data'
+  | 'privacy'
+  | 'shortcuts';
+
+const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; keywords: string }> = [
+  { id: 'general', label: 'General', keywords: 'health database presets prompt slash tour' },
+  { id: 'models', label: 'Models', keywords: 'default orchestrator custom ollama openrouter live' },
+  { id: 'keys', label: 'Keys', keywords: 'api byok aes-256-gcm gemini openai anthropic kling tavily' },
+  { id: 'appearance', label: 'Appearance', keywords: 'dark light theme ambient motion reduced' },
+  { id: 'usage', label: 'Usage', keywords: 'cost tokens daily monthly spend budget alert csv' },
+  { id: 'data', label: 'Data', keywords: 'export json delete clear backup reset' },
+  { id: 'privacy', label: 'Privacy', keywords: 'privacy mode ephemeral incognito history retention' },
+  { id: 'shortcuts', label: 'Shortcuts', keywords: 'keyboard hotkeys cmd k n f ?' },
+];
 
 interface HealthResponse {
   ok: boolean;
@@ -111,15 +140,39 @@ const PROVIDERS: Array<{
 
 const emptySubscribe = () => () => {};
 
-export default function SettingsPage() {
+function subscribeReducedMotion(cb: () => void) {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mq.addEventListener('change', cb);
+  return () => mq.removeEventListener('change', cb);
+}
+
+function SettingsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
     () => false
   );
+  const prefersReducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    () => false
+  );
   const isDark = mounted ? resolvedTheme !== 'light' : true;
+
+  const initialTabParam = searchParams.get('tab') as SettingsTabId | null;
+  const [selectedTab, setSelectedTab] = useState<SettingsTabId>(
+    SETTINGS_TABS.some((t) => t.id === initialTabParam)
+      ? initialTabParam!
+      : 'general'
+  );
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const {
     activeModel,
@@ -128,6 +181,11 @@ export default function SettingsPage() {
     setOrchestratorModel,
     ambientMotion,
     setAmbientMotion,
+    privacyMode,
+    setPrivacyMode,
+    clearAllWorkspaceData,
+    setShortcutsModalOpen,
+    rateLimitedUntilByProvider,
     customProviders,
     customModels,
     liveFetchedModels,
@@ -146,6 +204,7 @@ export default function SettingsPage() {
   const [testResults, setTestResults] = useState<
     Record<string, TestConnectionResult>
   >({});
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Custom Provider Form State
   const [providerName, setProviderName] = useState('');
@@ -236,6 +295,7 @@ export default function SettingsPage() {
       }
       setSavedKeys((prev) => ({ ...prev, [provider]: data.key! }));
       setKeyInputs((prev) => ({ ...prev, [provider]: '' }));
+      setNowMs(Date.now());
       await refreshModelsAndProviders();
       if (
         provider === 'gemini' ||
@@ -284,6 +344,7 @@ export default function SettingsPage() {
 
   const handleTestProvider = async (provider: ApiKeyProvider) => {
     setTestingProvider(provider);
+    setNowMs(Date.now());
     try {
       const rawApiKey = (keyInputs[provider] ?? '').trim() || undefined;
       const res = await fetch('/api/providers/test', {
@@ -425,6 +486,31 @@ export default function SettingsPage() {
     }
   };
 
+  const handleExportAllData = () => {
+    const s = useWorkspaceStore.getState();
+    const exportObj = {
+      exportedAt: new Date().toISOString(),
+      workspaces: s.workspaces,
+      threads: s.threads,
+      messagesByThread: s.messagesByThread,
+      artifactsById: s.artifactsById,
+      promptPresets: s.promptPresets,
+      compareVotes: s.compareVotes,
+      routingLogs: s.routingLogs,
+      usageEvents: s.usageEvents,
+    };
+    const blob = new Blob([JSON.stringify(exportObj, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `looma-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success('Exported complete workspace backup (.json)');
+  };
+
   const chatSelectableModels = [
     ...MODEL_CATALOG.filter((m) => m.modes.includes('chat')),
     ...customModels.map((cm) => ({
@@ -461,16 +547,32 @@ export default function SettingsPage() {
     liveFetchedModels
   );
 
+  const matchingTabs = useMemo(() => {
+    const q = settingsSearch.trim().toLowerCase();
+    if (!q) return new Set<SettingsTabId>([selectedTab]);
+    const matched = new Set<SettingsTabId>();
+    for (const t of SETTINGS_TABS) {
+      if (
+        t.label.toLowerCase().includes(q) ||
+        t.keywords.toLowerCase().includes(q)
+      ) {
+        matched.add(t.id);
+      }
+    }
+    return matched.size > 0 ? matched : new Set<SettingsTabId>(SETTINGS_TABS.map((t) => t.id));
+  }, [settingsSearch, selectedTab]);
+
+  const showSection = (tabId: SettingsTabId) => matchingTabs.has(tabId);
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
-            Workspace Settings & BYOK
+            Workspace Settings &amp; BYOK
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage default models, live model discovery, theme mode, and
-            AES-256-GCM encrypted BYOK keys.
+            Manage keys, models, prompt presets, spend budgets, privacy, and shortcuts.
           </p>
         </div>
 
@@ -489,626 +591,957 @@ export default function SettingsPage() {
         </Button>
       </div>
 
-      {/* Health Status Card */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <Activity className="size-4 text-[var(--accent-primary)]" />
-            <div>
-              <h2 className="text-sm font-semibold">System & Database Health</h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Live verification from <code>/api/health</code>
-              </p>
-            </div>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={checkHealth}
-            disabled={checking}
-            className="gap-1.5 border-[var(--border-hairline)] text-xs"
-          >
-            <RefreshCw
-              className={`size-3.5 ${checking ? 'animate-spin' : ''}`}
-            />
-            Re-check
-          </Button>
+      {/* Search + Navigation Tabs */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--text-muted)]" />
+          <Input
+            value={settingsSearch}
+            onChange={(e) => setSettingsSearch(e.target.value)}
+            placeholder="Search settings (e.g., AES-256, budget, privacy, presets, motion)..."
+            aria-label="Search settings"
+            className="h-9 bg-[var(--bg-surface)] pl-9 text-xs"
+          />
         </div>
 
-        {health && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3 text-xs">
-            <CheckCircle2
-              className="size-4"
-              style={{ color: 'var(--status-live)' }}
-            />
-            <span className="font-medium capitalize">{health.status}</span>
-            <Badge variant="secondary" className="font-mono text-[10px]">
-              db: {health.database}
-            </Badge>
-            <Badge variant="outline" className="font-mono text-[10px]">
-              mode: {health.mode}
-            </Badge>
-            <span className="text-[var(--text-secondary)]">{health.message}</span>
-          </div>
-        )}
-      </section>
-
-      {/* Strict Light Mode & Dark Mode + Coordinate Motion */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-        <div className="mb-3 flex items-center gap-2">
-          <Palette className="size-4 text-[var(--accent-primary)]" />
-          <h2 className="text-sm font-semibold">
-            Studio Appearance & Background Motion
-          </h2>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTheme('dark')}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
-                isDark
-                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <Moon className="size-3.5 text-[var(--accent-primary)]" />
-              <span>Dark Mode · Obsidian Studio</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme('light')}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
-                !isDark
-                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <Sun className="size-3.5 text-[var(--accent-primary)]" />
-              <span>Light Mode · Warm Studio Paper</span>
-            </button>
-          </div>
-
-          <Button
-            type="button"
-            variant={ambientMotion ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={() => setAmbientMotion(!ambientMotion)}
-            className="gap-1.5 border-[var(--border-hairline)] text-xs"
-          >
-            <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
-            Kinetic Grid Sweep: {ambientMotion ? 'On' : 'Off'}
-          </Button>
-        </div>
-      </section>
-
-      {/* Default Model Selector + Live Model Fetch */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold">
-              Default Active Model & Live Catalog
-            </h2>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={fetchingLive}
-            onClick={() => void handleFetchLiveModels()}
-            className="h-7 gap-1.5 text-xs"
-          >
-            <RefreshCw
-              className={cn('size-3', fetchingLive && 'animate-spin')}
-            />
-            Fetch Live Models
-          </Button>
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          {chatSelectableModels.map((model) => (
-            <button
-              key={model.id}
-              type="button"
-              onClick={() => setActiveModel(model.id)}
-              className={`flex items-center justify-between rounded-xl border p-3 text-left text-sm transition-colors ${
-                activeModel === model.id
-                  ? 'border-primary bg-primary/5'
-                  : 'border-border hover:bg-muted/40'
-              }`}
-            >
-              <div>
-                <div className="font-medium">{model.name}</div>
-                <div className="text-xs text-muted-foreground">
-                  {model.provider} · <code>{model.id}</code>
-                </div>
-              </div>
-              {activeModel === model.id && (
-                <Badge variant="default" className="text-[10px]">
-                  Active
-                </Badge>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {liveFetchedModels.length > 0 && (
-          <div className="mt-4 rounded-xl border border-border bg-background/50 p-3">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Available Live Models ({liveFetchedModels.length}) — click to select
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {liveFetchedModels.slice(0, 24).map((lm) => {
-                const isSelected = activeModel === lm.id;
-                return (
-                  <button
-                    key={`${lm.provider}:${lm.id}`}
-                    type="button"
-                    onClick={() => {
-                      setActiveModel(lm.id);
-                      toast.success(`Switched active model to ${lm.name}`);
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors',
-                      isSelected
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-border hover:border-primary/60 hover:bg-muted/50'
-                    )}
-                  >
-                    <span>{lm.id}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Orchestration Layer Model Configuration */}
-      <section
-        id="orchestrator"
-        className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="size-4 text-[var(--accent-primary)]" />
-            <div>
-              <h2 className="text-sm font-semibold">
-                Orchestration Layer Model
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Powers ultra-fast Smart Auto-Route classification, Context Handoff
-                compression, Split-Compare synthesis, Prompt Enhancement, and
-                Auto-Titling.
-              </p>
-            </div>
-          </div>
-          <Badge variant="secondary" className="font-mono text-[10px]">
-            Active: {activeOrchestratorDef?.name ?? resolvedOrchestratorId}
-          </Badge>
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-3">
-          {RECOMMENDED_ORCHESTRATOR_MODEL_IDS.map((recId) => {
-            const def = getModelById(recId);
-            if (!def) return null;
-            const selected = resolvedOrchestratorId === def.id;
+        <nav
+          role="tablist"
+          aria-label="Settings sections"
+          className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-1"
+        >
+          {SETTINGS_TABS.map((tab) => {
+            const active = selectedTab === tab.id && !settingsSearch.trim();
             return (
               <button
-                key={def.id}
+                key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
-                  setOrchestratorModel(def.id);
-                  toast.success(`Orchestration model set to ${def.name}`);
+                  setSettingsSearch('');
+                  setSelectedTab(tab.id);
                 }}
                 className={cn(
-                  'flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors',
-                  selected
-                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
-                    : 'border-border hover:bg-muted/40'
+                  'min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--border-hairline)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold">{def.name}</span>
-                  {selected && (
-                    <Badge variant="default" className="text-[9px]">
-                      Selected
-                    </Badge>
-                  )}
-                </div>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  {def.id}
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  Recommended · {def.provider}
-                </span>
+                {tab.label}
               </button>
             );
           })}
-        </div>
+        </nav>
+      </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/50 p-3">
-          <label
-            htmlFor="orchestrator-model-select"
-            className="text-xs font-medium text-[var(--text-secondary)]"
-          >
-            Or choose any built-in, custom, or live-discovered model:
-          </label>
-          <select
-            id="orchestrator-model-select"
-            value={resolvedOrchestratorId}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setOrchestratorModel(nextId);
-              const nextDef = getModelById(nextId, customModels, liveFetchedModels);
-              toast.success(
-                `Orchestration model set to ${nextDef?.name ?? nextId}`
-              );
-            }}
-            className="h-8 min-w-[220px] rounded-md border border-border bg-background px-2.5 text-xs"
-          >
-            {allOrchestratorOptions.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.name} ({opt.provider})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <p className="mt-2.5 text-[11px] text-muted-foreground">
-          Automatically falls back to your active or working configured model if
-          the selected orchestrator provider has no saved API key.
-        </p>
-      </section>
-
-      {/* BYOK Provider Vault with Direct Get API Key Links & Test Connection */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
-        <div className="mb-3 flex items-center gap-2">
-          <KeyRound className="size-4 text-primary" />
-          <h2 className="text-sm font-semibold">
-            BYOK Provider Vault (AES-256-GCM)
-          </h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {PROVIDERS.map((provider) => {
-            const saved = savedKeys[provider.id];
-            const isSaving = savingProvider === provider.id;
-            const isTesting = testingProvider === provider.id;
-            const testResult = testResults[provider.id];
-
-            return (
-              <div
-                key={provider.id}
-                className="flex flex-col gap-2 rounded-xl border border-border bg-background/50 p-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{provider.label}</span>
-                  <div className="flex items-center gap-1.5">
-                    {saved ? (
-                      <Badge
-                        variant="secondary"
-                        className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400"
-                      >
-                        BYOK {saved.keyHint}
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-[10px]">
-                        Platform Fallback
-                      </Badge>
-                    )}
-                  </div>
+      {/* GENERAL TAB: System Health & Editable Prompt Presets */}
+      {showSection('general') && (
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <Activity className="size-4 text-[var(--accent-primary)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">
+                    System &amp; Database Health
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Live verification from <code>/api/health</code>
+                  </p>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                  <span className="leading-snug">{provider.guide}</span>
-                  <a
-                    href={provider.keyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
-                  >
-                    <span>Get API Key</span>
-                    <ExternalLink className="size-3" />
-                  </a>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    type="password"
-                    value={keyInputs[provider.id] ?? ''}
-                    onChange={(e) =>
-                      setKeyInputs((prev) => ({
-                        ...prev,
-                        [provider.id]: e.target.value,
-                      }))
-                    }
-                    placeholder={provider.placeholder}
-                    aria-label={`${provider.label} API key`}
-                    className="h-8 font-mono text-xs"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isSaving || !(keyInputs[provider.id] ?? '').trim()}
-                    onClick={() => void handleSaveKey(provider.id)}
-                    className="h-8 shrink-0 px-2.5 text-xs"
-                  >
-                    {isSaving ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      'Save'
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isTesting}
-                    onClick={() => void handleTestProvider(provider.id)}
-                    title={`Test ${provider.label} connection`}
-                    className="h-8 shrink-0 gap-1 px-2 text-xs"
-                  >
-                    {isTesting ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <Plug className="size-3" />
-                    )}
-                    <span>Test</span>
-                  </Button>
-                  {saved && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={isSaving}
-                      onClick={() => void handleDeleteKey(provider.id)}
-                      aria-label={`Delete ${provider.label} key`}
-                      className="text-destructive hover:text-destructive"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  )}
-                </div>
-
-                {testResult && (
-                  <div
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px]',
-                      testResult.ok
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
-                        : 'bg-destructive/10 text-destructive'
-                    )}
-                  >
-                    {testResult.ok ? (
-                      <CheckCircle2 className="size-3 shrink-0" />
-                    ) : (
-                      <XCircle className="size-3 shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {testResult.ok
-                        ? `Connected (${testResult.latencyMs}ms)`
-                        : testResult.message}
-                    </span>
-                  </div>
-                )}
               </div>
-            );
-          })}
-        </div>
-      </section>
 
-      {/* Custom OpenAI-Compatible Providers & Models Builder */}
-      <section
-        id="custom-models"
-        className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
-      >
-        <div className="mb-1 flex items-center gap-2">
-          <Server className="size-4 text-primary" />
-          <h2 className="text-sm font-semibold">
-            Custom OpenAI-Compatible Providers & Models
-          </h2>
-        </div>
-        <p className="mb-4 text-xs text-muted-foreground">
-          Connect Groq, DeepSeek, Together, Fireworks, OpenRouter custom slugs,
-          or local Ollama (<code>http://localhost:11434/v1</code>).
-        </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={checkHealth}
+                disabled={checking}
+                className="gap-1.5 border-[var(--border-hairline)] text-xs"
+              >
+                <RefreshCw
+                  className={`size-3.5 ${checking ? 'animate-spin' : ''}`}
+                />
+                Re-check
+              </Button>
+            </div>
 
-        <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4 sm:grid-cols-2">
-          <Input
-            value={providerName}
-            onChange={(e) => setProviderName(e.target.value)}
-            placeholder="Provider Name (e.g. Groq, Local Ollama)"
-            className="h-8 text-xs"
-          />
-          <Input
-            value={providerBaseUrl}
-            onChange={(e) => setProviderBaseUrl(e.target.value)}
-            placeholder="Base URL (e.g. https://api.groq.com/openai/v1)"
-            className="h-8 font-mono text-xs"
-          />
-          <Input
-            type="password"
-            value={providerApiKey}
-            onChange={(e) => setProviderApiKey(e.target.value)}
-            placeholder="API Key (optional for localhost Ollama)"
-            className="h-8 font-mono text-xs"
-          />
-          <div className="flex gap-1.5">
-            <Input
-              value={initialModelSlug}
-              onChange={(e) => setInitialModelSlug(e.target.value)}
-              placeholder="Model Slug (e.g. llama-3.3-70b-versatile)"
-              className="h-8 font-mono text-xs"
-            />
-            <Input
-              value={initialModelName}
-              onChange={(e) => setInitialModelName(e.target.value)}
-              placeholder="Label"
-              className="h-8 w-28 text-xs"
-            />
+            {health && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3 text-xs">
+                <CheckCircle2
+                  className="size-4"
+                  style={{ color: 'var(--status-live)' }}
+                />
+                <span className="font-medium capitalize">{health.status}</span>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  db: {health.database}
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  mode: {health.mode}
+                </Badge>
+                <span className="text-[var(--text-secondary)]">
+                  {health.message}
+                </span>
+              </div>
+            )}
+          </section>
+
+          <section
+            id="presets"
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
+          >
+            <div className="mb-3">
+              <h2 className="text-sm font-semibold">
+                Prompt Presets &amp; Slash Templates
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Create reusable prompts with custom slash commands and interactive{' '}
+                <code>{'{{variable}}'}</code> placeholders.
+              </p>
+            </div>
+            <PromptPresetsManager />
+          </section>
+        </div>
+      )}
+
+      {/* APPEARANCE TAB */}
+      {showSection('appearance') && (
+        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <div className="flex items-center gap-2">
+            <Palette className="size-4 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-semibold">
+              Appearance &amp; Ambient Motion
+            </h2>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                  isDark
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                <Moon className="size-3.5 text-[var(--accent-primary)]" />
+                <span>Dark Mode · Obsidian Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                  !isDark
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                <Sun className="size-3.5 text-[var(--accent-primary)]" />
+                <span>Light Mode · Warm Studio Paper</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <div className="text-xs font-medium">
+                  Ambient Background Motion
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {prefersReducedMotion
+                    ? 'Paused automatically (OS prefers-reduced-motion)'
+                    : 'Soft CSS motion grid behind workspace'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ambientMotion && !prefersReducedMotion}
+                aria-label="Toggle ambient background motion"
+                onClick={() => setAmbientMotion(!ambientMotion)}
+                className={cn(
+                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                  ambientMotion && !prefersReducedMotion
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                    ambientMotion && !prefersReducedMotion
+                      ? 'translate-x-6'
+                      : 'translate-x-1'
+                  )}
+                />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* MODELS TAB */}
+      {showSection('models') && (
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="size-4 text-primary" />
+                <h2 className="text-sm font-semibold">
+                  Default Active Model &amp; Live Catalog
+                </h2>
+              </div>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={testingCustomDraft || !providerBaseUrl.trim()}
-                onClick={() => void handleTestCustomDraft()}
-                className="h-8 gap-1.5 text-xs"
+                disabled={fetchingLive}
+                onClick={() => void handleFetchLiveModels()}
+                className="h-7 gap-1.5 text-xs"
               >
-                {testingCustomDraft ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Plug className="size-3.5" />
-                )}
-                Test Connection
+                <RefreshCw
+                  className={cn('size-3', fetchingLive && 'animate-spin')}
+                />
+                Fetch Live Models
               </Button>
-              {customDraftTestResult && (
-                <span
-                  className={cn(
-                    'text-xs',
-                    customDraftTestResult.ok
-                      ? 'text-emerald-500'
-                      : 'text-destructive'
-                  )}
-                >
-                  {customDraftTestResult.ok
-                    ? `Connected (${customDraftTestResult.latencyMs}ms)`
-                    : customDraftTestResult.message}
-                </span>
-              )}
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              disabled={
-                creatingProvider ||
-                !providerName.trim() ||
-                !providerBaseUrl.trim()
-              }
-              onClick={() => void handleCreateCustomProvider()}
-              className="h-8 gap-1.5 text-xs"
-            >
-              {creatingProvider ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Plus className="size-3.5" />
-              )}
-              Save Custom Provider
-            </Button>
-          </div>
-        </div>
-
-        {customProviders.length > 0 && (
-          <div className="mt-4 space-y-3">
-            {customProviders.map((cp) => (
-              <div
-                key={cp.id}
-                className="rounded-xl border border-border bg-background/40 p-3.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {chatSelectableModels.map((model) => (
+                <button
+                  key={model.id}
+                  type="button"
+                  onClick={() => setActiveModel(model.id)}
+                  className={`flex items-center justify-between rounded-xl border p-3 text-left text-sm transition-colors ${
+                    activeModel === model.id
+                      ? 'border-primary bg-primary/5'
+                      : 'border-border hover:bg-muted/40'
+                  }`}
+                >
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">{cp.name}</span>
-                      {cp.keyHint && (
-                        <Badge
-                          variant="secondary"
-                          className="font-mono text-[10px]"
-                        >
-                          {cp.keyHint}
+                    <div className="font-medium">{model.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {model.provider} · <code>{model.id}</code>
+                    </div>
+                  </div>
+                  {activeModel === model.id && (
+                    <Badge variant="default" className="text-[10px]">
+                      Active
+                    </Badge>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {liveFetchedModels.length > 0 && (
+              <div className="mt-4 rounded-xl border border-border bg-background/50 p-3">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Available Live Models ({liveFetchedModels.length}) — click to select
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {liveFetchedModels.slice(0, 24).map((lm) => {
+                    const isSelected = activeModel === lm.id;
+                    return (
+                      <button
+                        key={`${lm.provider}:${lm.id}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveModel(lm.id);
+                          toast.success(`Switched active model to ${lm.name}`);
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors',
+                          isSelected
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border hover:border-primary/60 hover:bg-muted/50'
+                        )}
+                      >
+                        <span>{lm.id}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section
+            id="orchestrator"
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="size-4 text-[var(--accent-primary)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">
+                    Orchestration Layer Model
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Powers Smart Auto-Route classification, summarization, Split-Compare synthesis &amp; judging.
+                  </p>
+                </div>
+              </div>
+              <Badge variant="secondary" className="font-mono text-[10px]">
+                Active: {activeOrchestratorDef?.name ?? resolvedOrchestratorId}
+              </Badge>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-3">
+              {RECOMMENDED_ORCHESTRATOR_MODEL_IDS.map((recId) => {
+                const def = getModelById(recId);
+                if (!def) return null;
+                const selected = resolvedOrchestratorId === def.id;
+                return (
+                  <button
+                    key={def.id}
+                    type="button"
+                    onClick={() => {
+                      setOrchestratorModel(def.id);
+                      toast.success(`Orchestration model set to ${def.name}`);
+                    }}
+                    className={cn(
+                      'flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors',
+                      selected
+                        ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                        : 'border-border hover:bg-muted/40'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">{def.name}</span>
+                      {selected && (
+                        <Badge variant="default" className="text-[9px]">
+                          Selected
                         </Badge>
                       )}
                     </div>
-                    <p className="font-mono text-[11px] text-muted-foreground">
-                      {cp.baseUrl}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => void handleDeleteCustomProvider(cp.id)}
-                    aria-label={`Delete ${cp.name}`}
-                    className="text-destructive hover:text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {def.id}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {cp.models.map((cm) => (
-                    <Badge
-                      key={cm.id}
-                      variant="secondary"
-                      className="gap-1.5 pr-1 text-xs"
-                    >
-                      <span>{cm.displayName}</span>
-                      <span className="font-mono text-[10px] opacity-70">
-                        ({cm.modelSlug})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteCustomModel(cm.id)}
-                        aria-label={`Remove ${cm.displayName}`}
-                        className="rounded-full p-0.5 hover:bg-muted-foreground/20"
-                      >
-                        ×
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/50 p-3">
+              <label
+                htmlFor="orchestrator-model-select"
+                className="text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Or choose any built-in, custom, or live-discovered model:
+              </label>
+              <select
+                id="orchestrator-model-select"
+                value={resolvedOrchestratorId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setOrchestratorModel(nextId);
+                  const nextDef = getModelById(
+                    nextId,
+                    customModels,
+                    liveFetchedModels
+                  );
+                  toast.success(
+                    `Orchestration model set to ${nextDef?.name ?? nextId}`
+                  );
+                }}
+                className="h-8 min-w-[220px] rounded-md border border-border bg-background px-2.5 text-xs"
+              >
+                {allOrchestratorOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.name} ({opt.provider})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
 
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <Input
-                    value={newModelSlugByProvider[cp.id] ?? ''}
-                    onChange={(e) =>
-                      setNewModelSlugByProvider((prev) => ({
-                        ...prev,
-                        [cp.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Add model slug..."
-                    className="h-7 max-w-[220px] font-mono text-xs"
-                  />
-                  <Input
-                    value={newModelNameByProvider[cp.id] ?? ''}
-                    onChange={(e) =>
-                      setNewModelNameByProvider((prev) => ({
-                        ...prev,
-                        [cp.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Display name"
-                    className="h-7 max-w-[160px] text-xs"
-                  />
+          <section
+            id="custom-models"
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5"
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <Server className="size-4 text-primary" />
+              <h2 className="text-sm font-semibold">
+                Custom OpenAI-Compatible Providers &amp; Models
+              </h2>
+            </div>
+            <p className="mb-4 text-xs text-muted-foreground">
+              Connect Groq, DeepSeek, Together, Fireworks, or local Ollama (
+              <code>http://localhost:11434/v1</code>).
+            </p>
+
+            <div className="grid gap-3 rounded-xl border border-border bg-background/50 p-4 sm:grid-cols-2">
+              <Input
+                value={providerName}
+                onChange={(e) => setProviderName(e.target.value)}
+                placeholder="Provider Name (e.g. Groq, Local Ollama)"
+                className="h-8 text-xs"
+              />
+              <Input
+                value={providerBaseUrl}
+                onChange={(e) => setProviderBaseUrl(e.target.value)}
+                placeholder="Base URL (e.g. https://api.groq.com/openai/v1)"
+                className="h-8 font-mono text-xs"
+              />
+              <Input
+                type="password"
+                value={providerApiKey}
+                onChange={(e) => setProviderApiKey(e.target.value)}
+                placeholder="API Key (optional for localhost Ollama)"
+                className="h-8 font-mono text-xs"
+              />
+              <div className="flex gap-1.5">
+                <Input
+                  value={initialModelSlug}
+                  onChange={(e) => setInitialModelSlug(e.target.value)}
+                  placeholder="Model Slug (e.g. llama-3.3-70b-versatile)"
+                  className="h-8 font-mono text-xs"
+                />
+                <Input
+                  value={initialModelName}
+                  onChange={(e) => setInitialModelName(e.target.value)}
+                  placeholder="Label"
+                  className="h-8 w-28 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={
-                      addingModelForProvider === cp.id ||
-                      !(newModelSlugByProvider[cp.id] ?? '').trim()
-                    }
-                    onClick={() => void handleAddModelToProvider(cp.id)}
-                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={testingCustomDraft || !providerBaseUrl.trim()}
+                    onClick={() => void handleTestCustomDraft()}
+                    className="h-8 gap-1.5 text-xs"
                   >
-                    <Plus className="size-3" />
-                    Add Model
+                    {testingCustomDraft ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Plug className="size-3.5" />
+                    )}
+                    Test Connection
+                  </Button>
+                  {customDraftTestResult && (
+                    <span
+                      className={cn(
+                        'text-xs',
+                        customDraftTestResult.ok
+                          ? 'text-emerald-500'
+                          : 'text-destructive'
+                      )}
+                    >
+                      {customDraftTestResult.ok
+                        ? `Connected (${customDraftTestResult.latencyMs}ms)`
+                        : customDraftTestResult.message}
+                    </span>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    creatingProvider ||
+                    !providerName.trim() ||
+                    !providerBaseUrl.trim()
+                  }
+                  onClick={() => void handleCreateCustomProvider()}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {creatingProvider ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="size-3.5" />
+                  )}
+                  Save Custom Provider
+                </Button>
+              </div>
+            </div>
+
+            {customProviders.length > 0 && (
+              <div className="mt-4 space-y-3">
+                {customProviders.map((cp) => (
+                  <div
+                    key={cp.id}
+                    className="rounded-xl border border-border bg-background/40 p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold">{cp.name}</span>
+                          {cp.keyHint && (
+                            <Badge
+                              variant="secondary"
+                              className="font-mono text-[10px]"
+                            >
+                              {cp.keyHint}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          {cp.baseUrl}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => void handleDeleteCustomProvider(cp.id)}
+                        aria-label={`Delete ${cp.name}`}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {cp.models.map((cm) => (
+                        <Badge
+                          key={cm.id}
+                          variant="secondary"
+                          className="gap-1.5 pr-1 text-xs"
+                        >
+                          <span>{cm.displayName}</span>
+                          <span className="font-mono text-[10px] opacity-70">
+                            ({cm.modelSlug})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCustomModel(cm.id)}
+                            aria-label={`Remove ${cm.displayName}`}
+                            className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                          >
+                            ×
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <Input
+                        value={newModelSlugByProvider[cp.id] ?? ''}
+                        onChange={(e) =>
+                          setNewModelSlugByProvider((prev) => ({
+                            ...prev,
+                            [cp.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Add model slug..."
+                        className="h-7 max-w-[220px] font-mono text-xs"
+                      />
+                      <Input
+                        value={newModelNameByProvider[cp.id] ?? ''}
+                        onChange={(e) =>
+                          setNewModelNameByProvider((prev) => ({
+                            ...prev,
+                            [cp.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Display name"
+                        className="h-7 max-w-[160px] text-xs"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          addingModelForProvider === cp.id ||
+                          !(newModelSlugByProvider[cp.id] ?? '').trim()
+                        }
+                        onClick={() => void handleAddModelToProvider(cp.id)}
+                        className="h-7 gap-1 px-2 text-xs"
+                      >
+                        <Plus className="size-3" />
+                        Add Model
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* KEYS TAB WITH INLINE AES-256-GCM SECURITY EXPLANATION & LIVE STATUS */}
+      {showSection('keys') && (
+        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <div className="flex items-center gap-2">
+            <KeyRound className="size-4 text-primary" />
+            <h2 className="text-sm font-semibold">
+              BYOK Provider Vault (AES-256-GCM Encrypted)
+            </h2>
+          </div>
+
+          <div
+            role="note"
+            className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5 text-xs"
+          >
+            <Lock className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <div className="space-y-1">
+              <div className="font-semibold text-[var(--text-primary)]">
+                How your keys are protected (AES-256-GCM + Server-Only Vault)
+              </div>
+              <p className="text-[var(--text-secondary)]">
+                Keys are sealed server-side using authenticated{' '}
+                <strong>AES-256-GCM encryption</strong> with a unique 12-byte
+                random IV and authentication tag before storage in Supabase
+                Postgres. Plaintext keys never enter <code>localStorage</code>,
+                client state, or logs — only masked hints (e.g.{' '}
+                <code>sk-...8f2a</code>) are shown here.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {PROVIDERS.map((provider) => {
+              const saved = savedKeys[provider.id];
+              const isSaving = savingProvider === provider.id;
+              const isTesting = testingProvider === provider.id;
+              const testResult = testResults[provider.id];
+              const isRateLimited =
+                (rateLimitedUntilByProvider?.[provider.id] ?? 0) > nowMs;
+
+              const statusBadge = isRateLimited
+                ? {
+                    label: 'Rate-Limited',
+                    cls: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                  }
+                : testResult && !testResult.ok
+                  ? {
+                      label: 'Invalid',
+                      cls: 'border-destructive/40 bg-destructive/10 text-destructive',
+                    }
+                  : saved?.isValid || testResult?.ok
+                    ? {
+                        label: 'Valid',
+                        cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                      }
+                    : {
+                        label: 'Platform Fallback',
+                        cls: 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]',
+                      };
+
+              return (
+                <div
+                  key={provider.id}
+                  className="flex flex-col gap-2 rounded-xl border border-border bg-background/50 p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{provider.label}</span>
+                    <div className="flex items-center gap-1.5">
+                      {saved?.keyHint && (
+                        <Badge
+                          variant="secondary"
+                          className="font-mono text-[10px]"
+                        >
+                          {saved.keyHint}
+                        </Badge>
+                      )}
+                      <Badge
+                        variant="outline"
+                        className={cn('text-[10px]', statusBadge.cls)}
+                      >
+                        {statusBadge.label}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="leading-snug">{provider.guide}</span>
+                    <a
+                      href={provider.keyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+                    >
+                      <span>Get API Key</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="password"
+                      value={keyInputs[provider.id] ?? ''}
+                      onChange={(e) =>
+                        setKeyInputs((prev) => ({
+                          ...prev,
+                          [provider.id]: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        saved?.keyHint
+                          ? `Stored: ${saved.keyHint}`
+                          : provider.placeholder
+                      }
+                      aria-label={`${provider.label} API key`}
+                      className="h-8 font-mono text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isSaving || !(keyInputs[provider.id] ?? '').trim()}
+                      onClick={() => void handleSaveKey(provider.id)}
+                      className="h-8 shrink-0 px-2.5 text-xs"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        'Save'
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isTesting}
+                      onClick={() => void handleTestProvider(provider.id)}
+                      title={`Test ${provider.label} connection`}
+                      className="h-8 shrink-0 gap-1 px-2 text-xs"
+                    >
+                      {isTesting ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <Plug className="size-3" />
+                      )}
+                      <span>Test</span>
+                    </Button>
+                    {saved && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={isSaving}
+                        onClick={() => void handleDeleteKey(provider.id)}
+                        aria-label={`Delete ${provider.label} key`}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    )}
+                  </div>
+
+                  {testResult && (
+                    <div
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px]',
+                        testResult.ok
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                          : 'bg-destructive/10 text-destructive'
+                      )}
+                    >
+                      {testResult.ok ? (
+                        <CheckCircle2 className="size-3 shrink-0" />
+                      ) : (
+                        <XCircle className="size-3 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {testResult.ok
+                          ? `Connected (${testResult.latencyMs}ms)`
+                          : testResult.message}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* USAGE DASHBOARD TAB */}
+      {showSection('usage') && (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <UsageDashboardTab />
+        </section>
+      )}
+
+      {/* PRIVACY TAB */}
+      {showSection('privacy') && (
+        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="size-4 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-semibold">Privacy Mode &amp; Retention</h2>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-4">
+            <div className="max-w-lg space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <span>Privacy Mode (Zero Local History)</span>
+                {privacyMode && (
+                  <Badge className="bg-emerald-600 text-[10px] text-white">
+                    Active
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                When enabled, threads, messages, artifacts, drafts, and Studio
+                renders remain strictly in-memory for the active tab and are never
+                written to browser <code>localStorage</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={privacyMode}
+              aria-label="Toggle privacy mode"
+              onClick={() => setPrivacyMode(!privacyMode)}
+              className={cn(
+                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                privacyMode
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+              )}
+            >
+              <span
+                className={cn(
+                  'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                  privacyMode ? 'translate-x-6' : 'translate-x-1'
+                )}
+              />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* DATA CONTROLS TAB */}
+      {showSection('data') && (
+        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <div className="flex items-center gap-2">
+            <Database className="size-4 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-semibold">Data Controls</h2>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-4">
+              <div>
+                <div className="text-xs font-semibold">Export All Workspace Data</div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Download a complete JSON snapshot of your threads, messages,
+                  workspaces, presets, artifacts, and usage history.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportAllData}
+                className="w-fit gap-1.5 text-xs"
+              >
+                <Download className="size-3.5" />
+                Export All Data (.json)
+              </Button>
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
+              <div>
+                <div className="text-xs font-semibold text-destructive">
+                  Delete All Local Data
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Permanently wipe local threads, messages, Studio gallery,
+                  compare votes, artifacts, and token counters.
+                </p>
+              </div>
+              {confirmClearAll ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => {
+                      clearAllWorkspaceData();
+                      setConfirmClearAll(false);
+                    }}
+                    className="h-8 text-xs"
+                  >
+                    Confirm Delete All Data
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="h-8 text-xs"
+                  >
+                    Cancel
                   </Button>
                 </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="w-fit gap-1.5 text-xs"
+                >
+                  <Trash2 className="size-3.5" />
+                  Delete All Data
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* SHORTCUTS TAB */}
+      {showSection('shortcuts') && (
+        <section className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Keyboard className="size-4 text-[var(--accent-primary)]" />
+              <h2 className="text-sm font-semibold">Keyboard Shortcuts</h2>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShortcutsModalOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              Open Shortcuts Sheet (?)
+            </Button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[
+              ['⌘K / Ctrl+K', 'Open Global Search & Command Palette'],
+              ['?', 'Open Keyboard Shortcuts Modal'],
+              ['⌘N / Ctrl+N', 'Start New Conversation'],
+              ['⌘\\ / Ctrl+\\', 'Collapse / Expand Left Sidebar'],
+              ['⌘F / Ctrl+F', 'Focus Full-Content Sidebar Search'],
+              ['Enter / Shift+Enter', 'Send Message / Insert Newline'],
+            ].map(([shortcut, desc]) => (
+              <div
+                key={shortcut}
+                className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-2 text-xs"
+              >
+                <span className="text-[var(--text-secondary)]">{desc}</span>
+                <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px]">
+                  {shortcut}
+                </kbd>
               </div>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto flex w-full max-w-4xl flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
+          Loading settings...
+        </div>
+      }
+    >
+      <SettingsContent />
+    </Suspense>
   );
 }

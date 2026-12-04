@@ -1,10 +1,40 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, RefreshCw, RotateCcw, Settings, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock,
+  KeyRound,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  ShieldBan,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { classifyStreamError } from '@/lib/ai/error-classify';
 import { getModelById } from '@/lib/ai/registry';
 import { Button } from '@/components/ui/button';
 import type { ErrorFallbackInfo } from '@/types/ai';
+
+function RateLimitCountdown({ seconds }: { seconds: number }) {
+  const [remaining, setRemaining] = useState(seconds);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+      <Clock className="size-2.5" />
+      {remaining > 0 ? `Retry in ${remaining}s` : 'Cooldown elapsed — ready to retry'}
+    </span>
+  );
+}
 
 export function ErrorFallbackBanner({
   fallbackInfo,
@@ -20,6 +50,16 @@ export function ErrorFallbackBanner({
   onDismissError?: () => void;
 }) {
   if (!fallbackInfo && !errorMessage) return null;
+
+  const classified = errorMessage ? classifyStreamError(errorMessage) : null;
+  const ErrorIcon =
+    classified?.kind === 'network'
+      ? WifiOff
+      : classified?.kind === 'auth_invalid' || classified?.kind === 'quota_exceeded'
+        ? KeyRound
+        : classified?.kind === 'content_filter'
+          ? ShieldBan
+          : AlertTriangle;
 
   return (
     <div className="mx-auto mb-3 w-full max-w-3xl space-y-2">
@@ -57,17 +97,29 @@ export function ErrorFallbackBanner({
         </div>
       )}
 
-      {errorMessage && (
+      {errorMessage && classified && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-destructive/35 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <AlertTriangle className="size-3.5 shrink-0" />
-            <span className="break-words">{errorMessage}</span>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 font-semibold">
+              <ErrorIcon className="size-3.5 shrink-0" />
+              <span>{classified.title}</span>
+              {classified.kind === 'rate_limit' &&
+                typeof classified.retryAfterSeconds === 'number' && (
+                  <RateLimitCountdown
+                    key={errorMessage}
+                    seconds={classified.retryAfterSeconds}
+                  />
+                )}
+            </div>
+            <p className="break-words text-[11px] opacity-90">
+              {classified.description}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {onRetry && (
+            {onRetry && classified.suggestRetry !== false && (
               <Button
                 type="button"
                 variant="outline"
@@ -80,7 +132,7 @@ export function ErrorFallbackBanner({
               </Button>
             )}
             <Link
-              href="/settings"
+              href="/settings?tab=keys"
               className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <Settings className="size-3" />

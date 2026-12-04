@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 export interface SlashCommandOption {
   cmd: string;
@@ -8,7 +9,7 @@ export interface SlashCommandOption {
 }
 
 export const SLASH_COMMANDS: SlashCommandOption[] = [
-  { cmd: '/compare', hint: 'Run prompt across 2–3 models in parallel' },
+  { cmd: '/compare', hint: 'Run prompt across up to 4 models in parallel' },
   { cmd: '/summarize', hint: 'Distill thread or attached files' },
   { cmd: '/canvas', hint: 'Stream output into Living Canvas' },
   { cmd: '/translate', hint: 'Translate text accurately into a target language' },
@@ -23,7 +24,6 @@ function fuzzyMatch(query: string, target: string): boolean {
   const hay = target.toLowerCase();
   if (hay.includes(cleanQ)) return true;
 
-  // Ordered subsequence fuzzy match (e.g. "/trn" -> "/translate")
   let qi = 0;
   for (let i = 0; i < hay.length && qi < cleanQ.length; i += 1) {
     if (hay[i] === cleanQ[qi]) {
@@ -33,8 +33,16 @@ function fuzzyMatch(query: string, target: string): boolean {
   return qi === cleanQ.length;
 }
 
-export function getFilteredSlashCommands(query = ''): SlashCommandOption[] {
-  return SLASH_COMMANDS.filter(
+export function getFilteredSlashCommands(
+  query = '',
+  customCommands: SlashCommandOption[] = []
+): SlashCommandOption[] {
+  const seen = new Set(SLASH_COMMANDS.map((s) => s.cmd));
+  const merged = [
+    ...SLASH_COMMANDS,
+    ...customCommands.filter((c) => !seen.has(c.cmd)),
+  ];
+  return merged.filter(
     (item) =>
       fuzzyMatch(query, item.cmd.slice(1)) || fuzzyMatch(query, item.hint)
   );
@@ -49,7 +57,12 @@ export function SlashCommandMenu({
   selectedIndex?: number;
   onSelect: (cmd: string) => void;
 }) {
-  const matches = getFilteredSlashCommands(query);
+  const promptPresets = useWorkspaceStore((s) => s.promptPresets);
+  const presetOptions: SlashCommandOption[] = (promptPresets ?? []).map((p) => ({
+    cmd: p.command,
+    hint: p.title,
+  }));
+  const matches = getFilteredSlashCommands(query, presetOptions);
   if (matches.length === 0) return null;
 
   return (
