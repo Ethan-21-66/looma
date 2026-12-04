@@ -25,6 +25,10 @@ import type {
   ErrorFallbackInfo,
   HandoffLedger,
   LiveFetchedModel,
+  MessageFeedback,
+  ModelInferenceParams,
+  ModelInferencePreset,
+  PinnedContextItem,
   TokenUsage,
   UnifiedArtifact,
   UnifiedMessage,
@@ -39,8 +43,31 @@ export interface WorkspaceThread {
   activeModel: string;
   mode: ThreadMode;
   isPinned?: boolean;
+  systemPrompt?: string | null;
   updatedAt: string;
 }
+
+export interface MessageBranchRecord {
+  anchorId: string;
+  branches: UnifiedMessage[][];
+  activeIndex: number;
+}
+
+export const DEFAULT_MODEL_PARAMS: ModelInferenceParams = {
+  temperature: 0.7,
+  maxOutputTokens: 4096,
+  topP: 0.95,
+  preset: 'balanced',
+};
+
+export const MODEL_PARAM_PRESETS: Record<
+  Exclude<ModelInferencePreset, 'custom'>,
+  Omit<ModelInferenceParams, 'preset'>
+> = {
+  precise: { temperature: 0.1, maxOutputTokens: 4096, topP: 0.85 },
+  balanced: { temperature: 0.7, maxOutputTokens: 4096, topP: 0.95 },
+  creative: { temperature: 1.0, maxOutputTokens: 8192, topP: 0.98 },
+};
 
 export interface ModelSessionUsage {
   modelId: string;
@@ -118,7 +145,14 @@ export interface WorkspaceState {
   // Chat, Compare & Handoff state
   threads: WorkspaceThread[];
   messagesByThread: Record<string, UnifiedMessage[]>;
+  branchesByThread: Record<string, Record<string, MessageBranchRecord>>;
   handoffByThread: Record<string, HandoffLedger>;
+  pinnedContextByThread: Record<string, PinnedContextItem[]>;
+  modelParams: ModelInferenceParams;
+  favoriteModels: string[];
+  recentModels: string[];
+  rateLimitedUntilByProvider: Record<string, number>;
+  promptHistory: string[];
   streamingThreadId: string | null;
   synthesizingGroupId: string | null;
   lastFallbackNotice: ErrorFallbackInfo | null;
@@ -133,6 +167,34 @@ export interface WorkspaceState {
 
   setActiveModel: (modelId: string) => void;
   setOrchestratorModel: (modelId: string) => void;
+  toggleFavoriteModel: (modelId: string) => void;
+  markProviderRateLimited: (provider: string, retryAfterMs?: number) => void;
+  updateThreadSystemPrompt: (threadId: string, systemPrompt: string | null) => void;
+  addPinnedContext: (
+    threadId: string,
+    item: { title: string; content: string }
+  ) => void;
+  updatePinnedContext: (
+    threadId: string,
+    itemId: string,
+    patch: { title?: string; content?: string }
+  ) => void;
+  removePinnedContext: (threadId: string, itemId: string) => void;
+  setModelParams: (patch: Partial<ModelInferenceParams>) => void;
+  applyModelPreset: (preset: Exclude<ModelInferencePreset, 'custom'>) => void;
+  deleteMessage: (threadId: string, messageId: string) => void;
+  togglePinMessage: (threadId: string, messageId: string) => void;
+  setMessageFeedback: (
+    threadId: string,
+    messageId: string,
+    feedback: MessageFeedback | null
+  ) => void;
+  switchMessageBranch: (
+    threadId: string,
+    anchorId: string,
+    targetIndex: number
+  ) => void;
+  pushPromptHistory: (prompt: string) => void;
   toggleCompareModel: (modelId: string) => void;
   setMode: (mode: ThreadMode) => void;
   toggleLeftRail: () => void;
@@ -224,6 +286,8 @@ export interface WorkspaceState {
     content: string;
     attachments?: AttachmentRef[];
     modelIdOverride?: string;
+    branchAnchorId?: string;
+    branchTargetRole?: 'user' | 'assistant';
     historyOverride?: Array<{
       role: 'user' | 'assistant' | 'system';
       content: string;
@@ -357,7 +421,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       threads: [],
       messagesByThread: {},
+      branchesByThread: {},
       handoffByThread: {},
+      pinnedContextByThread: {},
+      modelParams: DEFAULT_MODEL_PARAMS,
+      favoriteModels: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
+      recentModels: [],
+      rateLimitedUntilByProvider: {},
+      promptHistory: [],
       streamingThreadId: null,
       synthesizingGroupId: null,
       lastFallbackNotice: null,
@@ -369,8 +440,212 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       activeArtifactId: null,
       studioItems: [],
 
-      setActiveModel: (modelId) =>
-        set({ activeModel: resolveActiveModelId(modelId) }),
+      setActiveModel: (modelId) => {
+        const normalized = resolveActiveModelId(modelId);
+        set((state) => ({
+          activeModel: normalized,
+          recentModels:
+            normalized === 'auto'
+              ? state.recentModels
+              : [
+                  normalized,
+                  ...(state.recentModels ?? []).filter((id) => id !== normalized),
+                ].slice(0, 4),
+        }));
+      },
+
+      toggleFavoriteModel: (modelId) => {
+        const normalized = resolveActiveModelId(modelId);
+        set((state) => {
+          const favs = state.favoriteModels ?? [];
+          const exists = favs.includes(normalized);
+          return {
+            favoriteModels: exists
+              ? favs.filter((id) => id !== normalized)
+              : [normalized, ...favs],
+          };
+        });
+      },
+
+      markProviderRateLimited: (provider, retryAfterMs = 45_000) => {
+        set((state) => ({
+          rateLimitedUntilByProvider: {
+            ...(state.rateLimitedUntilByProvider ?? {}),
+            [provider]: Date.now() + retryAfterMs,
+          },
+        }));
+      },
+
+      updateThreadSystemPrompt: (threadId, systemPrompt) => {
+        const normalizedPrompt = systemPrompt?.trim() || null;
+        set((state) => ({
+          threads: state.threads.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  systemPrompt: normalizedPrompt,
+                  updatedAt: new Date().toISOString(),
+                }
+              : t
+          ),
+        }));
+      },
+
+      addPinnedContext: (threadId, item) => {
+        const title = item.title.trim() || 'Pinned Snippet';
+        const content = item.content.trim();
+        if (!content) return;
+        const entry: PinnedContextItem = {
+          id: generateClientUuid(),
+          title,
+          content,
+          createdAt: new Date().toISOString(),
+        };
+        set((state) => {
+          const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          return {
+            pinnedContextByThread: {
+              ...(state.pinnedContextByThread ?? {}),
+              [threadId]: [...prev, entry],
+            },
+          };
+        });
+      },
+
+      updatePinnedContext: (threadId, itemId, patch) => {
+        set((state) => {
+          const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          return {
+            pinnedContextByThread: {
+              ...(state.pinnedContextByThread ?? {}),
+              [threadId]: prev.map((item) =>
+                item.id === itemId
+                  ? {
+                      ...item,
+                      title: patch.title !== undefined ? patch.title : item.title,
+                      content:
+                        patch.content !== undefined ? patch.content : item.content,
+                    }
+                  : item
+              ),
+            },
+          };
+        });
+      },
+
+      removePinnedContext: (threadId, itemId) => {
+        set((state) => {
+          const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          return {
+            pinnedContextByThread: {
+              ...(state.pinnedContextByThread ?? {}),
+              [threadId]: prev.filter((item) => item.id !== itemId),
+            },
+          };
+        });
+      },
+
+      setModelParams: (patch) => {
+        set((state) => ({
+          modelParams: {
+            ...(state.modelParams ?? DEFAULT_MODEL_PARAMS),
+            ...patch,
+            preset: patch.preset ?? 'custom',
+          },
+        }));
+      },
+
+      applyModelPreset: (preset) => {
+        const values = MODEL_PARAM_PRESETS[preset];
+        set({
+          modelParams: {
+            ...values,
+            preset,
+          },
+        });
+      },
+
+      deleteMessage: (threadId, messageId) => {
+        set((state) => ({
+          messagesByThread: {
+            ...state.messagesByThread,
+            [threadId]: (state.messagesByThread[threadId] ?? []).filter(
+              (m) => m.id !== messageId
+            ),
+          },
+        }));
+      },
+
+      togglePinMessage: (threadId, messageId) => {
+        set((state) => ({
+          messagesByThread: {
+            ...state.messagesByThread,
+            [threadId]: (state.messagesByThread[threadId] ?? []).map((m) =>
+              m.id === messageId ? { ...m, isPinned: !m.isPinned } : m
+            ),
+          },
+        }));
+      },
+
+      setMessageFeedback: (threadId, messageId, feedback) => {
+        set((state) => ({
+          messagesByThread: {
+            ...state.messagesByThread,
+            [threadId]: (state.messagesByThread[threadId] ?? []).map((m) =>
+              m.id === messageId ? { ...m, feedback } : m
+            ),
+          },
+        }));
+      },
+
+      pushPromptHistory: (prompt) => {
+        const clean = prompt.trim();
+        if (!clean) return;
+        set((state) => {
+          const prev = state.promptHistory ?? [];
+          if (prev[prev.length - 1] === clean) return state;
+          return {
+            promptHistory: [...prev, clean].slice(-50),
+          };
+        });
+      },
+
+      switchMessageBranch: (threadId, anchorId, targetIndex) => {
+        set((state) => {
+          const threadBranches = state.branchesByThread?.[threadId] ?? {};
+          const record = threadBranches[anchorId];
+          if (!record || targetIndex < 0 || targetIndex >= record.branches.length) {
+            return state;
+          }
+          const currentMessages = state.messagesByThread[threadId] ?? [];
+          const anchorIdx = currentMessages.findIndex(
+            (m) => m.id === anchorId || m.branchAnchorId === anchorId
+          );
+          if (anchorIdx === -1) return state;
+
+          const updatedBranches = [...record.branches];
+          updatedBranches[record.activeIndex] = currentMessages.slice(anchorIdx);
+          const nextSlice = updatedBranches[targetIndex] ?? [];
+
+          return {
+            messagesByThread: {
+              ...state.messagesByThread,
+              [threadId]: [...currentMessages.slice(0, anchorIdx), ...nextSlice],
+            },
+            branchesByThread: {
+              ...(state.branchesByThread ?? {}),
+              [threadId]: {
+                ...threadBranches,
+                [anchorId]: {
+                  anchorId,
+                  branches: updatedBranches,
+                  activeIndex: targetIndex,
+                },
+              },
+            },
+          };
+        });
+      },
 
       setOrchestratorModel: (modelId) => {
         const normalized = resolveActiveModelId(modelId);
@@ -1038,6 +1313,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
         set((prev) => ({
           activeModel: normalizedNext,
+          recentModels:
+            normalizedNext === 'auto'
+              ? prev.recentModels
+              : [
+                  normalizedNext,
+                  ...(prev.recentModels ?? []).filter(
+                    (id) => id !== normalizedNext
+                  ),
+                ].slice(0, 4),
           threads: prev.threads.map((t) =>
             t.id === threadId
               ? {
@@ -1141,6 +1425,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         content,
         attachments = [],
         modelIdOverride,
+        branchAnchorId,
+        branchTargetRole,
         historyOverride,
       }) => {
         const trimmed = content.trim();
@@ -1164,9 +1450,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const activeWorkspace = state.workspaces.find(
           (w) => w.id === state.activeWorkspaceId
         );
+        const activeThread = get().threads.find(
+          (t) => t.id === resolvedThreadId
+        );
 
         const priorMessages = get().messagesByThread[resolvedThreadId] ?? [];
         const isFirstTurn = priorMessages.length === 0 && !historyOverride;
+        if (!historyOverride) {
+          get().pushPromptHistory(trimmed);
+        }
         const userMessageId = generateClientUuid();
         const assistantMessageId = generateClientUuid();
         const now = new Date().toISOString();
@@ -1177,6 +1469,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           role: 'user',
           content: trimmed,
           modelId: null,
+          branchAnchorId:
+            branchAnchorId && branchTargetRole === 'user'
+              ? branchAnchorId
+              : undefined,
           attachments,
           citations: [],
           createdAt: now,
@@ -1188,31 +1484,61 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           role: 'assistant',
           content: '',
           modelId: targetModelId,
+          branchAnchorId:
+            branchAnchorId && branchTargetRole === 'assistant'
+              ? branchAnchorId
+              : undefined,
           attachments: [],
           citations: [],
           createdAt: now,
         };
 
         const abortController = new AbortController();
+        const nextThreadMessages = historyOverride
+          ? [...priorMessages, assistantMsg]
+          : [...priorMessages, userMsg, assistantMsg];
 
-        set((prev) => ({
-          streamingThreadId: resolvedThreadId,
-          activeAbortController: abortController,
-          lastErrorMessage: null,
-          lastFallbackNotice: null,
-          lastRetryPayload: {
-            threadId: resolvedThreadId,
-            content: trimmed,
-            attachments,
-            modelIdOverride,
-          },
-          messagesByThread: {
-            ...prev.messagesByThread,
-            [resolvedThreadId]: historyOverride
-              ? [...priorMessages, assistantMsg]
-              : [...priorMessages, userMsg, assistantMsg],
-          },
-        }));
+        set((prev) => {
+          const nextBranchesByThread = { ...(prev.branchesByThread ?? {}) };
+          if (branchAnchorId) {
+            const threadBranches = { ...(nextBranchesByThread[resolvedThreadId] ?? {}) };
+            const existingRecord = threadBranches[branchAnchorId];
+            if (existingRecord) {
+              const anchorIdx = nextThreadMessages.findIndex(
+                (m) => m.id === branchAnchorId || m.branchAnchorId === branchAnchorId
+              );
+              const newSlice =
+                anchorIdx !== -1
+                  ? nextThreadMessages.slice(anchorIdx)
+                  : [userMsg, assistantMsg];
+              const updatedBranches = [...existingRecord.branches];
+              updatedBranches[existingRecord.activeIndex] = newSlice;
+              threadBranches[branchAnchorId] = {
+                ...existingRecord,
+                branches: updatedBranches,
+              };
+              nextBranchesByThread[resolvedThreadId] = threadBranches;
+            }
+          }
+
+          return {
+            streamingThreadId: resolvedThreadId,
+            activeAbortController: abortController,
+            lastErrorMessage: null,
+            lastFallbackNotice: null,
+            lastRetryPayload: {
+              threadId: resolvedThreadId,
+              content: trimmed,
+              attachments,
+              modelIdOverride,
+            },
+            messagesByThread: {
+              ...prev.messagesByThread,
+              [resolvedThreadId]: nextThreadMessages,
+            },
+            branchesByThread: nextBranchesByThread,
+          };
+        });
 
         const payloadMessages = historyOverride
           ? historyOverride
@@ -1240,6 +1566,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               tavilyEnabled: get().tavilyEnabled,
               handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
               systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
+              threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
+              pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
+              modelParams: get().modelParams,
             }),
           });
 
@@ -1559,11 +1888,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
         const targetUser = messages[idx];
         const prefix = messages.slice(0, idx);
+        const currentSlice = messages.slice(idx);
+        const anchorId = targetUser.branchAnchorId ?? targetUser.id;
+        const taggedCurrentSlice = currentSlice.map((m, sliceIdx) =>
+          sliceIdx === 0 ? { ...m, branchAnchorId: anchorId } : m
+        );
+
+        const existingRecord = get().branchesByThread?.[threadId]?.[anchorId];
+        const priorBranches = existingRecord
+          ? existingRecord.branches.map((branch, bIdx) =>
+              bIdx === existingRecord.activeIndex ? taggedCurrentSlice : branch
+            )
+          : [taggedCurrentSlice];
+        const nextActiveIndex = priorBranches.length;
 
         set((prev) => ({
           messagesByThread: {
             ...prev.messagesByThread,
             [threadId]: prefix,
+          },
+          branchesByThread: {
+            ...(prev.branchesByThread ?? {}),
+            [threadId]: {
+              ...(prev.branchesByThread?.[threadId] ?? {}),
+              [anchorId]: {
+                anchorId,
+                branches: [...priorBranches, []],
+                activeIndex: nextActiveIndex,
+              },
+            },
           },
         }));
 
@@ -1571,6 +1924,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           threadId,
           content: trimmed,
           attachments: targetUser.attachments,
+          branchAnchorId: anchorId,
+          branchTargetRole: 'user',
         });
       },
 
@@ -1582,6 +1937,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (state.activeAbortController) {
           state.activeAbortController.abort();
         }
+        get().pushPromptHistory(trimmed);
 
         const models = state.compareModels.slice(0, 3);
         const resolvedThreadId = ensureThreadInStore(get, set, {
@@ -1590,6 +1946,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           modelId: models[0] ?? state.activeModel,
           mode: 'compare',
         });
+
+        const activeWorkspace = state.workspaces.find(
+          (w) => w.id === state.activeWorkspaceId
+        );
+        const activeThread = get().threads.find(
+          (t) => t.id === resolvedThreadId
+        );
 
         const priorMessages = get().messagesByThread[resolvedThreadId] ?? [];
         const userMessageId = generateClientUuid();
@@ -1658,6 +2021,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               attachments,
               tavilyEnabled: get().tavilyEnabled,
               handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
+              systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
+              threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
+              pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
+              modelParams: get().modelParams,
             }),
           });
 
@@ -1913,7 +2280,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         );
         if (targetIndex === -1) return;
 
+        const targetAssistant = messages[targetIndex];
         const truncated = messages.slice(0, targetIndex);
+        const currentSlice = messages.slice(targetIndex);
+        const anchorId = targetAssistant.branchAnchorId ?? targetAssistant.id;
+        const taggedCurrentSlice = currentSlice.map((m, sliceIdx) =>
+          sliceIdx === 0 ? { ...m, branchAnchorId: anchorId } : m
+        );
+        const existingRecord = get().branchesByThread?.[threadId]?.[anchorId];
+        const priorBranches = existingRecord
+          ? existingRecord.branches.map((branch, bIdx) =>
+              bIdx === existingRecord.activeIndex ? taggedCurrentSlice : branch
+            )
+          : [taggedCurrentSlice];
+        const nextActiveIndex = priorBranches.length;
+
         const lastUser = [...truncated]
           .reverse()
           .find((m) => m.role === 'user');
@@ -1934,6 +2315,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ...prev.messagesByThread,
             [threadId]: truncated,
           },
+          branchesByThread: {
+            ...(prev.branchesByThread ?? {}),
+            [threadId]: {
+              ...(prev.branchesByThread?.[threadId] ?? {}),
+              [anchorId]: {
+                anchorId,
+                branches: [...priorBranches, []],
+                activeIndex: nextActiveIndex,
+              },
+            },
+          },
         }));
 
         fetch('/api/threads', {
@@ -1950,6 +2342,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           content: lastUser.content,
           attachments: lastUser.attachments,
           modelIdOverride: normalizedModelId,
+          branchAnchorId: anchorId,
+          branchTargetRole: 'assistant',
           historyOverride: truncated.map((m) => ({
             role: m.role,
             content: m.content,
@@ -2006,6 +2400,30 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           typeof rehydrated.sessionUsageByModel === 'object'
             ? rehydrated.sessionUsageByModel
             : {};
+        rehydrated.branchesByThread =
+          rehydrated.branchesByThread &&
+          typeof rehydrated.branchesByThread === 'object'
+            ? rehydrated.branchesByThread
+            : {};
+        rehydrated.pinnedContextByThread =
+          rehydrated.pinnedContextByThread &&
+          typeof rehydrated.pinnedContextByThread === 'object'
+            ? rehydrated.pinnedContextByThread
+            : {};
+        rehydrated.modelParams =
+          rehydrated.modelParams &&
+          typeof rehydrated.modelParams === 'object'
+            ? { ...DEFAULT_MODEL_PARAMS, ...rehydrated.modelParams }
+            : DEFAULT_MODEL_PARAMS;
+        rehydrated.favoriteModels = Array.isArray(rehydrated.favoriteModels)
+          ? rehydrated.favoriteModels.map(resolveActiveModelId)
+          : ['gemini-4-hydrogen', 'claude-sonnet-5-5'];
+        rehydrated.recentModels = Array.isArray(rehydrated.recentModels)
+          ? rehydrated.recentModels.map(resolveActiveModelId)
+          : [];
+        rehydrated.promptHistory = Array.isArray(rehydrated.promptHistory)
+          ? rehydrated.promptHistory.slice(-50)
+          : [];
       },
       partialize: (state) => {
         const sanitizedMessages: Record<string, UnifiedMessage[]> = {};
@@ -2038,7 +2456,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           drafts: state.drafts,
           threads: state.threads,
           messagesByThread: sanitizedMessages,
+          branchesByThread: state.branchesByThread,
           handoffByThread: state.handoffByThread,
+          pinnedContextByThread: state.pinnedContextByThread,
+          modelParams: state.modelParams,
+          favoriteModels: state.favoriteModels,
+          recentModels: state.recentModels,
+          promptHistory: state.promptHistory,
           artifactsById: state.artifactsById,
           activeArtifactId: state.activeArtifactId,
           studioItems: state.studioItems,

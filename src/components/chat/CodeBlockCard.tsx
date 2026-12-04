@@ -46,10 +46,10 @@ const CODE_KEYWORDS = new Set([
   'VALUES',
 ]);
 
-function highlightCodeLine(line: string, lineIdx: number): React.ReactNode {
+function highlightCodeLine(line: string): React.ReactNode {
   const parts = line.split(CODE_TOKEN_REGEX);
   return (
-    <Fragment key={lineIdx}>
+    <>
       {parts.map((part, idx) => {
         if (!part) return null;
         if (part.startsWith('//') || part.startsWith('#')) {
@@ -92,8 +92,7 @@ function highlightCodeLine(line: string, lineIdx: number): React.ReactNode {
         }
         return <Fragment key={idx}>{part}</Fragment>;
       })}
-      {'\n'}
-    </Fragment>
+    </>
   );
 }
 
@@ -127,13 +126,19 @@ function CodeBlockCardImpl({
   };
 
   const lines = content.split('\n');
+  const showLineNumbers = lines.length >= 6;
 
   return (
-    <div className="my-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/75">
+    <div className="my-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px]">
-        <span className="flex items-center gap-1.5 font-mono uppercase tracking-wider text-[var(--text-secondary)]">
+        <span className="flex items-center gap-2 font-mono uppercase tracking-wider text-[var(--text-secondary)]">
           <Code2 className="size-3.5 text-[var(--accent-primary)]" />
-          {language}
+          <span>{language}</span>
+          {showLineNumbers && (
+            <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] lowercase text-[var(--text-muted)]">
+              {lines.length} lines
+            </span>
+          )}
         </span>
         <div className="flex items-center gap-1">
           {onOpenInCanvas && (
@@ -141,6 +146,7 @@ function CodeBlockCardImpl({
               type="button"
               variant="ghost"
               size="xs"
+              aria-label="Open code snippet in Living Canvas"
               onClick={() =>
                 onOpenInCanvas({
                   title: `${language.toUpperCase()} Snippet`,
@@ -159,6 +165,7 @@ function CodeBlockCardImpl({
             type="button"
             variant="ghost"
             size="xs"
+            aria-label="Copy code snippet"
             onClick={() => void handleCopy()}
             className="h-6 gap-1 px-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
@@ -179,9 +186,38 @@ function CodeBlockCardImpl({
           </Button>
         </div>
       </div>
-      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
-        <code>{lines.map((line, idx) => highlightCodeLine(line, idx))}</code>
-      </pre>
+      <div className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[var(--text-primary)]">
+        {showLineNumbers ? (
+          <table className="w-full border-collapse">
+            <tbody>
+              {lines.map((line, idx) => (
+                <tr key={idx} className="align-top">
+                  <td
+                    aria-hidden="true"
+                    className="w-9 select-none border-r border-[var(--border-hairline)] pr-3 text-right text-[11px] tabular-nums text-[var(--text-muted)]"
+                  >
+                    {idx + 1}
+                  </td>
+                  <td className="whitespace-pre pl-3">
+                    {line.length > 0 ? highlightCodeLine(line) : ' '}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <pre>
+            <code>
+              {lines.map((line, idx) => (
+                <Fragment key={idx}>
+                  {highlightCodeLine(line)}
+                  {idx < lines.length - 1 ? '\n' : null}
+                </Fragment>
+              ))}
+            </code>
+          </pre>
+        )}
+      </div>
     </div>
   );
 }

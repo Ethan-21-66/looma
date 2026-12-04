@@ -77,7 +77,76 @@ describe('UnifiedComposer', () => {
 
     render(<UnifiedComposer threadKey="t-1" />);
     const stopBtn = screen.getByRole('button', { name: /stop streaming/i });
+    expect(stopBtn).toBeInTheDocument();
     fireEvent.click(stopBtn);
     expect(stopStreaming).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows unmistakable disabled Send state, fuzzy slash commands, @mentions, capability warning, and enhancement diff', async () => {
+    const onSend = vi.fn();
+    render(<UnifiedComposer threadKey="t-1" onSendMessage={onSend} />);
+
+    // Disabled Send button state when composer empty
+    const sendBtn = screen.getByRole('button', { name: /send message/i });
+    expect(sendBtn).toBeDisabled();
+    expect(sendBtn.className).toContain('disabled:opacity-40');
+
+    // Keyboard hint visible
+    expect(
+      screen.getByText(/Enter to send · Shift\+Enter for newline/i)
+    ).toBeInTheDocument();
+
+    // Fuzzy slash command filter for /translate and /explain
+    const textarea = screen.getByLabelText(/prompt composer/i);
+    fireEvent.change(textarea, { target: { value: '/tran' } });
+    expect(screen.getByText('/translate')).toBeInTheDocument();
+
+    // @-mention autocomplete + live token count estimate
+    fireEvent.change(textarea, { target: { value: '@claude Explain Looma' } });
+    expect(screen.getByText(/draft tok/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Routing this turn to Claude Sonnet 5\.5/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /send message/i }));
+    expect(onSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelId: 'claude-sonnet-5-5',
+      })
+    );
+
+    // Non-vision model capability warning on image upload
+    useWorkspaceStore.setState({ activeModel: 'deepseek/deepseek-r1' });
+    const fileInput = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement;
+    const pngFile = new File(['img'], 'arch.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    expect(
+      screen.getByText(/does not support image inputs/i)
+    ).toBeInTheDocument();
+
+    // Magic prompt enhancer shows Before / After diff with Accept & Reject
+    const fetchSpy = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ enhancedPrompt: 'Enhanced objective draft' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+    fireEvent.change(textarea, { target: { value: 'Summarize Q4 metrics' } });
+    fireEvent.click(screen.getByRole('button', { name: /enhance prompt/i }));
+
+    expect(
+      await screen.findByText(/Orchestrator Prompt Diff Preview/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText('Enhanced objective draft')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /accept/i }));
+    expect(textarea).toHaveValue('Enhanced objective draft');
+
+    fetchSpy.mockRestore();
   });
 });

@@ -24,6 +24,18 @@ const AttachmentSchema = z.object({
   chunkCount: z.number().optional(),
 });
 
+const PinnedContextSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  content: z.string(),
+});
+
+const ModelParamsSchema = z.object({
+  temperature: z.number().min(0).max(2).optional(),
+  maxOutputTokens: z.number().int().min(128).max(65536).optional(),
+  topP: z.number().min(0.05).max(1).optional(),
+});
+
 const ChatRequestSchema = z.object({
   threadId: z.string().min(1).optional(),
   workspaceId: z.string().optional(),
@@ -52,6 +64,9 @@ const ChatRequestSchema = z.object({
     .nullable()
     .optional(),
   systemPrompt: z.string().optional(),
+  threadSystemPrompt: z.string().optional(),
+  pinnedContexts: z.array(PinnedContextSchema).default([]),
+  modelParams: ModelParamsSchema.optional(),
 });
 
 function formatSseFrame(event: ChatSSEEvent): string {
@@ -179,11 +194,29 @@ export async function POST(req: Request) {
         }
 
         const citations: CitationRef[] = searchResult?.citations ?? [];
+        const pinnedContextBlock =
+          parsedBody.pinnedContexts.length > 0
+            ? [
+                '<pinned_context>',
+                ...parsedBody.pinnedContexts.map(
+                  (pin) => `### ${pin.title}\n${pin.content}`
+                ),
+                '</pinned_context>',
+              ].join('\n\n')
+            : '';
+        const combinedBaseInstructions = [
+          parsedBody.systemPrompt?.trim(),
+          parsedBody.threadSystemPrompt?.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
         const systemPromptSections = [
           formatHandoffSystemPrompt(
             parsedBody.handoffSummary ?? null,
-            parsedBody.systemPrompt
+            combinedBaseInstructions || undefined
           ),
+          pinnedContextBlock,
           formatRagSystemContext(ragMatches),
           formatCitationsSystemContext(citations),
         ].filter(Boolean);
@@ -195,6 +228,9 @@ export async function POST(req: Request) {
           systemPrompt: systemPromptSections.join('\n\n'),
           messages: parsedBody.messages,
           attachments,
+          temperature: parsedBody.modelParams?.temperature,
+          maxOutputTokens: parsedBody.modelParams?.maxOutputTokens,
+          topP: parsedBody.modelParams?.topP,
           abortSignal: req.signal,
         });
 

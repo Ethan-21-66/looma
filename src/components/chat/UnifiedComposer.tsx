@@ -7,13 +7,16 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowUp,
+  AtSign,
   Check,
   ChevronDown,
   FileText,
@@ -50,10 +53,19 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { LoomaMark } from '@/components/shell/LoomaMark';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
-import type { AttachmentRef } from '@/types/ai';
-import { SlashCommandMenu } from './SlashCommandMenu';
+import type { AttachmentRef, ModelDefinition } from '@/types/ai';
+import { ContextParamsDrawer } from './ContextParamsDrawer';
+import {
+  getFilteredSlashCommands,
+  SlashCommandMenu,
+} from './SlashCommandMenu';
 
 interface QueuedFileItem {
   file: File;
@@ -92,6 +104,63 @@ interface SpeechRecognitionInstanceLike {
 }
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionInstanceLike;
+
+const MENTION_ALIASES: Record<string, string> = {
+  claude: 'claude-sonnet-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  opus: 'claude-opus-5-5',
+  haiku: 'claude-haiku-5-5',
+  gemini: 'gemini-4-hydrogen',
+  hydrogen: 'gemini-4-hydrogen',
+  neon: 'gemini-4-neon',
+  carbon: 'gemini-4-carbon',
+  flash: 'gemini-3.8-flash',
+  lite: 'gemini-3.5-flash-lite',
+  gpt: 'gpt-6.2-sol',
+  sol: 'gpt-6.2-sol',
+  astra: 'gpt-6.2-astra',
+  terra: 'gpt-6.1-terra',
+  luna: 'gpt-6-luna',
+  deepseek: 'deepseek/deepseek-r1',
+  llama: 'meta-llama/llama-3.3-70b-instruct',
+  mistral: 'mistralai/mistral-large',
+};
+
+export function resolveMentionModelOverride(
+  rawText: string,
+  models: ModelDefinition[]
+): { modelIdOverride?: string; cleanedContent: string } {
+  const match = /(?:^|\s)@([a-z0-9._/-]+)\b/i.exec(rawText);
+  if (!match) {
+    return { cleanedContent: rawText };
+  }
+
+  const rawToken = match[1].toLowerCase();
+  const aliasId = MENTION_ALIASES[rawToken];
+  const matched =
+    (aliasId ? models.find((m) => m.id === aliasId) : undefined) ??
+    models.find((m) => m.id.toLowerCase() === rawToken) ??
+    models.find(
+      (m) =>
+        !m.isAutoRoute &&
+        (m.name.toLowerCase().includes(rawToken) ||
+          m.id.toLowerCase().includes(rawToken))
+    );
+
+  if (!matched) {
+    return { cleanedContent: rawText };
+  }
+
+  const cleaned = rawText
+    .replace(match[0], match[0].startsWith(' ') ? ' ' : '')
+    .replace(/^\s+/, '')
+    .trim();
+
+  return {
+    modelIdOverride: matched.id,
+    cleanedContent: cleaned || rawText,
+  };
+}
 
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -156,9 +225,11 @@ function UnifiedComposerImpl({
   }) => void;
 }) {
   const router = useRouter();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const draftRef = useRef<string>('');
+  const unsentDraftRef = useRef<string>('');
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleHandleRef = useRef<number | null>(null);
 
@@ -170,6 +241,13 @@ function UnifiedComposerImpl({
   const [interimTranscript, setInterimTranscript] = useState('');
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [preEnhanceDraft, setPreEnhanceDraft] = useState<string | null>(null);
+  const [pendingEnhancement, setPendingEnhancement] = useState<{
+    before: string;
+    after: string;
+  } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [historyCursor, setHistoryCursor] = useState(-1);
 
   const persistedDraft = useWorkspaceStore((s) => s.drafts[threadKey] ?? '');
   const isStreaming = useWorkspaceStore(
@@ -184,6 +262,9 @@ function UnifiedComposerImpl({
     liveFetchedModels,
     mode,
     tavilyEnabled,
+    messagesByThread,
+    pinnedContextByThread,
+    promptHistory,
     setDraft,
     clearDraft,
     toggleTavily,
@@ -205,6 +286,9 @@ function UnifiedComposerImpl({
       liveFetchedModels: s.liveFetchedModels,
       mode: s.mode,
       tavilyEnabled: s.tavilyEnabled,
+      messagesByThread: s.messagesByThread,
+      pinnedContextByThread: s.pinnedContextByThread,
+      promptHistory: s.promptHistory,
       setDraft: s.setDraft,
       clearDraft: s.clearDraft,
       toggleTavily: s.toggleTavily,
@@ -224,7 +308,7 @@ function UnifiedComposerImpl({
   const [prevPersisted, setPrevPersisted] = useState(persistedDraft);
   const [lastSelfCommitted, setLastSelfCommitted] = useState(persistedDraft);
 
-  // Sync external store updates (Starter Pills, Prompt Presets, Slash commands, thread switch)
+  // Sync external store updates (Starter Pills, Prompt Presets, Selection Popover, thread switch)
   if (persistedDraft !== prevPersisted) {
     setPrevPersisted(persistedDraft);
     if (persistedDraft !== lastSelfCommitted) {
@@ -252,47 +336,41 @@ function UnifiedComposerImpl({
     }
   }, []);
 
-  const scheduleDraftSync = useCallback(
-    (nextText: string) => {
-      cancelPendingDraftSync();
-      syncTimerRef.current = setTimeout(() => {
-        syncTimerRef.current = null;
-        const commit = () => {
-          setLastSelfCommitted(nextText);
-          setDraft(threadKey, nextText);
-        };
-        if (
-          typeof window !== 'undefined' &&
-          'requestIdleCallback' in window
-        ) {
-          idleHandleRef.current = (
-            window as Window & {
-              requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
-            }
-          ).requestIdleCallback(
-            () => {
-              idleHandleRef.current = null;
-              commit();
-            },
-            { timeout: 150 }
-          );
-        } else {
-          commit();
-        }
-      }, 300);
-    },
-    [cancelPendingDraftSync, setDraft, threadKey]
-  );
+  const scheduleDraftSync = (nextText: string) => {
+    cancelPendingDraftSync();
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      const commit = () => {
+        setLastSelfCommitted(nextText);
+        setDraft(threadKey, nextText);
+      };
+      if (
+        typeof window !== 'undefined' &&
+        'requestIdleCallback' in window
+      ) {
+        idleHandleRef.current = (
+          window as Window & {
+            requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+          }
+        ).requestIdleCallback(
+          () => {
+            idleHandleRef.current = null;
+            commit();
+          },
+          { timeout: 150 }
+        );
+      } else {
+        commit();
+      }
+    }, 220);
+  };
 
-  const commitDraftImmediately = useCallback(
-    (nextText: string) => {
-      cancelPendingDraftSync();
-      setLocalDraft(nextText);
-      setLastSelfCommitted(nextText);
-      setDraft(threadKey, nextText);
-    },
-    [cancelPendingDraftSync, setDraft, threadKey]
-  );
+  const commitDraftImmediately = (nextText: string) => {
+    cancelPendingDraftSync();
+    setLocalDraft(nextText);
+    setLastSelfCommitted(nextText);
+    setDraft(threadKey, nextText);
+  };
 
   useEffect(() => {
     draftRef.current = value;
@@ -305,11 +383,6 @@ function UnifiedComposerImpl({
     };
   }, [cancelPendingDraftSync]);
 
-  if (isLoading) {
-    return <UnifiedComposerSkeleton />;
-  }
-
-  const showSlashMenu = value.startsWith('/') && !value.includes(' ');
   const resolvedActiveModel = resolveActiveModelId(
     activeModel || DEFAULT_MODEL_ID
   );
@@ -318,11 +391,135 @@ function UnifiedComposerImpl({
     customModels,
     liveFetchedModels
   );
-  const composerModels = getModelsByMode(
-    'chat',
+  const composerModels = useMemo(
+    () =>
+      getModelsByMode('chat', customModels, liveFetchedModels).filter(
+        (m) => !(mode === 'compare' && m.isAutoRoute)
+      ),
+    [customModels, liveFetchedModels, mode]
+  );
+
+  const mentionMatch = useMemo(
+    () => /(?:^|\s)@([a-z0-9._/-]*)$/i.exec(value),
+    [value]
+  );
+  const showSlashMenu =
+    value.startsWith('/') && !value.includes(' ') && !mentionMatch;
+  const filteredSlashCommands = useMemo(
+    () => (showSlashMenu ? getFilteredSlashCommands(value) : []),
+    [showSlashMenu, value]
+  );
+
+  const filteredMentionModels = useMemo(() => {
+    if (!mentionMatch) return [];
+    const q = mentionMatch[1].toLowerCase();
+    return composerModels
+      .filter((m) => !m.isAutoRoute)
+      .filter(
+        (m) =>
+          !q ||
+          m.id.toLowerCase().includes(q) ||
+          m.name.toLowerCase().includes(q) ||
+          m.provider.toLowerCase().includes(q)
+      )
+      .slice(0, 7);
+  }, [mentionMatch, composerModels]);
+  const showMentionMenu = Boolean(
+    mentionMatch && filteredMentionModels.length > 0 && !showSlashMenu
+  );
+
+  const resolvedInlineMention = useMemo(
+    () => resolveMentionModelOverride(value, composerModels),
+    [value, composerModels]
+  );
+  const effectiveSubmissionModelDef = resolvedInlineMention.modelIdOverride
+    ? getModelById(
+        resolvedInlineMention.modelIdOverride,
+        customModels,
+        liveFetchedModels
+      ) ?? activeModelDef
+    : activeModelDef;
+
+  // Per-model capability validation (images / vision + studio context)
+  const capabilityWarning = useMemo(() => {
+    if (queuedItems.length === 0) return null;
+    const hasImages = queuedItems.some((item) =>
+      item.file.type.startsWith('image/')
+    );
+    if (hasImages) {
+      if (mode === 'compare') {
+        const nonVisionCompare = compareModels
+          .map((id) => getModelById(id, customModels, liveFetchedModels))
+          .filter((m) => m && !m.supportsVision);
+        if (nonVisionCompare.length > 0) {
+          return {
+            message: `${nonVisionCompare.map((m) => m!.name).join(', ')} does not support image attachments.`,
+            fixModelId: 'gemini-4-hydrogen',
+          };
+        }
+      } else if (
+        effectiveSubmissionModelDef &&
+        !effectiveSubmissionModelDef.supportsVision
+      ) {
+        return {
+          message: `${effectiveSubmissionModelDef.name} does not support image inputs. Switch to a vision-capable model or remove image attachments.`,
+          fixModelId: 'gemini-4-hydrogen',
+        };
+      }
+    }
+    return null;
+  }, [
+    queuedItems,
+    mode,
+    compareModels,
     customModels,
-    liveFetchedModels
-  ).filter((m) => !(mode === 'compare' && m.isAutoRoute));
+    liveFetchedModels,
+    effectiveSubmissionModelDef,
+  ]);
+
+  // Live draft + pinned + thread token estimate vs context limit
+  const tokenEstimate = useMemo(() => {
+    const draftTokens = value.trim() ? Math.max(1, Math.ceil(value.length / 4)) : 0;
+    const attachmentTokens = queuedItems.length * 250;
+    const threadMsgs = messagesByThread[threadKey] ?? [];
+    const historyTokens = threadMsgs.reduce((acc, m) => {
+      if (m.tokenUsage) {
+        return acc + m.tokenUsage.promptTokens + m.tokenUsage.completionTokens;
+      }
+      return acc + Math.max(4, Math.ceil(m.content.length / 4));
+    }, 0);
+    const pins = pinnedContextByThread[threadKey] ?? [];
+    const pinTokens = pins.reduce(
+      (acc, p) => acc + Math.max(4, Math.ceil((p.title.length + p.content.length) / 4)),
+      0
+    );
+    const totalProjected =
+      draftTokens + attachmentTokens + historyTokens + pinTokens;
+    const windowSize = Math.max(
+      4096,
+      effectiveSubmissionModelDef?.contextWindow ?? 128_000
+    );
+    const ratio = totalProjected / windowSize;
+    return {
+      draftTokens,
+      totalProjected,
+      windowSize,
+      pct: Math.min(100, Math.round(ratio * 100)),
+      isNearLimit: ratio >= 0.75,
+      isOverLimit: ratio >= 0.95,
+    };
+  }, [
+    value,
+    queuedItems.length,
+    messagesByThread,
+    pinnedContextByThread,
+    threadKey,
+    effectiveSubmissionModelDef?.contextWindow,
+  ]);
+
+  if (isLoading) {
+    return <UnifiedComposerSkeleton />;
+  }
 
   const toggleVoiceDictation = () => {
     setSpeechError(null);
@@ -349,34 +546,35 @@ function UnifiedComposerImpl({
 
       recognition.onstart = () => {
         setIsListening(true);
-        setSpeechError(null);
       };
 
-      recognition.onresult = (event) => {
-        let finalAdded = '';
-        let interim = '';
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        let finalText = '';
+        let interimText = '';
+
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const result = event.results[i];
-          const text = result[0]?.transcript ?? '';
+          const transcript = result[0]?.transcript ?? '';
           if (result.isFinal) {
-            finalAdded += text;
+            finalText += transcript;
           } else {
-            interim += text;
+            interimText += transcript;
           }
         }
-        setInterimTranscript(interim.trim());
-        if (finalAdded.trim()) {
+
+        if (finalText.trim()) {
           const current = draftRef.current;
-          const spacer = current && !/\s$/.test(current) ? ' ' : '';
-          commitDraftImmediately(`${current}${spacer}${finalAdded.trim()}`);
+          const separator =
+            current && !current.endsWith(' ') && !current.endsWith('\n')
+              ? ' '
+              : '';
+          commitDraftImmediately(`${current}${separator}${finalText.trim()}`);
         }
+        setInterimTranscript(interimText.trim());
       };
 
-      recognition.onerror = (event) => {
-        if (
-          event.error === 'not-allowed' ||
-          event.error === 'service-not-allowed'
-        ) {
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+        if (event.error === 'not-allowed') {
           setSpeechError(
             'Microphone access was denied. Enable microphone permission in browser settings.'
           );
@@ -406,7 +604,6 @@ function UnifiedComposerImpl({
     const draft = value.trim();
     if (!draft || isEnhancing) return;
     const snapshot = value;
-    setPreEnhanceDraft(snapshot);
     setIsEnhancing(true);
 
     try {
@@ -422,19 +619,39 @@ function UnifiedComposerImpl({
       if (res.ok) {
         const data = (await res.json()) as { enhancedPrompt?: string };
         if (data.enhancedPrompt?.trim()) {
-          commitDraftImmediately(data.enhancedPrompt.trim());
-          toast.success('Prompt structured via Orchestration Layer');
+          setPendingEnhancement({
+            before: snapshot,
+            after: data.enhancedPrompt.trim(),
+          });
           return;
         }
       }
-      commitDraftImmediately(enhancePromptText(snapshot));
-      toast.success('Prompt structured for higher-precision output');
+      setPendingEnhancement({
+        before: snapshot,
+        after: enhancePromptText(snapshot),
+      });
     } catch {
-      commitDraftImmediately(enhancePromptText(snapshot));
-      toast.success('Prompt structured for higher-precision output');
+      setPendingEnhancement({
+        before: snapshot,
+        after: enhancePromptText(snapshot),
+      });
     } finally {
       setIsEnhancing(false);
     }
+  };
+
+  const handleAcceptEnhancement = () => {
+    if (!pendingEnhancement) return;
+    setPreEnhanceDraft(pendingEnhancement.before);
+    commitDraftImmediately(pendingEnhancement.after);
+    setPendingEnhancement(null);
+    toast.success('Prompt enhancement applied');
+    textareaRef.current?.focus();
+  };
+
+  const handleRejectEnhancement = () => {
+    setPendingEnhancement(null);
+    textareaRef.current?.focus();
   };
 
   const handleUndoEnhance = () => {
@@ -511,6 +728,7 @@ function UnifiedComposerImpl({
   };
 
   const handleSelectSlash = (cmd: string) => {
+    setSlashIndex(0);
     if (cmd === '/image') {
       cancelPendingDraftSync();
       setLocalDraft('');
@@ -524,6 +742,19 @@ function UnifiedComposerImpl({
     if (cmd === '/compare') setMode('compare');
     if (cmd === '/search') setTavilyEnabled(true);
     if (cmd === '/canvas') setCanvasOpen(true);
+    textareaRef.current?.focus();
+  };
+
+  const handleSelectMention = (model: ModelDefinition) => {
+    if (!mentionMatch) return;
+    setMentionIndex(0);
+    const startIdx =
+      mentionMatch.index +
+      (mentionMatch[0].startsWith(' ') ? 1 : 0);
+    const before = value.slice(0, startIdx);
+    const nextText = `${before}@${model.id} `;
+    commitDraftImmediately(nextText);
+    textareaRef.current?.focus();
   };
 
   const handleSubmit = async () => {
@@ -542,6 +773,8 @@ function UnifiedComposerImpl({
     setLastSelfCommitted('');
     clearDraft(threadKey);
     setPreEnhanceDraft(null);
+    setPendingEnhancement(null);
+    setHistoryCursor(-1);
     setQueuedItems([]);
 
     if (trimmed.startsWith('/image')) {
@@ -555,12 +788,14 @@ function UnifiedComposerImpl({
         content: trimmed,
         files: itemsSnapshot.map((i) => i.file),
         tavilyEnabled,
-        modelId: activeModel,
+        modelId: resolvedInlineMention.modelIdOverride ?? activeModel,
       });
       return;
     }
 
-    let effectiveContent = trimmed || 'Analyze the attached file(s).';
+    const { modelIdOverride: mentionModelId, cleanedContent } =
+      resolveMentionModelOverride(trimmed, composerModels);
+    let effectiveContent = cleanedContent || 'Analyze the attached file(s).';
     let forceCompare = mode === 'compare';
 
     if (effectiveContent.startsWith('/compare')) {
@@ -574,6 +809,16 @@ function UnifiedComposerImpl({
       effectiveContent = rest
         ? `Create a concise executive summary with key takeaways: ${rest}`
         : 'Create a concise executive summary with bulleted key takeaways of our conversation and any attached documents.';
+    } else if (effectiveContent.startsWith('/translate')) {
+      const rest = effectiveContent.replace(/^\/translate\s*/i, '').trim();
+      effectiveContent = rest
+        ? `Translate accurately and naturally, preserving tone and formatting:\n\n${rest}`
+        : 'Ask which target language and text you would like translated.';
+    } else if (effectiveContent.startsWith('/explain')) {
+      const rest = effectiveContent.replace(/^\/explain\s*/i, '').trim();
+      effectiveContent = rest
+        ? `Explain step-by-step with concrete examples and clear intuition:\n\n${rest}`
+        : 'Explain the key concepts in our conversation clearly step-by-step.';
     } else if (effectiveContent.startsWith('/canvas')) {
       setCanvasOpen(true);
     }
@@ -615,10 +860,104 @@ function UnifiedComposerImpl({
       threadId: resolvedThreadId,
       content: effectiveContent,
       attachments: uploadedAttachments,
+      modelIdOverride: mentionModelId,
     });
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showSlashMenu && filteredSlashCommands.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex(
+          (i) =>
+            (i - 1 + filteredSlashCommands.length) %
+            filteredSlashCommands.length
+        );
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const picked =
+          filteredSlashCommands[slashIndex] ?? filteredSlashCommands[0];
+        if (picked) handleSelectSlash(picked.cmd);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        commitDraftImmediately('');
+        return;
+      }
+    }
+
+    if (showMentionMenu && filteredMentionModels.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((i) => (i + 1) % filteredMentionModels.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex(
+          (i) =>
+            (i - 1 + filteredMentionModels.length) %
+            filteredMentionModels.length
+        );
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const picked =
+          filteredMentionModels[mentionIndex] ?? filteredMentionModels[0];
+        if (picked) handleSelectMention(picked);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionIndex(0);
+        return;
+      }
+    }
+
+    // Prompt history recall with Up/Down when cursor is at start or recalling
+    const historyList = promptHistory ?? [];
+    if (historyList.length > 0 && !e.shiftKey) {
+      const selStart = e.currentTarget.selectionStart ?? 0;
+      const selEnd = e.currentTarget.selectionEnd ?? 0;
+      const isAtStart = selStart === 0 && selEnd === 0;
+      if (e.key === 'ArrowUp' && (isAtStart || historyCursor >= 0 || !value)) {
+        e.preventDefault();
+        if (historyCursor === -1) {
+          unsentDraftRef.current = value;
+        }
+        const nextCursor = Math.min(historyList.length - 1, historyCursor + 1);
+        setHistoryCursor(nextCursor);
+        const recalled = historyList[historyList.length - 1 - nextCursor];
+        if (recalled !== undefined) {
+          commitDraftImmediately(recalled);
+        }
+        return;
+      }
+      if (e.key === 'ArrowDown' && historyCursor >= 0) {
+        e.preventDefault();
+        const nextCursor = historyCursor - 1;
+        setHistoryCursor(nextCursor);
+        if (nextCursor < 0) {
+          commitDraftImmediately(unsentDraftRef.current);
+        } else {
+          const recalled = historyList[historyList.length - 1 - nextCursor];
+          if (recalled !== undefined) {
+            commitDraftImmediately(recalled);
+          }
+        }
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (!isStreaming && !isUploading) {
@@ -627,14 +966,152 @@ function UnifiedComposerImpl({
     }
   };
 
+  const isSendDisabled =
+    isUploading || (!value.trim() && queuedItems.length === 0);
+
   return (
     <div data-tour="composer" className="relative mx-auto w-full max-w-3xl">
-      {showSlashMenu && <SlashCommandMenu onSelect={handleSelectSlash} />}
+      {showSlashMenu && (
+        <SlashCommandMenu
+          query={value}
+          selectedIndex={slashIndex}
+          onSelect={handleSelectSlash}
+        />
+      )}
+
+      {/* @-Mention Model Switcher Menu */}
+      {showMentionMenu && (
+        <div
+          role="listbox"
+          aria-label="Mention model"
+          className="z-50 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_12px_36px_-6px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.75)]"
+        >
+          <p className="px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Invoke Model Mid-Thread (@mention)
+          </p>
+          {filteredMentionModels.map((model, idx) => (
+            <button
+              key={model.id}
+              type="button"
+              role="option"
+              aria-selected={idx === mentionIndex}
+              onClick={() => handleSelectMention(model)}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+                idx === mentionIndex
+                  ? 'bg-[var(--bg-subtle)]'
+                  : 'hover:bg-[var(--bg-subtle)]'
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Image
+                  src={model.iconPath}
+                  alt={model.provider}
+                  width={14}
+                  height={14}
+                  className="shrink-0"
+                />
+                <span className="font-medium text-[var(--text-primary)]">
+                  @{model.name}
+                </span>
+              </span>
+              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                {model.id}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Before / After Magic Prompt Enhancement Diff Card */}
+      {pendingEnhancement && (
+        <div
+          role="region"
+          aria-label="Prompt enhancement diff preview"
+          className="mb-2.5 space-y-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5 shadow-[0_12px_36px_-6px_rgba(20,20,19,0.18)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.75)]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Wand2 className="size-3.5 text-[var(--accent-primary)]" />
+              <span>Orchestrator Prompt Diff Preview</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={handleRejectEnhancement}
+                className="h-7 gap-1 px-2.5 text-xs"
+              >
+                <X className="size-3" />
+                Reject
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                onClick={handleAcceptEnhancement}
+                className="h-7 gap-1 bg-[var(--accent-primary)] px-2.5 text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)]"
+              >
+                <Check className="size-3" />
+                Accept
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-2.5">
+              <div className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-destructive">
+                - Before (Original)
+              </div>
+              <p className="max-h-36 overflow-y-auto whitespace-pre-wrap text-xs text-[var(--text-secondary)]">
+                {pendingEnhancement.before}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[var(--status-live)]/35 bg-[var(--status-live)]/5 p-2.5">
+              <div className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--status-live)]">
+                + After (Enhanced)
+              </div>
+              <p className="max-h-36 overflow-y-auto whitespace-pre-wrap text-xs text-[var(--text-primary)]">
+                {pendingEnhancement.after}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Model Capability Warning Banner */}
+      {capabilityWarning && (
+        <div
+          role="alert"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+        >
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span>{capabilityWarning.message}</span>
+          </span>
+          {mode !== 'compare' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() =>
+                void switchModelWithHandoff(
+                  capabilityWarning.fixModelId,
+                  threadKey === 'new' ? undefined : threadKey
+                )
+              }
+              className="h-6 border-amber-500/40 bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-primary)]"
+            >
+              Switch to Gemini 4 Hydrogen
+            </Button>
+          )}
+        </div>
+      )}
 
       {speechError && (
         <div
           role="alert"
-          className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+          className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
         >
           <span>{speechError}</span>
           <button
@@ -650,7 +1127,6 @@ function UnifiedComposerImpl({
       {isListening && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#E04422]/40 bg-[#E04422]/10 px-3 py-1.5 text-xs text-[var(--accent-primary)]">
           <div className="flex min-w-0 items-center gap-2.5">
-            {/* Animated Crimson Waveform Bars */}
             <div className="flex h-3.5 items-center gap-0.5" aria-hidden="true">
               <span
                 className="studio-voice-bar h-3.5 w-0.5 rounded-full bg-[var(--accent-primary)]"
@@ -700,9 +1176,23 @@ function UnifiedComposerImpl({
         )}
       >
         {isDragging && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-[var(--bg-surface)]/95 text-sm font-medium text-[var(--accent-primary)]">
+          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-[var(--bg-surface)] text-sm font-medium text-[var(--accent-primary)]">
             <UploadCloud className="size-5" />
             <span>Drop PNG/JPEG/WEBP or PDF/CSV/TXT/MD (max 25 MB)</span>
+          </div>
+        )}
+
+        {/* Active Mid-Thread @Mention Chip */}
+        {resolvedInlineMention.modelIdOverride && (
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-2 py-0.5 font-medium text-[var(--accent-primary)]">
+              <AtSign className="size-3" />
+              <span>
+                Routing this turn to{' '}
+                {effectiveSubmissionModelDef?.name ??
+                  resolvedInlineMention.modelIdOverride}
+              </span>
+            </span>
           </div>
         )}
 
@@ -741,26 +1231,37 @@ function UnifiedComposerImpl({
         )}
 
         <Textarea
+          ref={textareaRef}
           value={value}
           onChange={(e) => {
             const next = e.target.value;
             if (preEnhanceDraft !== null) setPreEnhanceDraft(null);
+            if (historyCursor !== -1) setHistoryCursor(-1);
+            setSlashIndex(0);
+            setMentionIndex(0);
             setLocalDraft(next);
             scheduleDraftSync(next);
+          }}
+          onBlur={() => {
+            if (syncTimerRef.current !== null) {
+              cancelPendingDraftSync();
+              setLastSelfCommitted(value);
+              setDraft(threadKey, value);
+            }
           }}
           onKeyDown={handleKeyDown}
           placeholder={
             mode === 'compare'
               ? `Compare ${compareModels.length} models side-by-side... Type / for commands`
-              : `Message ${activeModelDef?.name ?? 'Looma'}... Type / for commands`
+              : `Message ${activeModelDef?.name ?? 'Looma'}... Type / for commands or @ for a model`
           }
           rows={2}
           aria-label="Prompt composer"
-          className="min-h-[54px] max-h-44 resize-none border-0 bg-transparent p-1 text-sm text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
+          className="min-h-[52px] max-h-44 resize-none border-0 bg-transparent p-1 text-sm text-[var(--text-primary)] shadow-none placeholder:text-[var(--text-muted)] focus-visible:ring-0"
         />
 
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
-          <div className="flex items-center gap-1">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2">
+          <div className="flex flex-wrap items-center gap-1">
             <input
               ref={fileInputRef}
               type="file"
@@ -770,103 +1271,203 @@ function UnifiedComposerImpl({
               className="hidden"
               aria-hidden="true"
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach files"
-              title="Attach images or documents (max 25 MB)"
-              className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <Paperclip className="size-4" strokeWidth={1.75} />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Attach files"
+                    title="Attach images or documents (max 25 MB)"
+                    className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    <Paperclip className="size-4" strokeWidth={1.75} />
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">
+                Attach images, PDF, CSV, or Markdown
+              </TooltipContent>
+            </Tooltip>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={toggleTavily}
-              aria-pressed={tavilyEnabled}
-              className={cn(
-                'h-7 gap-1.5 rounded-full border px-2.5 text-xs transition-colors',
-                tavilyEnabled
-                  ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/10 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/15'
-                  : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <Globe className="size-3.5" strokeWidth={1.75} />
-              <span>Web Search</span>
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={toggleTavily}
+                    aria-pressed={tavilyEnabled}
+                    aria-label="Toggle Web Search grounding"
+                    className={cn(
+                      'h-7 gap-1.5 rounded-full border px-2.5 text-xs transition-colors',
+                      tavilyEnabled
+                        ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/10 font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/15'
+                        : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    <Globe className="size-3.5" strokeWidth={1.75} />
+                    <span>Web Search</span>
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">
+                {tavilyEnabled
+                  ? 'Disable live Tavily web citations'
+                  : 'Enable live Tavily web search'}
+              </TooltipContent>
+            </Tooltip>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => commitDraftImmediately('/')}
-              aria-label="Slash commands"
-              title="Slash commands (/)"
-              className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <Slash className="size-3.5" strokeWidth={1.75} />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => {
+                      commitDraftImmediately('/');
+                      textareaRef.current?.focus();
+                    }}
+                    aria-label="Slash commands"
+                    title="Slash commands (/)"
+                    className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    <Slash className="size-3.5" strokeWidth={1.75} />
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">Insert slash command (/)</TooltipContent>
+            </Tooltip>
 
-            <Button
-              type="button"
-              variant={isListening ? 'destructive' : 'ghost'}
-              size="icon-sm"
-              onClick={toggleVoiceDictation}
-              aria-label={
-                isListening ? 'Stop voice dictation' : 'Start voice dictation'
-              }
-              title={
-                isListening
-                  ? 'Stop voice dictation'
-                  : 'Dictate prompt (Web Speech API)'
-              }
-              className={cn(
-                'size-7 rounded-md',
-                !isListening &&
-                  'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              {isListening ? (
-                <MicOff className="size-4" strokeWidth={1.75} />
-              ) : (
-                <Mic className="size-4" strokeWidth={1.75} />
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => {
+                      const next =
+                        value && !value.endsWith(' ')
+                          ? `${value} @`
+                          : `${value}@`;
+                      commitDraftImmediately(next);
+                      textareaRef.current?.focus();
+                    }}
+                    aria-label="Mention model"
+                    title="Mention model (@)"
+                    className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    <AtSign className="size-3.5" strokeWidth={1.75} />
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">
+                Mention model mid-thread (@claude, @gemini…)
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant={isListening ? 'destructive' : 'ghost'}
+                    size="icon-sm"
+                    onClick={toggleVoiceDictation}
+                    aria-label={
+                      isListening
+                        ? 'Stop voice dictation'
+                        : 'Start voice dictation'
+                    }
+                    title={
+                      isListening
+                        ? 'Stop voice dictation'
+                        : 'Dictate prompt (Web Speech API)'
+                    }
+                    className={cn(
+                      'size-7 rounded-md',
+                      !isListening &&
+                        'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {isListening ? (
+                      <MicOff className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Mic className="size-4" strokeWidth={1.75} />
+                    )}
+                  </Button>
+                }
+              />
+              <TooltipContent side="top">
+                {isListening ? 'Stop voice dictation' : 'Voice dictation'}
+              </TooltipContent>
+            </Tooltip>
 
             {preEnhanceDraft !== null ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleUndoEnhance}
-                className="h-7 gap-1 border-[var(--border-hairline)] px-2 text-xs"
-                title="Undo prompt enhancement"
-              >
-                <Undo2 className="size-3" />
-                <span>Undo</span>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleUndoEnhance}
+                      className="h-7 gap-1 border-[var(--border-hairline)] px-2 text-xs"
+                      aria-label="Undo prompt enhancement"
+                      title="Undo prompt enhancement"
+                    >
+                      <Undo2 className="size-3" />
+                      <span>Undo</span>
+                    </Button>
+                  }
+                />
+                <TooltipContent side="top">
+                  Revert prompt to original draft
+                </TooltipContent>
+              </Tooltip>
             ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={!value.trim() || isEnhancing}
-                onClick={() => void handleMagicEnhance()}
-                aria-label="Enhance prompt"
-                title="Enhance prompt structure with Orchestration Layer"
-                className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-              >
-                {isEnhancing ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Wand2 className="size-3.5" strokeWidth={1.75} />
-                )}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      className={cn(
+                        'inline-flex',
+                        (!value.trim() || isEnhancing) && 'cursor-not-allowed'
+                      )}
+                    >
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={!value.trim() || isEnhancing}
+                        onClick={() => void handleMagicEnhance()}
+                        aria-label="Enhance prompt"
+                        title="Enhance prompt structure with diff preview"
+                        className="size-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      >
+                        {isEnhancing ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Wand2 className="size-3.5" strokeWidth={1.75} />
+                        )}
+                      </Button>
+                    </span>
+                  }
+                />
+                <TooltipContent side="top">
+                  {value.trim()
+                    ? 'Enhance prompt with Before/After diff'
+                    : 'Type a draft first to enhance'}
+                </TooltipContent>
+              </Tooltip>
             )}
+
+            <ContextParamsDrawer threadId={threadKey} />
           </div>
 
           <div className="flex items-center gap-2">
@@ -951,40 +1552,100 @@ function UnifiedComposerImpl({
             </DropdownMenu>
 
             {isStreaming ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="icon-sm"
-                onClick={stopStreaming}
-                aria-label="Stop streaming"
-                title="Stop generating"
-                className="size-8 rounded-lg"
-              >
-                <Square className="size-3.5 fill-current" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="icon-sm"
+                      onClick={stopStreaming}
+                      aria-label="Stop streaming"
+                      title="Stop generating"
+                      className="size-8 rounded-lg"
+                    >
+                      <Square className="size-3.5 fill-current" />
+                    </Button>
+                  }
+                />
+                <TooltipContent side="top">Stop generation</TooltipContent>
+              </Tooltip>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void handleSubmit()}
-                disabled={
-                  isUploading || (!value.trim() && queuedItems.length === 0)
-                }
-                aria-label="Send message"
-                className="h-8 gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
-              >
-                {isUploading ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <>
-                    <ArrowUp className="size-3.5" strokeWidth={2.25} />
-                    <span className="font-mono text-[10px] opacity-85">↵</span>
-                  </>
-                )}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      className={cn(
+                        'inline-flex',
+                        isSendDisabled && 'cursor-not-allowed'
+                      )}
+                    >
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void handleSubmit()}
+                        disabled={isSendDisabled}
+                        aria-label="Send message"
+                        title={
+                          isSendDisabled
+                            ? 'Enter a message or attach a file'
+                            : 'Send message (Enter)'
+                        }
+                        className="h-8 gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-[var(--accent-primary-hover)] disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none"
+                      >
+                        {isUploading ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <>
+                            <ArrowUp className="size-3.5" strokeWidth={2.25} />
+                            <span className="font-mono text-[10px] opacity-90">
+                              ↵
+                            </span>
+                          </>
+                        )}
+                      </Button>
+                    </span>
+                  }
+                />
+                <TooltipContent side="top">
+                  {isSendDisabled
+                    ? 'Enter a prompt or attach a file to send'
+                    : 'Send message (Enter)'}
+                </TooltipContent>
+              </Tooltip>
             )}
           </div>
         </div>
+      </div>
+
+      {/* Subtle Keyboard Hint & Live Draft Token / Context Warning Bar */}
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--text-muted)]">
+        <span>Enter to send · Shift+Enter for newline · ↑ history</span>
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 font-mono tabular-nums',
+            tokenEstimate.isOverLimit
+              ? 'font-semibold text-destructive'
+              : tokenEstimate.isNearLimit
+                ? 'font-semibold text-amber-700 dark:text-amber-300'
+                : 'text-[var(--text-muted)]'
+          )}
+        >
+          {(tokenEstimate.isNearLimit || tokenEstimate.isOverLimit) && (
+            <AlertTriangle className="size-3 shrink-0" />
+          )}
+          <span>
+            {tokenEstimate.draftTokens > 0
+              ? `~${tokenEstimate.draftTokens.toLocaleString()} draft tok · `
+              : ''}
+            {tokenEstimate.pct}% context
+            {tokenEstimate.isOverLimit
+              ? ' (Near max window — consider Context Handoff)'
+              : tokenEstimate.isNearLimit
+                ? ' (Approaching context limit)'
+                : ''}
+          </span>
+        </span>
       </div>
     </div>
   );

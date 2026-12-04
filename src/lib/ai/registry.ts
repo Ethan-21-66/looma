@@ -74,6 +74,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 2.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat'],
     badge: 'Smart',
     description:
@@ -91,6 +92,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 2.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Default',
     description:
@@ -106,6 +108,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 6.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Engineering',
     description:
@@ -121,6 +124,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 10.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Research',
     description:
@@ -136,6 +140,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 0.6,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Agentic',
     description: 'Fast agentic workhorse with 1M context and strong code velocity.',
@@ -150,6 +155,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 0.3,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Orchestrator',
     description:
@@ -166,6 +172,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 7.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Coding',
     description:
@@ -181,6 +188,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 14.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Frontier',
     description:
@@ -196,6 +204,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 3.2,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Visual',
     description:
@@ -211,6 +220,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 0.6,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Fast',
     description:
@@ -227,6 +237,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 15.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Coding',
     description:
@@ -242,6 +253,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 30.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Frontier',
     description:
@@ -257,6 +269,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 4.0,
     supportsVision: true,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
     badge: 'Fast',
     description:
@@ -273,6 +286,7 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 2.19,
     supportsVision: false,
     supportsStreaming: true,
+    supportsTools: false,
     modes: ['chat', 'compare'],
     badge: 'Reasoning',
     description: 'Open-weights step-by-step reasoning via OpenRouter.',
@@ -287,9 +301,25 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     outputCostPer1M: 0.3,
     supportsVision: false,
     supportsStreaming: true,
+    supportsTools: true,
     modes: ['chat', 'compare'],
-    badge: 'Open',
-    description: 'Fast open-weights general assistant via OpenRouter.',
+    badge: 'Meta',
+    description: 'Fast open-weights general assistant from Meta via OpenRouter.',
+  },
+  {
+    id: 'mistralai/mistral-large',
+    name: 'Mistral Large',
+    provider: 'openrouter',
+    iconPath: '/icons/openrouter.svg',
+    contextWindow: 128_000,
+    inputCostPer1M: 2.0,
+    outputCostPer1M: 6.0,
+    supportsVision: false,
+    supportsStreaming: true,
+    supportsTools: true,
+    modes: ['chat', 'compare'],
+    badge: 'Mistral',
+    description: 'High-precision multilingual reasoning and code from Mistral via OpenRouter.',
   },
   // Kling Studio
   {
@@ -394,8 +424,68 @@ export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
     'gemini-3.5-flash-lite',
     'gpt-6-luna',
   ],
+  'mistralai/mistral-large': [
+    'meta-llama/llama-3.3-70b-instruct',
+    'gemini-4-hydrogen',
+    'claude-sonnet-5-5',
+  ],
   'kling-v1.6': [],
 };
+
+export type ProviderFilterKey =
+  | 'all'
+  | 'google'
+  | 'openai'
+  | 'anthropic'
+  | 'meta'
+  | 'mistral'
+  | 'openrouter'
+  | 'local';
+
+export const PROVIDER_FILTER_CHIPS: Array<{
+  key: ProviderFilterKey;
+  label: string;
+}> = [
+  { key: 'all', label: 'All' },
+  { key: 'google', label: 'Google' },
+  { key: 'openai', label: 'OpenAI' },
+  { key: 'anthropic', label: 'Anthropic' },
+  { key: 'meta', label: 'Meta' },
+  { key: 'mistral', label: 'Mistral' },
+  { key: 'openrouter', label: 'OpenRouter' },
+  { key: 'local', label: 'Local' },
+];
+
+export function matchesProviderFilter(
+  model: ModelDefinition,
+  filter: ProviderFilterKey
+): boolean {
+  if (filter === 'all') return true;
+  const hay = `${model.id} ${model.name} ${model.provider} ${model.customProviderName ?? ''}`.toLowerCase();
+  switch (filter) {
+    case 'google':
+      return model.provider === 'gemini';
+    case 'openai':
+      return model.provider === 'openai';
+    case 'anthropic':
+      return model.provider === 'anthropic';
+    case 'meta':
+      return hay.includes('llama') || hay.includes('meta-llama');
+    case 'mistral':
+      return hay.includes('mistral') || hay.includes('codestral') || hay.includes('devstral');
+    case 'openrouter':
+      return model.provider === 'openrouter';
+    case 'local':
+      return (
+        model.provider === 'custom' ||
+        hay.includes('ollama') ||
+        hay.includes('lm studio') ||
+        hay.includes('localhost')
+      );
+    default:
+      return true;
+  }
+}
 
 export function customModelToDefinition(item: CustomModelItem): ModelDefinition {
   return {

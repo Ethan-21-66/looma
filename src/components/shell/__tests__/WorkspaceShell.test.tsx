@@ -19,13 +19,23 @@ vi.mock('next-themes', () => ({
 }));
 
 vi.mock('@clerk/nextjs', () => ({
+  useUser: () => ({
+    isLoaded: true,
+    isSignedIn: true,
+    user: {
+      fullName: 'Ada Lovelace',
+      firstName: 'Ada',
+      username: 'ada',
+      primaryEmailAddress: { emailAddress: 'ada@looma.dev' },
+    },
+  }),
   Show: ({
     when,
     children,
   }: {
     when: string;
     children: React.ReactNode;
-  }) => (when === 'signed-out' ? <>{children}</> : null),
+  }) => (when === 'signed-in' ? <>{children}</> : null),
   SignInButton: ({ children }: { children?: React.ReactNode }) => (
     <>{children ?? <button type="button">Sign in</button>}</>
   ),
@@ -184,5 +194,35 @@ describe('WorkspaceShell', () => {
     expect(
       screen.getByRole('button', { name: /expand sidebar/i })
     ).toBeInTheDocument();
+  });
+
+  it('displays real Clerk user account identity and hides redundant header counts', () => {
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('ada@looma.dev')).toBeInTheDocument();
+    expect(screen.queryByText('Synced account')).not.toBeInTheDocument();
+  });
+
+  it('filters Model Picker by provider chip cleanly', () => {
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    const pickerTrigger = screen
+      .getAllByRole('button')
+      .find((b) => b.getAttribute('data-tour') === 'model-picker');
+    fireEvent.click(pickerTrigger!);
+
+    const mistralTab = screen.getByRole('tab', { name: 'Mistral' });
+    fireEvent.click(mistralTab);
+    expect(screen.getByText('Mistral Large')).toBeInTheDocument();
+    expect(screen.queryByText('GPT-6.2 Sol')).not.toBeInTheDocument();
   });
 });

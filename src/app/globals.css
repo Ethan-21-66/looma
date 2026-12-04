@@ -63,11 +63,11 @@
   --bg-canvas: #F6F5F0;
   --bg-surface: #FFFFFF;
   --bg-subtle: #EFECE6;
-  --border-hairline: rgba(20, 20, 19, 0.09);
-  --border-strong: rgba(20, 20, 19, 0.18);
+  --border-hairline: rgba(20, 20, 19, 0.1);
+  --border-strong: rgba(20, 20, 19, 0.22);
   --text-primary: #141413;
-  --text-secondary: #575652;
-  --text-muted: #8C8A84;
+  --text-secondary: #4A4945;
+  --text-muted: #5F5D57;
   --accent-primary: #E04422;
   --accent-primary-hover: #C83818;
   --accent-ink: #FFFFFF;
@@ -114,11 +114,11 @@
   --bg-canvas: #0A0B0D;
   --bg-surface: #111317;
   --bg-subtle: #181B20;
-  --border-hairline: rgba(243, 242, 238, 0.08);
-  --border-strong: rgba(243, 242, 238, 0.16);
+  --border-hairline: rgba(243, 242, 238, 0.1);
+  --border-strong: rgba(243, 242, 238, 0.2);
   --text-primary: #F3F2EE;
-  --text-secondary: #9E9D97;
-  --text-muted: #63625D;
+  --text-secondary: #C6C4BC;
+  --text-muted: #9E9C94;
   --accent-primary: #FF5630;
   --accent-primary-hover: #FF6E4D;
   --accent-ink: #0A0B0D;
@@ -257,4 +257,14 @@
   .font-mono {
     font-variant-numeric: tabular-nums;
   }
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35rem 0;
 }

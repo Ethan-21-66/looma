@@ -61,6 +61,9 @@ export type StreamFactory = (params: {
   messages: ModelMessage[];
   routerMessages?: RouterMessage[];
   attachments?: AttachmentRef[];
+  temperature?: number;
+  maxOutputTokens?: number;
+  topP?: number;
   abortSignal?: AbortSignal;
 }) => {
   textStream: AsyncIterable<string>;
@@ -328,6 +331,9 @@ function createGeminiStream({
   systemPrompt,
   routerMessages,
   attachments,
+  temperature,
+  maxOutputTokens,
+  topP,
   abortSignal,
 }: {
   modelDef: ModelDefinition;
@@ -335,6 +341,9 @@ function createGeminiStream({
   systemPrompt?: string;
   routerMessages: RouterMessage[];
   attachments?: AttachmentRef[];
+  temperature?: number;
+  maxOutputTokens?: number;
+  topP?: number;
   abortSignal?: AbortSignal;
 }): ReturnType<StreamFactory> {
   const ai = new GoogleGenAI({ apiKey });
@@ -364,10 +373,14 @@ function createGeminiStream({
       contents,
       config: {
         ...(combinedSystem ? { systemInstruction: combinedSystem } : {}),
+        ...(typeof temperature === 'number' ? { temperature } : {}),
+        ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
+        ...(typeof topP === 'number' ? { topP } : {}),
         ...(abortSignal ? { abortSignal } : {}),
       },
     });
 
+    let inThoughtBlock = false;
     for await (const chunk of responseStream) {
       if (abortSignal?.aborted) break;
 
@@ -380,22 +393,53 @@ function createGeminiStream({
         }
       }
 
-      let delta = '';
-      try {
-        delta = chunk.text ?? '';
-      } catch {
-        delta = '';
+      const candidateParts = Array.isArray(chunk.candidates)
+        ? chunk.candidates.flatMap((c) => c.content?.parts ?? [])
+        : [];
+      let thoughtDelta = '';
+      let textDelta = '';
+      for (const part of candidateParts) {
+        const partText = typeof part.text === 'string' ? part.text : '';
+        if (!partText) continue;
+        if ((part as { thought?: boolean }).thought) {
+          thoughtDelta += partText;
+        } else {
+          textDelta += partText;
+        }
       }
-      if (!delta && Array.isArray(chunk.candidates)) {
-        delta = chunk.candidates
-          .flatMap((c) => c.content?.parts ?? [])
-          .map((p) => (typeof p.text === 'string' ? p.text : ''))
-          .join('');
+
+      if (!thoughtDelta && !textDelta) {
+        try {
+          textDelta = chunk.text ?? '';
+        } catch {
+          textDelta = '';
+        }
       }
-      if (delta.length > 0) {
-        emittedChars += delta.length;
-        yield delta;
+
+      let combinedDelta = '';
+      if (thoughtDelta) {
+        if (!inThoughtBlock) {
+          combinedDelta += '<think>';
+          inThoughtBlock = true;
+        }
+        combinedDelta += thoughtDelta;
       }
+      if (textDelta) {
+        if (inThoughtBlock) {
+          combinedDelta += '</think>\n\n';
+          inThoughtBlock = false;
+        }
+        combinedDelta += textDelta;
+      }
+
+      if (combinedDelta.length > 0) {
+        emittedChars += combinedDelta.length;
+        yield combinedDelta;
+      }
+    }
+    if (inThoughtBlock) {
+      emittedChars += 8;
+      yield '</think>';
     }
 
     if (emittedChars === 0 && !abortSignal?.aborted) {
@@ -430,6 +474,9 @@ function defaultStreamFactory({
   messages,
   routerMessages,
   attachments,
+  temperature,
+  maxOutputTokens,
+  topP,
   abortSignal,
 }: Parameters<StreamFactory>[0]): ReturnType<StreamFactory> {
   if (modelDef.provider === 'gemini') {
@@ -444,6 +491,9 @@ function defaultStreamFactory({
           content: typeof m.content === 'string' ? m.content : '',
         })),
       attachments,
+      temperature,
+      maxOutputTokens,
+      topP,
       abortSignal,
     });
   }
@@ -456,6 +506,9 @@ function defaultStreamFactory({
     model,
     system: systemPrompt,
     messages,
+    ...(typeof temperature === 'number' ? { temperature } : {}),
+    ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
+    ...(typeof topP === 'number' ? { topP } : {}),
     abortSignal,
     onError: ({ error }) => {
       streamError = error;
@@ -688,6 +741,9 @@ export async function streamWithFallback(options: {
   systemPrompt?: string;
   messages: RouterMessage[];
   attachments?: AttachmentRef[];
+  temperature?: number;
+  maxOutputTokens?: number;
+  topP?: number;
   abortSignal?: AbortSignal;
   streamFactory?: StreamFactory;
 }): Promise<StreamExecutionResult> {
@@ -823,6 +879,9 @@ export async function streamWithFallback(options: {
         messages: modelMessages,
         routerMessages: options.messages,
         attachments: options.attachments,
+        temperature: options.temperature,
+        maxOutputTokens: options.maxOutputTokens,
+        topP: options.topP,
         abortSignal: options.abortSignal,
       });
 

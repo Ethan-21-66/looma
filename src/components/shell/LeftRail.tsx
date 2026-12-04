@@ -13,13 +13,14 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Show, SignInButton, UserButton } from '@clerk/nextjs';
+import { Show, SignInButton, UserButton, useUser } from '@clerk/nextjs';
 import {
   ArrowRight,
   Check,
   ChevronDown,
   FolderInput,
   HelpCircle,
+  KeyRound,
   LogIn,
   MoreHorizontal,
   PanelLeftClose,
@@ -30,6 +31,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   Video,
   X,
@@ -593,11 +595,9 @@ const RailContent = memo(function RailContent({
   };
 
   const hasLiveApi = connectedProviders.length > 0;
-  const workspaceCountLabel = String(workspaces.length).padStart(2, '0');
-  const threadCountLabel = String(visibleThreads.length).padStart(2, '0');
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-surface)]/96 text-[var(--text-primary)]">
+    <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--text-primary)]">
       {/* Top Brand Header */}
       <div
         className={cn(
@@ -696,11 +696,8 @@ const RailContent = memo(function RailContent({
             {!collapsed && (
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Workspaces
-                  </span>
-                  <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
-                    {workspaceCountLabel}
                   </span>
                 </div>
                 <Button
@@ -791,9 +788,11 @@ const RailContent = memo(function RailContent({
                       <span className="truncate font-medium">{ws.name}</span>
                     </button>
 
-                    <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)] ring-1 ring-[var(--border-hairline)] group-focus-within:hidden group-hover:hidden">
-                      {String(count).padStart(2, '0')}
-                    </span>
+                    {count > 0 && (
+                      <span className="shrink-0 rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)] ring-1 ring-[var(--border-hairline)] group-focus-within:hidden group-hover:hidden">
+                        {count}
+                      </span>
+                    )}
 
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -842,11 +841,8 @@ const RailContent = memo(function RailContent({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Threads
-                    </span>
-                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
-                      {threadCountLabel}
                     </span>
                   </div>
                   <button
@@ -1021,11 +1017,8 @@ const RailContent = memo(function RailContent({
                   className="mb-1.5 flex w-full items-center justify-between px-1 text-left transition-colors hover:text-[var(--text-primary)]"
                 >
                   <span className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Prompt Presets
-                    </span>
-                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)]">
-                      {String(PROMPT_PRESETS.length).padStart(2, '0')}
                     </span>
                   </span>
                   <ChevronDown
@@ -1175,20 +1168,17 @@ const RailContent = memo(function RailContent({
             <Show when="signed-in">
               {collapsed ? (
                 <div className="flex justify-center py-0.5">
-                  <UserButton />
+                  <UserButton
+                    appearance={{
+                      elements: {
+                        userButtonPopoverCard:
+                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-[70]',
+                      },
+                    }}
+                  />
                 </div>
               ) : (
-                <div className="flex items-center gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-                  <UserButton />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-[var(--text-primary)]">
-                      Looma Studio
-                    </div>
-                    <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                      Synced account
-                    </div>
-                  </div>
-                </div>
+                <SignedInAccountCard hasLiveApi={hasLiveApi} />
               )}
             </Show>
 
@@ -1316,6 +1306,57 @@ const RailContent = memo(function RailContent({
     </div>
   );
 });
+
+function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
+  const { user, isLoaded } = useUser();
+  const primaryEmail = user?.primaryEmailAddress?.emailAddress ?? '';
+  const displayName =
+    user?.fullName?.trim() ||
+    user?.firstName?.trim() ||
+    user?.username?.trim() ||
+    (primaryEmail ? primaryEmail.split('@')[0] : '') ||
+    (isLoaded ? 'Account' : 'Loading…');
+
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+      <UserButton
+        appearance={{
+          elements: {
+            userButtonPopoverCard:
+              'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-[70]',
+          },
+        }}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+            {displayName}
+          </span>
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
+              hasLiveApi
+                ? 'border border-[var(--status-live)]/35 bg-[var(--status-live)]/10 text-[var(--status-live)]'
+                : 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+            )}
+          >
+            {hasLiveApi ? (
+              <KeyRound className="size-2.5 shrink-0" />
+            ) : (
+              <Sparkles className="size-2.5 shrink-0" />
+            )}
+            <span>{hasLiveApi ? 'BYOK' : 'Free'}</span>
+          </span>
+        </div>
+        {primaryEmail && (
+          <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+            {primaryEmail}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function LeftRailImpl() {
   const { isLeftRailCollapsed, isMobileRailOpen, setMobileRailOpen } =

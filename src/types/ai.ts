@@ -8,6 +8,34 @@ export type AIProvider =
   | 'kling'
   | 'custom';
 
+export type ProviderAvailabilityStatus =
+  | 'available'
+  | 'missing_key'
+  | 'rate_limited'
+  | 'offline';
+
+export interface PinnedContextItem {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: string;
+}
+
+export type ModelInferencePreset = 'precise' | 'balanced' | 'creative' | 'custom';
+
+export interface ModelInferenceParams {
+  temperature: number;
+  maxOutputTokens: number;
+  topP: number;
+  preset: ModelInferencePreset;
+}
+
+export interface MessageFeedback {
+  rating: 'up' | 'down';
+  reason?: string;
+  updatedAt: string;
+}
+
 export interface LiveFetchedModel {
   id: string;
   name: string;
@@ -56,6 +84,7 @@ export interface ModelDefinition {
   outputCostPer1M: number;
   supportsVision: boolean;
   supportsStreaming: boolean;
+  supportsTools?: boolean;
   modes: ThreadMode[];
   badge?: string;
   description: string;
@@ -119,6 +148,11 @@ export interface UnifiedMessage {
   citations: CitationRef[];
   tokenUsage?: TokenUsage | null;
   fallbackInfo?: ErrorFallbackInfo | null;
+  isPinned?: boolean;
+  thinking?: string;
+  thinkingDurationMs?: number;
+  feedback?: MessageFeedback | null;
+  branchAnchorId?: string;
   createdAt: string;
 }
 

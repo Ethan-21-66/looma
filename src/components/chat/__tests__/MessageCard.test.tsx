@@ -1,9 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 import { MessageCard } from '../MessageCard';
 
 describe('MessageCard', () => {
+  beforeEach(() => {
+    useWorkspaceStore.setState({
+      messagesByThread: {},
+      branchesByThread: {},
+    });
+  });
   const assistantMessage: UnifiedMessage = {
     id: 'msg-1',
     threadId: 'thread-1',
@@ -88,5 +95,62 @@ describe('MessageCard', () => {
     expect(
       screen.queryByRole('button', { name: /regenerate with/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('renders collapsible thinking panel, branch switcher, KaTeX math, and long-message collapse', () => {
+    const longBody = Array.from({ length: 34 }, (_, i) => `Line ${i + 1} explanation.`).join('\n');
+    const richMessage: UnifiedMessage = {
+      ...assistantMessage,
+      id: 'msg-rich',
+      threadId: 'thread-rich',
+      thinkingDurationMs: 1400,
+      branchAnchorId: 'msg-rich',
+      content: `<think>Step 1: Verify $E=mc^2$ math.</think>\n\nInline formula $x^2 + y^2 = z^2$.\n\n${longBody}`,
+    };
+
+    useWorkspaceStore.setState({
+      messagesByThread: {
+        'thread-rich': [richMessage],
+      },
+      branchesByThread: {
+        'thread-rich': {
+          'msg-rich': {
+            anchorId: 'msg-rich',
+            branches: [
+              [richMessage],
+              [{ ...richMessage, content: 'Alternate branch content.' }],
+            ],
+            activeIndex: 0,
+          },
+        },
+      },
+    });
+
+    render(<MessageCard message={richMessage} />);
+
+    // Thinking collapsed by default, expands on click
+    const thoughtToggle = screen.getByRole('button', {
+      name: /thought process/i,
+    });
+    expect(thoughtToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(thoughtToggle);
+    expect(thoughtToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Step 1: Verify/)).toBeInTheDocument();
+
+    // Branch switcher 1/2 -> switch to 2/2
+    expect(screen.getByText('1/2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /next version/i }));
+    expect(
+      useWorkspaceStore.getState().messagesByThread['thread-rich']?.[0]?.content
+    ).toBe('Alternate branch content.');
+
+    // Long message collapse toggle works
+    const showMoreBtn = screen.getByRole('button', {
+      name: /show full message/i,
+    });
+    fireEvent.click(showMoreBtn);
+    expect(
+      screen.getByRole('button', { name: /collapse long message/i })
+    ).toBeInTheDocument();
   });
 });

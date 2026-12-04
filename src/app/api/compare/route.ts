@@ -72,6 +72,24 @@ const CompareRequestSchema = z.object({
     })
     .nullable()
     .optional(),
+  systemPrompt: z.string().optional(),
+  threadSystemPrompt: z.string().optional(),
+  pinnedContexts: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        content: z.string(),
+      })
+    )
+    .default([]),
+  modelParams: z
+    .object({
+      temperature: z.number().min(0).max(2).optional(),
+      maxOutputTokens: z.number().int().min(128).max(65536).optional(),
+      topP: z.number().min(0.05).max(1).optional(),
+    })
+    .optional(),
 });
 
 function formatCompareFrame(event: CompareSSEEvent): string {
@@ -293,8 +311,28 @@ export async function POST(req: Request) {
         }
 
         const citations: CitationRef[] = searchResult?.citations ?? [];
+        const pinnedContextBlock =
+          body.pinnedContexts.length > 0
+            ? [
+                '<pinned_context>',
+                ...body.pinnedContexts.map(
+                  (pin) => `### ${pin.title}\n${pin.content}`
+                ),
+                '</pinned_context>',
+              ].join('\n\n')
+            : '';
+        const combinedBaseInstructions = [
+          body.systemPrompt?.trim(),
+          body.threadSystemPrompt?.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n\n');
         const systemPrompt = [
-          formatHandoffSystemPrompt(body.handoffSummary ?? null),
+          formatHandoffSystemPrompt(
+            body.handoffSummary ?? null,
+            combinedBaseInstructions || undefined
+          ),
+          pinnedContextBlock,
           formatRagSystemContext(ragMatches),
           formatCitationsSystemContext(citations),
         ]
@@ -315,6 +353,9 @@ export async function POST(req: Request) {
                 systemPrompt,
                 messages: body.messages,
                 attachments,
+                temperature: body.modelParams?.temperature,
+                maxOutputTokens: body.modelParams?.maxOutputTokens,
+                topP: body.modelParams?.topP,
                 abortSignal: req.signal,
               });
 

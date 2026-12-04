@@ -2,6 +2,7 @@
 
 import { Fragment, memo } from 'react';
 import dynamic from 'next/dynamic';
+import katex from 'katex';
 import { cn } from '@/lib/utils';
 import type { ArtifactType } from '@/types/database';
 
@@ -15,17 +16,40 @@ const DynamicCodeBlockCard = dynamic(
   }
 );
 
+const DynamicMermaidBlock = dynamic(
+  () => import('./MermaidBlock').then((m) => m.MermaidBlock),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="my-2.5 h-32 animate-pulse rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]" />
+    ),
+  }
+);
+
 type ParsedBlock =
   | { type: 'code'; language: string; content: string }
+  | { type: 'math'; content: string }
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'blockquote'; text: string }
   | { type: 'list'; ordered: boolean; items: string[] }
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'paragraph'; text: string };
 
+function renderKatexHtml(expr: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(expr.trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: 'ignore',
+    });
+  } catch {
+    return null;
+  }
+}
+
 function renderInlineFormatting(text: string): React.ReactNode[] {
   const tokenRegex =
-    /(\*\*[^*]+\*\*|`[^`]+`|\$[^$\n]+\$|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
+    /(\*\*[^*]+\*\*|`[^`]+`|\\\([^)]+\\\)|\$(?!\s)[^$\n]*?\S\$(?!\d)|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, idx) => {
@@ -54,13 +78,29 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
         </code>
       );
     }
-    if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+    if (
+      (part.startsWith('\\(') && part.endsWith('\\)') && part.length > 4) ||
+      (part.startsWith('$') && part.endsWith('$') && part.length > 2)
+    ) {
+      const expr = part.startsWith('\\(')
+        ? part.slice(2, -2)
+        : part.slice(1, -1);
+      const html = renderKatexHtml(expr, false);
+      if (html) {
+        return (
+          <span
+            key={idx}
+            className="inline-block align-baseline text-[var(--text-primary)]"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        );
+      }
       return (
         <code
           key={idx}
           className="rounded border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-primary)]"
         >
-          {part.slice(1, -1)}
+          {expr}
         </code>
       );
     }
@@ -89,6 +129,35 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
 
   while (i < lines.length) {
     const line = lines[i];
+
+    // Display math block ($$ ... $$ or \[ ... \])
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith('$$') || trimmedLine.startsWith('\\[')) {
+      const endFence = trimmedLine.startsWith('$$') ? '$$' : '\\]';
+      if (trimmedLine.length > 4 && trimmedLine.endsWith(endFence)) {
+        blocks.push({
+          type: 'math',
+          content: trimmedLine.slice(2, -2).trim(),
+        });
+        i += 1;
+        continue;
+      }
+      const mathLines: string[] = [trimmedLine.slice(2)];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().endsWith(endFence)) {
+        mathLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) {
+        mathLines.push(lines[i].trim().slice(0, -2));
+        i += 1;
+      }
+      blocks.push({
+        type: 'math',
+        content: mathLines.join('\n').trim(),
+      });
+      continue;
+    }
 
     // Fenced code block
     if (line.trimStart().startsWith('```')) {
@@ -190,6 +259,8 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
       i < lines.length &&
       lines[i].trim() !== '' &&
       !lines[i].trimStart().startsWith('```') &&
+      !lines[i].trim().startsWith('$$') &&
+      !lines[i].trim().startsWith('\\[') &&
       !lines[i].startsWith('#') &&
       !lines[i].startsWith('> ') &&
       !lines[i].trim().startsWith('|') &&
@@ -223,6 +294,15 @@ function MarkdownRendererImpl({
     <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
       {blocks.map((block, idx) => {
         if (block.type === 'code') {
+          if (block.language.toLowerCase() === 'mermaid') {
+            return (
+              <DynamicMermaidBlock
+                key={idx}
+                content={block.content}
+                onOpenInCanvas={onOpenInCanvas}
+              />
+            );
+          }
           return (
             <DynamicCodeBlockCard
               key={idx}
@@ -230,6 +310,24 @@ function MarkdownRendererImpl({
               content={block.content}
               onOpenInCanvas={onOpenInCanvas}
             />
+          );
+        }
+
+        if (block.type === 'math') {
+          const html = renderKatexHtml(block.content, true);
+          return html ? (
+            <div
+              key={idx}
+              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-4 py-2 text-center"
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          ) : (
+            <pre
+              key={idx}
+              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 font-mono text-xs"
+            >
+              <code>{block.content}</code>
+            </pre>
           );
         }
 

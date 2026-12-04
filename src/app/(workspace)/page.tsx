@@ -67,8 +67,8 @@ export default function NewThreadPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col justify-between px-4 py-6 sm:px-8 sm:py-8">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-8 text-center">
+    <div className="flex flex-1 flex-col justify-between px-4 py-3 sm:px-8 sm:py-5">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-3 text-center sm:py-5">
         {/* Monospaced Studio Eyebrow Badge */}
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-[11px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
           <span
@@ -79,17 +79,17 @@ export default function NewThreadPage() {
         </div>
 
         {/* Crisp Editorial Headline */}
-        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+        <h1 className="mt-3.5 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
           What are we building today?
         </h1>
 
-        <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+        <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
           Route across frontier models, benchmark responses side-by-side, and
           shape live artifacts in one workspace.
         </p>
 
         {/* 3 Horizontal Tactile Starter Pills */}
-        <div className="mt-8 flex max-w-2xl flex-wrap items-center justify-center gap-2.5">
+        <div className="mt-5 flex max-w-2xl flex-wrap items-center justify-center gap-2">
           {STARTER_PILLS.map((pill) => {
             const Icon = pill.glyph;
             return (

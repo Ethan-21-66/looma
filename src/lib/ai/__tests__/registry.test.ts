@@ -3,9 +3,11 @@ import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
   MODEL_CATALOG,
+  customModelToDefinition,
   getFallbackChain,
   getModelById,
   getModelsByMode,
+  matchesProviderFilter,
   normalizeModelId,
 } from '../registry';
 
@@ -92,5 +94,32 @@ describe('AI Model Registry', () => {
       expect(model.iconPath.startsWith('/icons/')).toBe(true);
       expect(model.iconPath.endsWith('.svg')).toBe(true);
     }
+  });
+
+  it('filters catalog and local custom models accurately across provider chips', () => {
+    const gemini = getModelById('gemini-4-hydrogen')!;
+    const claude = getModelById('claude-sonnet-5-5')!;
+    const llama = getModelById('meta-llama/llama-3.3-70b-instruct')!;
+    const mistral = getModelById('mistralai/mistral-large')!;
+    const localOllama = customModelToDefinition({
+      id: 'custom:local-llama',
+      providerId: 'prov-1',
+      providerName: 'Ollama Local',
+      baseUrl: 'http://localhost:11434/v1',
+      modelSlug: 'qwen2.5:14b',
+      displayName: 'Qwen 2.5 Local',
+      contextWindow: 32768,
+      supportsVision: false,
+      isEnabled: true,
+      hasApiKey: false,
+    });
+
+    expect(matchesProviderFilter(gemini, 'google')).toBe(true);
+    expect(matchesProviderFilter(claude, 'anthropic')).toBe(true);
+    expect(matchesProviderFilter(llama, 'meta')).toBe(true);
+    expect(matchesProviderFilter(mistral, 'mistral')).toBe(true);
+    expect(matchesProviderFilter(mistral, 'openrouter')).toBe(true);
+    expect(matchesProviderFilter(localOllama, 'local')).toBe(true);
+    expect(matchesProviderFilter(gemini, 'anthropic')).toBe(false);
   });
 });

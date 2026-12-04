@@ -1,9 +1,20 @@
 'use client';
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import {
+  ArrowDown,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Layers,
+  MessageSquarePlus,
+  Quote,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { LocalErrorBoundary } from '@/components/ui/error-boundary';
 import { LoomaMark } from '@/components/shell/LoomaMark';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
@@ -16,14 +27,54 @@ import { MessageCard } from './MessageCard';
 const EMPTY_MESSAGES: UnifiedMessage[] = [];
 
 type RenderBlock =
-  | { kind: 'single'; message: UnifiedMessage; index: number }
+  | {
+      kind: 'single';
+      message: UnifiedMessage;
+      index: number;
+      dateKey: string;
+      dateLabel: string;
+    }
   | {
       kind: 'arena';
       compareGroupId: string;
       columns: UnifiedMessage[];
       hasSynthesis: boolean;
+      dateKey: string;
+      dateLabel: string;
     }
-  | { kind: 'synthesis'; message: UnifiedMessage };
+  | {
+      kind: 'synthesis';
+      message: UnifiedMessage;
+      dateKey: string;
+      dateLabel: string;
+    };
+
+function formatDateDivider(isoDate: string): { key: string; label: string } {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) {
+    return { key: 'today', label: 'Today' };
+  }
+  const now = new Date();
+  const todayStr = now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+
+  const dateKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  if (date.toDateString() === todayStr) {
+    return { key: dateKey, label: 'Today' };
+  }
+  if (date.toDateString() === yesterday.toDateString()) {
+    return { key: dateKey, label: 'Yesterday' };
+  }
+  return {
+    key: dateKey,
+    label: date.toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }),
+  };
+}
 
 /**
  * Isolated streaming wrapper so incoming ~30fps coalesced token updates only
@@ -38,7 +89,11 @@ const StreamingBubble = memo(function StreamingBubble({
   onRegenerateById: (messageId: string, targetModelId: string) => void;
 }) {
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div
+      aria-live="polite"
+      aria-atomic="false"
+      className="mx-auto w-full max-w-3xl"
+    >
       <LocalErrorBoundary title="Message Render Fallback">
         <MessageCard
           message={message}
@@ -51,8 +106,17 @@ const StreamingBubble = memo(function StreamingBubble({
 });
 
 export function MessageStream({ threadId }: { threadId: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const [handoffExpanded, setHandoffExpanded] = useState(false);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [pinnedToBottom, setPinnedToBottom] = useState(true);
+  const [selectionMenu, setSelectionMenu] = useState<{
+    text: string;
+    x: number;
+    y: number;
+    copied?: boolean;
+  } | null>(null);
 
   const messages = useWorkspaceStore(
     (s) => s.messagesByThread[threadId] ?? EMPTY_MESSAGES
@@ -72,6 +136,8 @@ export function MessageStream({ threadId }: { threadId: string }) {
     synthesizeCompareGroup,
     dismissFallbackNotice,
     dismissError,
+    drafts,
+    setDraft,
   } = useWorkspaceStore(
     useShallow((s) => ({
       synthesizingGroupId: s.synthesizingGroupId,
@@ -83,14 +149,69 @@ export function MessageStream({ threadId }: { threadId: string }) {
       synthesizeCompareGroup: s.synthesizeCompareGroup,
       dismissFallbackNotice: s.dismissFallbackNotice,
       dismissError: s.dismissError,
+      drafts: s.drafts,
+      setDraft: s.setDraft,
     }))
   );
 
   const lastMessageContent = messages[messages.length - 1]?.content;
 
+  // Observe whether end sentinel is near the viewport
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, lastMessageContent]);
+    if (typeof IntersectionObserver === 'undefined' || !endRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const isVisible = entries[0]?.isIntersecting ?? true;
+        setShowJumpToLatest(!isVisible && messages.length > 0);
+        if (isVisible) {
+          setPinnedToBottom(true);
+        }
+      },
+      { threshold: 0.05, rootMargin: '120px' }
+    );
+    observer.observe(endRef.current);
+    return () => observer.disconnect();
+  }, [messages.length]);
+
+  useEffect(() => {
+    if (pinnedToBottom) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages.length, lastMessageContent, pinnedToBottom]);
+
+  // Selection popover detection within message stream
+  const handleSelectionCheck = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() ?? '';
+    if (text.length < 3 || !sel || sel.rangeCount === 0) {
+      setSelectionMenu(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!containerRef.current?.contains(range.commonAncestorContainer)) {
+      setSelectionMenu(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    const clampedX = Math.max(
+      140,
+      Math.min(window.innerWidth - 160, rect.left + rect.width / 2)
+    );
+    const clampedY = Math.max(70, rect.top - 10);
+    setSelectionMenu({ text, x: clampedX, y: clampedY });
+  }, []);
+
+  useEffect(() => {
+    const clearSelection = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-selection-popover]')) return;
+      const selText = window.getSelection()?.toString().trim() ?? '';
+      if (selText.length < 3) setSelectionMenu(null);
+    };
+    document.addEventListener('mousedown', clearSelection);
+    return () => document.removeEventListener('mousedown', clearSelection);
+  }, []);
 
   const handleEditAndResendById = useCallback(
     (messageId: string, newContent: string) => {
@@ -112,8 +233,14 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
     while (i < messages.length) {
       const current = messages[i];
+      const div = formatDateDivider(current.createdAt);
       if (current.isSynthesized) {
-        result.push({ kind: 'synthesis', message: current });
+        result.push({
+          kind: 'synthesis',
+          message: current,
+          dateKey: div.key,
+          dateLabel: div.label,
+        });
         i += 1;
         continue;
       }
@@ -138,19 +265,108 @@ export function MessageStream({ threadId }: { threadId: string }) {
           compareGroupId: groupId,
           columns,
           hasSynthesis,
+          dateKey: div.key,
+          dateLabel: div.label,
         });
         continue;
       }
 
-      result.push({ kind: 'single', message: current, index: i });
+      result.push({
+        kind: 'single',
+        message: current,
+        index: i,
+        dateKey: div.key,
+        dateLabel: div.label,
+      });
       i += 1;
     }
 
     return result;
   }, [messages]);
 
+  const jumpToLatest = () => {
+    setPinnedToBottom(true);
+    setShowJumpToLatest(false);
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  };
+
+  const applySelectionToDraft = (prefix: string) => {
+    if (!selectionMenu) return;
+    const existingDraft = drafts?.[threadId] ?? '';
+    const insertion = `${prefix}${selectionMenu.text}\n\n`;
+    setDraft(
+      threadId,
+      existingDraft.trim() ? `${existingDraft.trimEnd()}\n\n${insertion}` : insertion
+    );
+    setSelectionMenu(null);
+    window.getSelection()?.removeAllRanges();
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Prompt composer"]'
+    );
+    textarea?.focus();
+  };
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-6">
+    <div
+      ref={containerRef}
+      onMouseUp={handleSelectionCheck}
+      onKeyUp={handleSelectionCheck}
+      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-8"
+    >
+      {/* Text-Selection Contextual Popover */}
+      {selectionMenu && (
+        <div
+          data-selection-popover="true"
+          style={{
+            left: `${selectionMenu.x}px`,
+            top: `${selectionMenu.y}px`,
+            transform: 'translate(-50%, -100%)',
+          }}
+          className="fixed z-[70] flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 shadow-[0_12px_32px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.8)]"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => applySelectionToDraft('Ask about:\n> ')}
+            className="h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+          >
+            <MessageSquarePlus className="size-3 text-[var(--accent-primary)]" />
+            Ask about this
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => applySelectionToDraft('> ')}
+            className="h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+          >
+            <Quote className="size-3 text-[var(--accent-primary)]" />
+            Quote
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={async () => {
+              await navigator.clipboard.writeText(
+                `> ${selectionMenu.text.replace(/\n/g, '\n> ')}`
+              );
+              toast.success('Copied selection as Markdown quote');
+              setSelectionMenu(null);
+            }}
+            className="h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+          >
+            {selectionMenu.copied ? (
+              <Check className="size-3 text-[var(--status-live)]" />
+            ) : (
+              <Copy className="size-3" />
+            )}
+            Copy Markdown
+          </Button>
+        </div>
+      )}
+
       <ErrorFallbackBanner
         fallbackInfo={lastFallbackNotice}
         errorMessage={lastErrorMessage}
@@ -160,10 +376,11 @@ export function MessageStream({ threadId }: { threadId: string }) {
       />
 
       {handoffLedger && (
-        <div className="mx-auto w-full max-w-3xl rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/5 px-3.5 py-2.5 text-xs">
+        <div className="mx-auto w-full max-w-3xl rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs">
           <button
             type="button"
             onClick={() => setHandoffExpanded((prev) => !prev)}
+            aria-expanded={handoffExpanded}
             className="flex w-full items-center justify-between gap-2 text-left"
           >
             <span className="flex items-center gap-1.5 font-semibold text-[var(--accent-primary)]">
@@ -224,7 +441,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       )}
 
       {messages.length === 0 ? (
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 p-8 text-center">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
           <LoomaMark className="mb-2.5 size-5 text-[var(--accent-primary)]" />
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             Session Ready
@@ -237,18 +454,32 @@ export function MessageStream({ threadId }: { threadId: string }) {
       ) : (
         <div className="space-y-4">
           {blocks.map((block, idx) => {
+            const showDateHeader =
+              idx === 0 || blocks[idx - 1].dateKey !== block.dateKey;
+
+            const dateDivider = showDateHeader ? (
+              <div className="sticky top-2 z-10 mx-auto my-1 w-fit rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)] shadow-xs">
+                {block.dateLabel}
+              </div>
+            ) : null;
+
             if (block.kind === 'arena') {
               return (
-                <SplitArenaView
+                <div
                   key={`arena-${block.compareGroupId}-${idx}`}
-                  columns={block.columns}
-                  isStreaming={isThreadStreaming && idx === blocks.length - 1}
-                  isSynthesizing={synthesizingGroupId === block.compareGroupId}
-                  hasSynthesis={block.hasSynthesis}
-                  onSynthesize={() =>
-                    void synthesizeCompareGroup(threadId, block.compareGroupId)
-                  }
-                />
+                  className="space-y-3"
+                >
+                  {dateDivider}
+                  <SplitArenaView
+                    columns={block.columns}
+                    isStreaming={isThreadStreaming && idx === blocks.length - 1}
+                    isSynthesizing={synthesizingGroupId === block.compareGroupId}
+                    hasSynthesis={block.hasSynthesis}
+                    onSynthesize={() =>
+                      void synthesizeCompareGroup(threadId, block.compareGroupId)
+                    }
+                  />
+                </div>
               );
             }
 
@@ -256,8 +487,9 @@ export function MessageStream({ threadId }: { threadId: string }) {
               return (
                 <div
                   key={block.message.id}
-                  className="studio-message-item mx-auto w-full max-w-3xl"
+                  className="studio-message-item mx-auto w-full max-w-3xl space-y-3"
                 >
+                  {dateDivider}
                   <SynthesisCard message={block.message} />
                 </div>
               );
@@ -270,19 +502,22 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
             if (isLastAssistant) {
               return (
-                <StreamingBubble
-                  key={block.message.id}
-                  message={block.message}
-                  onRegenerateById={handleRegenerateById}
-                />
+                <div key={block.message.id} className="space-y-3">
+                  {dateDivider}
+                  <StreamingBubble
+                    message={block.message}
+                    onRegenerateById={handleRegenerateById}
+                  />
+                </div>
               );
             }
 
             return (
               <div
                 key={block.message.id}
-                className="studio-message-item mx-auto w-full max-w-3xl"
+                className="studio-message-item mx-auto w-full max-w-3xl space-y-3"
               >
+                {dateDivider}
                 <LocalErrorBoundary title="Message Render Fallback">
                   <MessageCard
                     message={block.message}
@@ -303,6 +538,24 @@ export function MessageStream({ threadId }: { threadId: string }) {
           })}
         </div>
       )}
+
+      {/* Floating Jump-to-Latest Button */}
+      {showJumpToLatest && (
+        <div className="sticky bottom-3 z-20 mx-auto">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={jumpToLatest}
+            aria-label="Jump to latest message"
+            className="h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg hover:bg-[var(--bg-subtle)]"
+          >
+            <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
+            <span>Jump to latest</span>
+          </Button>
+        </div>
+      )}
+
       <div ref={endRef} />
     </div>
   );

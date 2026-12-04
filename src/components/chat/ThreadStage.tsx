@@ -27,8 +27,10 @@ export function ThreadStage({ threadId }: { threadId: string }) {
   const {
     activeModel,
     customModels,
+    liveFetchedModels,
     threads,
     mode,
+    pinnedContextByThread,
     setActiveThreadId,
     setActiveModel,
     switchModelWithHandoff,
@@ -47,14 +49,19 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     currentThread?.activeModel ?? activeModel ?? DEFAULT_MODEL_ID
   );
   const activeModelDef =
-    getModelById(effectiveModelId, customModels) ??
+    getModelById(effectiveModelId, customModels, liveFetchedModels) ??
     getModelById(DEFAULT_MODEL_ID);
-  const selectableModels = getModelsByMode('chat', customModels);
+  const selectableModels = getModelsByMode(
+    'chat',
+    customModels,
+    liveFetchedModels
+  );
+  const pinCount = (pinnedContextByThread?.[threadId] ?? []).length;
 
   return (
     <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">
       <div className="mx-auto mb-4 w-full max-w-3xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <MessageSquare className="size-4 shrink-0 text-[var(--accent-primary)]" />
             <div className="min-w-0">
@@ -124,10 +131,22 @@ export function ThreadStage({ threadId }: { threadId: string }) {
             </div>
           </div>
 
-          <Badge variant="outline" className="shrink-0 gap-1 text-xs">
-            <Columns2 className="size-3" />
-            {mode === 'compare' ? 'Compare Arena' : 'Live Stream'}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {currentThread?.systemPrompt && (
+              <Badge variant="secondary" className="text-[11px]">
+                Thread Prompt Active
+              </Badge>
+            )}
+            {pinCount > 0 && (
+              <Badge variant="secondary" className="text-[11px]">
+                {pinCount} Pinned Context
+              </Badge>
+            )}
+            <Badge variant="outline" className="shrink-0 gap-1 text-xs">
+              <Columns2 className="size-3" />
+              {mode === 'compare' ? 'Compare Arena' : 'Live Stream'}
+            </Badge>
+          </div>
         </div>
       </div>
 

@@ -1,5 +1,7 @@
 'use client';
 
+import { cn } from '@/lib/utils';
+
 export interface SlashCommandOption {
   cmd: string;
   hint: string;
@@ -7,35 +9,83 @@ export interface SlashCommandOption {
 
 export const SLASH_COMMANDS: SlashCommandOption[] = [
   { cmd: '/compare', hint: 'Run prompt across 2–3 models in parallel' },
-  { cmd: '/search', hint: 'Ground answer with live Tavily web citations' },
-  { cmd: '/image', hint: 'Generate visual media in Kling Studio' },
   { cmd: '/summarize', hint: 'Distill thread or attached files' },
   { cmd: '/canvas', hint: 'Stream output into Living Canvas' },
+  { cmd: '/translate', hint: 'Translate text accurately into a target language' },
+  { cmd: '/explain', hint: 'Break down code or concepts step-by-step' },
+  { cmd: '/search', hint: 'Ground answer with live Tavily web citations' },
+  { cmd: '/image', hint: 'Generate visual media in Kling Studio' },
 ];
 
+function fuzzyMatch(query: string, target: string): boolean {
+  const cleanQ = query.replace(/^\//, '').trim().toLowerCase();
+  if (!cleanQ) return true;
+  const hay = target.toLowerCase();
+  if (hay.includes(cleanQ)) return true;
+
+  // Ordered subsequence fuzzy match (e.g. "/trn" -> "/translate")
+  let qi = 0;
+  for (let i = 0; i < hay.length && qi < cleanQ.length; i += 1) {
+    if (hay[i] === cleanQ[qi]) {
+      qi += 1;
+    }
+  }
+  return qi === cleanQ.length;
+}
+
+export function getFilteredSlashCommands(query = ''): SlashCommandOption[] {
+  return SLASH_COMMANDS.filter(
+    (item) =>
+      fuzzyMatch(query, item.cmd.slice(1)) || fuzzyMatch(query, item.hint)
+  );
+}
+
 export function SlashCommandMenu({
+  query = '',
+  selectedIndex = 0,
   onSelect,
 }: {
+  query?: string;
+  selectedIndex?: number;
   onSelect: (cmd: string) => void;
 }) {
+  const matches = getFilteredSlashCommands(query);
+  if (matches.length === 0) return null;
+
   return (
-    <div className="mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_4px_16px_rgba(20,20,19,0.08)] dark:shadow-[0_6px_24px_rgba(0,0,0,0.45)]">
-      <p className="px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+    <div
+      role="listbox"
+      aria-label="Slash commands"
+      className="z-50 mb-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-[0_12px_36px_-6px_rgba(20,20,19,0.2)] dark:shadow-[0_14px_40px_-6px_rgba(0,0,0,0.75)]"
+    >
+      <p className="px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
         Slash Commands
       </p>
-      {SLASH_COMMANDS.map((item) => (
-        <button
-          key={item.cmd}
-          type="button"
-          onClick={() => onSelect(item.cmd)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--bg-subtle)]"
-        >
-          <span className="font-mono font-semibold text-[var(--accent-primary)]">
-            {item.cmd}
-          </span>
-          <span className="text-[var(--text-secondary)]">{item.hint}</span>
-        </button>
-      ))}
+      {matches.map((item, idx) => {
+        const active = idx === selectedIndex;
+        return (
+          <button
+            key={item.cmd}
+            type="button"
+            role="option"
+            aria-selected={active}
+            onClick={() => onSelect(item.cmd)}
+            className={cn(
+              'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
+              active
+                ? 'bg-[var(--bg-subtle)]'
+                : 'hover:bg-[var(--bg-subtle)]'
+            )}
+          >
+            <span className="font-mono font-semibold text-[var(--accent-primary)]">
+              {item.cmd}
+            </span>
+            <span className="truncate text-[var(--text-secondary)]">
+              {item.hint}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

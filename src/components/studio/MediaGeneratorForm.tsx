@@ -149,7 +149,8 @@ export function MediaGeneratorForm() {
           type="button"
           onClick={() => void handleGenerate()}
           disabled={submitting || !prompt.trim()}
-          className="gap-2"
+          aria-label={`Generate ${mediaType === 'image' ? 'Image' : 'Video'}`}
+          className="gap-2 bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-40"
         >
           {submitting ? (
             <Loader2 className="size-4 animate-spin" />
