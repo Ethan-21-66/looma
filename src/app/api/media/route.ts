@@ -1,80 +1,50 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import {
   cancelMockMediaTask,
   MissingKlingKeyError,
   pollKlingTaskStatus,
   startKlingGeneration,
 } from '@/lib/ai/kling';
-import { isSupabaseMockMode } from '@/lib/db/env';
-import { checkRateLimitAsync } from '@/lib/security/rate-limit';
-
-const MediaCreateSchema = z.object({
-  prompt: z.string().min(1).max(2000),
-  mediaType: z.enum(['image', 'video']).default('image'),
-  aspectRatio: z
-    .enum(['16:9', '9:16', '1:1', '4:3', '21:9'])
-    .default('16:9'),
-  sourceImageUrl: z
-    .string()
-    .refine(
-      (val) =>
-        val === '' ||
-        val.startsWith('https://') ||
-        val.startsWith('http://') ||
-        val.startsWith('data:image/'),
-      'Reference image must be an HTTP(S) URL or data:image URI'
-    )
-    .optional(),
-  modelVersion: z
-    .enum(['kling-v1.5', 'kling-v1.6', 'kling-v2-master'])
-    .optional(),
-  count: z.number().int().min(1).max(4).optional(),
-  negativePrompt: z.string().max(1000).optional(),
-  seed: z.number().int().min(0).max(2147483647).optional(),
-  stylePreset: z
-    .enum(['none', 'cinematic', 'photoreal', 'editorial', 'anime', '3d_render'])
-    .optional(),
-  duration: z.enum(['5', '10']).optional(),
-  resolution: z.enum(['720p', '1080p', '4k']).optional(),
-  cameraMotion: z
-    .enum(['static', 'pan_left', 'pan_right', 'tilt_up', 'zoom_in', 'orbit'])
-    .optional(),
-  demoPreviewMode: z.boolean().default(false),
-});
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { StudioJobCreateSchema } from '@/lib/api/contracts';
+import {
+  jsonErrorResponse,
+  normalizeProviderError,
+  withRequestIdHeader,
+} from '@/lib/api/errors';
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'studio' }),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:studio`, {
-    maxRequestsPerWindow: 20,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Studio rate limit exceeded.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+  if (!rawJson.ok) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  let body;
-  try {
-    body = MediaCreateSchema.parse(await req.json());
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid media generation request',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsed = StudioJobCreateSchema.safeParse(rawJson.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid media generation request',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+  const body = parsed.data;
 
   try {
     const task = await startKlingGeneration({
@@ -90,31 +60,38 @@ export async function POST(req: Request) {
       duration: body.duration,
       resolution: body.resolution,
       cameraMotion: body.cameraMotion,
-      userId: userId ?? 'local-dev-user',
+      userId: ctx.userId,
       demoPreviewMode: body.demoPreviewMode,
     });
-    return NextResponse.json({ ok: true, task }, { status: 201 });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, task }, { status: 201 }),
+      ctx.requestId
+    );
   } catch (err) {
     if (err instanceof MissingKlingKeyError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'KEY_MISSING',
+        provider: 'kling',
+        message: err.message,
+        retryable: false,
+        status: 400,
+        requestId: ctx.requestId,
+      });
     }
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Failed to start generation',
-      },
-      { status: 502 }
+    return jsonErrorResponse(
+      normalizeProviderError(err, {
+        provider: 'kling',
+        requestId: ctx.requestId,
+        fallbackCode: 'UPSTREAM_5XX',
+      })
     );
   }
 }
 
 export async function GET(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   const url = new URL(req.url);
@@ -123,42 +100,61 @@ export async function GET(req: Request) {
     url.searchParams.get('mediaType') === 'video' ? 'video' : 'image';
 
   if (!taskId) {
-    return NextResponse.json({ error: 'Missing taskId' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Missing taskId',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   try {
     const task = await pollKlingTaskStatus({
       taskId,
       mediaType,
-      userId: userId ?? 'local-dev-user',
+      userId: ctx.userId,
     });
-    return NextResponse.json({ ok: true, task });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, task }),
+      ctx.requestId
+    );
   } catch (err) {
-    return NextResponse.json(
-      {
-        error: err instanceof Error ? err.message : 'Polling failed',
-      },
-      { status: 502 }
+    return jsonErrorResponse(
+      normalizeProviderError(err, {
+        provider: 'kling',
+        requestId: ctx.requestId,
+        fallbackCode: 'UPSTREAM_5XX',
+      })
     );
   }
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'studio' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   const url = new URL(req.url);
   const taskId = url.searchParams.get('taskId');
   if (!taskId) {
-    return NextResponse.json({ error: 'Missing taskId' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Missing taskId',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const cancelled = cancelMockMediaTask(taskId);
-  return NextResponse.json({
-    ok: true,
-    taskId,
-    status: cancelled?.status ?? 'cancelled',
-  });
+  return withRequestIdHeader(
+    NextResponse.json({
+      ok: true,
+      taskId,
+      status: cancelled?.status ?? 'cancelled',
+    }),
+    ctx.requestId
+  );
 }

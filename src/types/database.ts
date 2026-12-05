@@ -33,6 +33,13 @@ export type ProfileRow = {
   onboarding_completed: boolean;
   default_model: string;
   orchestrator_model: string;
+  privacy_mode?: boolean;
+  routing_policy?: 'best_quality' | 'fastest' | 'cheapest' | 'privacy_first';
+  budget_cap_usd?: number | null;
+  daily_budget_cap_usd?: number | null;
+  ambient_motion?: boolean;
+  reduced_motion_override?: boolean;
+  theme_preference?: 'dark' | 'light' | null;
   created_at: string;
   updated_at: string;
 };
@@ -45,6 +52,7 @@ export type UserApiKeyRow = {
   iv: string;
   auth_tag: string;
   key_hint: string;
+  key_version?: number;
   is_valid: boolean;
   created_at: string;
   updated_at: string;
@@ -106,6 +114,7 @@ export type MessageRow = {
   latency_ms?: number | null;
   cost_usd?: number | null;
   status?: MessageStatus;
+  client_message_id?: string | null;
   created_at: string;
 };
 
@@ -118,6 +127,9 @@ export type ArtifactRow = {
   language: string | null;
   current_version: number;
   google_doc_url: string | null;
+  files?: Json;
+  active_file_path?: string | null;
+  share_token?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -180,11 +192,33 @@ export type RoutingLogRow = {
   policy: string | null;
   selected_model: string;
   reason: string | null;
+  orchestrator_source?: 'llm' | 'heuristic' | null;
+  ttft_ms?: number | null;
   latency_ms: number | null;
   input_tokens: number;
   output_tokens: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
   estimated_cost_usd: number;
   baseline_cost_usd: number;
+  fallback_used?: boolean;
+  request_id?: string | null;
+  created_at: string;
+};
+
+export type UsageLedgerRow = {
+  id: string;
+  user_id: string;
+  thread_id: string | null;
+  message_id: string | null;
+  provider: string;
+  model_id: string;
+  request_id: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  cost_usd: number;
   created_at: string;
 };
 
@@ -198,6 +232,9 @@ export type StudioJobRow = {
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   progress: number;
   result_url: string | null;
+  storage_path?: string | null;
+  idempotency_key?: string | null;
+  is_favorite?: boolean;
   error_message: string | null;
   cost_usd: number | null;
   created_at: string;
@@ -213,6 +250,7 @@ export type CustomProviderRow = {
   iv: string | null;
   auth_tag: string | null;
   key_hint: string | null;
+  key_version?: number;
   created_at: string;
   updated_at: string;
 };
@@ -242,6 +280,13 @@ export type Database = {
           onboarding_completed?: boolean;
           default_model?: string;
           orchestrator_model?: string;
+          privacy_mode?: boolean;
+          routing_policy?: 'best_quality' | 'fastest' | 'cheapest' | 'privacy_first';
+          budget_cap_usd?: number | null;
+          daily_budget_cap_usd?: number | null;
+          ambient_motion?: boolean;
+          reduced_motion_override?: boolean;
+          theme_preference?: 'dark' | 'light' | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -253,6 +298,13 @@ export type Database = {
           onboarding_completed?: boolean;
           default_model?: string;
           orchestrator_model?: string;
+          privacy_mode?: boolean;
+          routing_policy?: 'best_quality' | 'fastest' | 'cheapest' | 'privacy_first';
+          budget_cap_usd?: number | null;
+          daily_budget_cap_usd?: number | null;
+          ambient_motion?: boolean;
+          reduced_motion_override?: boolean;
+          theme_preference?: 'dark' | 'light' | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -268,6 +320,7 @@ export type Database = {
           iv: string;
           auth_tag: string;
           key_hint: string;
+          key_version?: number;
           is_valid?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -280,6 +333,7 @@ export type Database = {
           iv?: string;
           auth_tag?: string;
           key_hint?: string;
+          key_version?: number;
           is_valid?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -379,6 +433,7 @@ export type Database = {
           latency_ms?: number | null;
           cost_usd?: number | null;
           status?: MessageStatus;
+          client_message_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -406,6 +461,7 @@ export type Database = {
           latency_ms?: number | null;
           cost_usd?: number | null;
           status?: MessageStatus;
+          client_message_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -421,6 +477,9 @@ export type Database = {
           language?: string | null;
           current_version?: number;
           google_doc_url?: string | null;
+          files?: Json;
+          active_file_path?: string | null;
+          share_token?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -433,6 +492,9 @@ export type Database = {
           language?: string | null;
           current_version?: number;
           google_doc_url?: string | null;
+          files?: Json;
+          active_file_path?: string | null;
+          share_token?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -557,11 +619,17 @@ export type Database = {
           policy?: string | null;
           selected_model: string;
           reason?: string | null;
+          orchestrator_source?: 'llm' | 'heuristic' | null;
+          ttft_ms?: number | null;
           latency_ms?: number | null;
           input_tokens?: number;
           output_tokens?: number;
+          cached_tokens?: number;
+          reasoning_tokens?: number;
           estimated_cost_usd?: number;
           baseline_cost_usd?: number;
+          fallback_used?: boolean;
+          request_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -571,11 +639,51 @@ export type Database = {
           policy?: string | null;
           selected_model?: string;
           reason?: string | null;
+          orchestrator_source?: 'llm' | 'heuristic' | null;
+          ttft_ms?: number | null;
           latency_ms?: number | null;
           input_tokens?: number;
           output_tokens?: number;
+          cached_tokens?: number;
+          reasoning_tokens?: number;
           estimated_cost_usd?: number;
           baseline_cost_usd?: number;
+          fallback_used?: boolean;
+          request_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      usage_ledger: {
+        Row: UsageLedgerRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          thread_id?: string | null;
+          message_id?: string | null;
+          provider: string;
+          model_id: string;
+          request_id?: string | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          cached_tokens?: number;
+          reasoning_tokens?: number;
+          cost_usd?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          thread_id?: string | null;
+          message_id?: string | null;
+          provider?: string;
+          model_id?: string;
+          request_id?: string | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          cached_tokens?: number;
+          reasoning_tokens?: number;
+          cost_usd?: number;
           created_at?: string;
         };
         Relationships: [];
@@ -592,6 +700,9 @@ export type Database = {
           status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
           progress?: number;
           result_url?: string | null;
+          storage_path?: string | null;
+          idempotency_key?: string | null;
+          is_favorite?: boolean;
           error_message?: string | null;
           cost_usd?: number | null;
           created_at?: string;
@@ -607,6 +718,9 @@ export type Database = {
           status?: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
           progress?: number;
           result_url?: string | null;
+          storage_path?: string | null;
+          idempotency_key?: string | null;
+          is_favorite?: boolean;
           error_message?: string | null;
           cost_usd?: number | null;
           created_at?: string;
@@ -680,6 +794,7 @@ export type Database = {
           p_thread_id: string;
           p_query_embedding: number[];
           p_match_count?: number;
+          p_user_id?: string;
         };
         Returns: Array<{
           id: string;
@@ -687,6 +802,30 @@ export type Database = {
           content: string;
           similarity: number;
         }>;
+      };
+      record_usage_ledger_atomic: {
+        Args: {
+          p_user_id: string;
+          p_thread_id?: string | null;
+          p_message_id?: string | null;
+          p_provider?: string;
+          p_model_id?: string;
+          p_request_id?: string | null;
+          p_input_tokens?: number;
+          p_output_tokens?: number;
+          p_cached_tokens?: number;
+          p_reasoning_tokens?: number;
+          p_cost_usd?: number;
+        };
+        Returns: string | null;
+      };
+      get_workspace_bootstrap: {
+        Args: {
+          p_user_id: string;
+          p_email?: string | null;
+          p_thread_limit?: number;
+        };
+        Returns: Json;
       };
     };
     Enums: Record<string, never>;

@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import katex from 'katex';
 import { sanitizeHtmlWithDomPurify } from '@/lib/security/sanitize';
 import { cn } from '@/lib/utils';
+import { LocalErrorBoundary } from '@/components/shared/LocalErrorBoundary';
 import type { ArtifactType } from '@/types/database';
 
 const DynamicCodeBlockCard = dynamic(
@@ -332,11 +333,16 @@ function MarkdownRendererImpl({
         if (block.type === 'code') {
           if (block.language.toLowerCase() === 'mermaid') {
             return (
-              <DynamicMermaidBlock
+              <LocalErrorBoundary
                 key={idx}
-                content={block.content}
-                onOpenInCanvas={onOpenInCanvas}
-              />
+                label="Mermaid diagram render failed"
+                rawText={block.content}
+              >
+                <DynamicMermaidBlock
+                  content={block.content}
+                  onOpenInCanvas={onOpenInCanvas}
+                />
+              </LocalErrorBoundary>
             );
           }
           return (

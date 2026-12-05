@@ -1,336 +1,586 @@
 {
   "info": {
-    "name": "Looma AI Workspace API",
-    "_postman_id": "a7b4f912-3011-4d88-90aa-looma2026v1",
-    "description": "Complete Postman v2.1 API collection for Looma multi-model AI workspace (Chat SSE, Compare Arena, Studio Async Queue, BYOK Vault, Presets, Threads & Sharing, Usage Analytics, RAG Upload).",
+    "name": "Looma API Collection",
+    "_postman_id": "a7f9b2c1-4d8e-4c62-9f51-2e4d8c9a1007",
+    "description": "Hardened REST & SSE API surface for Looma (Next.js 16 + Clerk + Supabase + Multi-Provider AI + Kling Studio). All authenticated routes require a valid Clerk session and return `x-request-id` plus the unified `ApiErrorPayload` envelope `{ code, message, retryable, provider?, status, requestId }` on error.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:3000" },
-    { "key": "threadId", "value": "" },
-    { "key": "jobId", "value": "" },
-    { "key": "presetId", "value": "" },
-    { "key": "shareToken", "value": "" }
+    { "key": "threadId", "value": "00000000-0000-4000-8000-000000000001" },
+    { "key": "workspaceId", "value": "00000000-0000-4000-8000-000000000002" },
+    { "key": "artifactId", "value": "00000000-0000-4000-8000-000000000003" },
+    { "key": "messageId", "value": "00000000-0000-4000-8000-000000000004" },
+    { "key": "studioJobId", "value": "00000000-0000-4000-8000-000000000005" },
+    { "key": "presetId", "value": "00000000-0000-4000-8000-000000000006" },
+    { "key": "shareToken", "value": "replace-with-share-token" },
+    { "key": "clerkSessionCookie", "value": "" },
+    { "key": "cronSecret", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response carries x-request-id header', function () {",
+          "  pm.response.to.have.header('x-request-id');",
+          "});"
+        ]
+      }
+    }
   ],
   "item": [
     {
-      "name": "System & Models",
+      "name": "01. Health & Telemetry",
       "item": [
         {
-          "name": "GET Health Check",
+          "name": "GET Health Status",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/health"
           }
         },
         {
-          "name": "GET Model Catalog & Connected Providers",
+          "name": "GET Usage Analytics",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/models"
-          }
-        },
-        {
-          "name": "GET Live Provider Models",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/models/live"
-          }
-        },
-        {
-          "name": "GET Profile & Preferences",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/profile"
-          }
-        },
-        {
-          "name": "GET Usage & Spend Analytics",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/usage"
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/usage?days=30"
           }
         },
         {
           "name": "GET Routing Logs",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/routing-logs"
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/routing-logs?limit=40"
           }
         }
       ]
     },
     {
-      "name": "Chat, Compare & AI Utilities",
+      "name": "02. AI Chat, Compare, Enhance & Search",
       "item": [
         {
           "name": "POST Chat Stream (SSE)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/chat",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"modelId\": \"gemini-3.8-flash\",\n  \"routingPolicy\": \"best_quality\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Summarize best practices for strict iframe CSP sandboxing.\" }],\n  \"demoPreviewMode\": true\n}"
-            }
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"workspaceId\": \"{{workspaceId}}\",\n  \"clientMessageId\": \"msg-{{$timestamp}}\",\n  \"modelId\": \"auto\",\n  \"routingPolicy\": \"best_quality\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Summarize Next.js 16 after() guarantees.\" }],\n  \"tavilyEnabled\": false,\n  \"demoPreviewMode\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/chat"
           }
         },
         {
-          "name": "POST Split Compare Parallel Stream (SSE)",
+          "name": "POST Compare Parallel Stream / Judge / Synthesize",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/compare",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"models\": [\"gemini-3.8-flash\", \"claude-sonnet-5-5\"],\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Compare WebAssembly vs Workers for client isolation.\" }],\n  \"demoPreviewMode\": true\n}"
-            }
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"clientMessageId\": \"cmp-{{$timestamp}}\",\n  \"models\": [\"gemini-4-hydrogen\", \"claude-sonnet-5-5\"],\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Compare optimistic locking vs serializable transactions.\" }],\n  \"demoPreviewMode\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/compare"
           }
         },
         {
-          "name": "POST Compare Vote / Judge Evaluation",
+          "name": "GET Compare Evals",
           "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/compare/eval",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"winnerModel\": \"claude-sonnet-5-5\",\n  \"models\": [\"gemini-3.8-flash\", \"claude-sonnet-5-5\"],\n  \"blindMode\": false\n}"
-            }
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/compare/eval"
           }
         },
         {
-          "name": "POST Prompt Enhancer",
+          "name": "POST Compare Eval Vote",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/enhance",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"prompt\": \"Write API docs for auth\",\n  \"mode\": \"chat\"\n}"
-            }
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"compareGroupId\": \"grp-{{$timestamp}}\",\n  \"candidateModels\": [\"gemini-4-hydrogen\", \"claude-sonnet-5-5\"],\n  \"winnerModel\": \"claude-sonnet-5-5\",\n  \"loserModels\": [\"gemini-4-hydrogen\"],\n  \"category\": \"coding\"\n}"
+            },
+            "url": "{{baseUrl}}/api/compare/eval"
           }
         },
         {
-          "name": "POST Context Handoff Compression",
+          "name": "POST Magic Enhance Prompt",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/handoff",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"previousModelId\": \"gemini-4-hydrogen\",\n  \"nextModelId\": \"claude-sonnet-5-5\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Plan PostgreSQL RLS schema.\" }]\n}"
-            }
+              "raw": "{\n  \"prompt\": \"Write a postmortem template for database outages\",\n  \"demoPreviewMode\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/enhance"
           }
         },
         {
-          "name": "POST Thread Auto-Title",
+          "name": "POST Model Handoff Summary",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/title",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"prompt\": \"Analyze TypeScript monorepo caching strategies\"\n}"
-            }
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"previousModelId\": \"gemini-4-hydrogen\",\n  \"nextModelId\": \"claude-sonnet-5-5\",\n  \"messages\": [{ \"role\": \"user\", \"content\": \"Design a multi-tenant ledger.\" }]\n}"
+            },
+            "url": "{{baseUrl}}/api/handoff"
+          }
+        },
+        {
+          "name": "POST Auto-Title Thread",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"prompt\": \"Explain Postgres RLS performance indexes\"\n}"
+            },
+            "url": "{{baseUrl}}/api/title"
           }
         },
         {
           "name": "POST Tavily Web Search",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/search",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"query\": \"Next.js 16 Cache Components documentation\"\n}"
-            }
+              "raw": "{\n  \"query\": \"Next.js 16 after() documentation\",\n  \"maxResults\": 5,\n  \"demoPreviewMode\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/search"
           }
         }
       ]
     },
     {
-      "name": "BYOK Provider Keys Vault",
+      "name": "03. Models, BYOK Keys & Providers",
       "item": [
         {
-          "name": "GET Listed Masked BYOK Keys",
+          "name": "GET Connected Providers & Custom Models",
           "request": {
             "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/models"
+          }
+        },
+        {
+          "name": "POST Custom Provider or Model",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"provider\",\n  \"name\": \"Groq Cloud\",\n  \"baseUrl\": \"https://api.groq.com/openai/v1\",\n  \"apiKey\": \"gsk_example\"\n}"
+            },
+            "url": "{{baseUrl}}/api/models"
+          }
+        },
+        {
+          "name": "DELETE Custom Provider or Model",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/models?id=custom-provider-id"
+          }
+        },
+        {
+          "name": "GET Live Provider Model Discovery",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/models/live?refresh=1"
+          }
+        },
+        {
+          "name": "POST Test Provider Key / Endpoint (SSRF Guarded)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"openai\",\n  \"apiKey\": \"sk-replace-me\"\n}"
+            },
+            "url": "{{baseUrl}}/api/providers/test"
+          }
+        },
+        {
+          "name": "GET Encrypted BYOK Key Summaries",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
             "url": "{{baseUrl}}/api/keys"
           }
         },
         {
-          "name": "POST Encrypt & Store BYOK Key",
+          "name": "POST Save BYOK Key (AES-256-GCM)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/keys",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"provider\": \"gemini\",\n  \"apiKey\": \"AIzaSyReplaceWithYourKey\"\n}"
-            }
+              "raw": "{\n  \"provider\": \"openai\",\n  \"apiKey\": \"sk-replace-me\"\n}"
+            },
+            "url": "{{baseUrl}}/api/keys"
           }
         },
         {
-          "name": "POST Test Provider Key Connectivity",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/providers/test",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"provider\": \"gemini\"\n}"
-            }
-          }
-        },
-        {
-          "name": "DELETE Revoke BYOK Key",
+          "name": "DELETE BYOK Key",
           "request": {
             "method": "DELETE",
-            "url": "{{baseUrl}}/api/keys?provider=gemini"
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/keys?provider=openai"
           }
         }
       ]
     },
     {
-      "name": "Async Media Studio Queue",
+      "name": "04. Workspaces, Profile, Presets, Threads, Messages & Artifacts",
       "item": [
         {
-          "name": "GET List Studio Jobs",
+          "name": "GET Profile",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/studio/jobs"
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/profile"
           }
         },
         {
-          "name": "POST Queue New Studio Generation Job",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/studio/jobs",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"prompt\": \"Volumetric brutalist concrete gallery bathed in morning light\",\n  \"mediaType\": \"image\",\n  \"mode\": \"t2i\",\n  \"aspectRatio\": \"16:9\",\n  \"modelVersion\": \"kling-v1.6\",\n  \"resolution\": \"1080p\",\n  \"demoPreviewMode\": true\n}"
-            }
-          }
-        },
-        {
-          "name": "GET Poll Studio Job Progress",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}"
-          }
-        },
-        {
-          "name": "PATCH Retry Cancelled or Failed Job",
+          "name": "PATCH Profile Preferences & Budget Caps",
           "request": {
             "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"action\": \"retry\",\n  \"demoPreviewMode\": true\n}"
-            }
+              "raw": "{\n  \"routingPolicy\": \"best_quality\",\n  \"privacyMode\": false,\n  \"themePreference\": \"dark\"\n}"
+            },
+            "url": "{{baseUrl}}/api/profile"
           }
         },
         {
-          "name": "DELETE Cancel Running Studio Job",
+          "name": "DELETE User Workspace Data (Privacy Purge)",
           "request": {
             "method": "DELETE",
-            "url": "{{baseUrl}}/api/studio/jobs/{{jobId}}"
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/profile"
           }
-        }
-      ]
-    },
-    {
-      "name": "Threads, Messages, Workspaces, Presets & Uploads",
-      "item": [
+        },
         {
           "name": "GET Workspaces",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/workspaces" }
-        },
-        {
-          "name": "GET Threads (Active)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/threads?limit=50" }
-        },
-        {
-          "name": "PATCH Thread (Rename / Pin / Restore)",
           "request": {
-            "method": "PATCH",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/threads",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"id\": \"{{threadId}}\",\n  \"title\": \"Updated Architecture Thread\",\n  \"isPinned\": true\n}"
-            }
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/workspaces"
           }
         },
         {
-          "name": "DELETE Soft-Delete Thread",
+          "name": "POST Create Workspace",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Architecture\",\n  \"icon\": \"layers\",\n  \"color\": \"#E04422\"\n}"
+            },
+            "url": "{{baseUrl}}/api/workspaces"
+          }
+        },
+        {
+          "name": "GET Threads",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/threads?workspaceId={{workspaceId}}"
+          }
+        },
+        {
+          "name": "POST Duplicate Thread",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceThreadId\": \"{{threadId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/threads"
+          }
+        },
+        {
+          "name": "PATCH Thread Metadata / Context",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{threadId}}\",\n  \"title\": \"Renamed Thread\",\n  \"pinnedContext\": [\"Keep answers concise.\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/threads"
+          }
+        },
+        {
+          "name": "DELETE Thread (Soft / Permanent / Empty Trash)",
           "request": {
             "method": "DELETE",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
             "url": "{{baseUrl}}/api/threads?id={{threadId}}"
           }
         },
         {
-          "name": "POST Enable/Disable Share Thread Link",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/threads/share",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"enabled\": true,\n  \"includeAttachments\": false\n}"
-            }
-          }
-        },
-        {
-          "name": "GET Public Shared Thread Snapshot",
+          "name": "GET Shared Thread Snapshot (Public Token)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/threads/share?token={{shareToken}}"
           }
         },
         {
-          "name": "GET Prompt Presets",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/presets" }
-        },
-        {
-          "name": "POST Create Prompt Preset",
+          "name": "POST Toggle Thread Share Token",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/presets",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Security Audit\",\n  \"command\": \"/audit\",\n  \"prompt\": \"Audit {{component}} for XSS, CSRF, and auth gaps.\",\n  \"mode\": \"chat\"\n}"
-            }
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"enabled\": true,\n  \"includeAttachments\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/threads/share"
           }
         },
+        {
+          "name": "GET Thread Messages",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/messages?threadId={{threadId}}"
+          }
+        },
+        {
+          "name": "GET Living Canvas Artifacts",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/artifacts?threadId={{threadId}}"
+          }
+        },
+        {
+          "name": "POST Create / Upsert Artifact",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"threadId\": \"{{threadId}}\",\n  \"title\": \"Widget Preview\",\n  \"code\": \"<div>Hello Looma</div>\",\n  \"language\": \"html\",\n  \"artifactType\": \"html\"\n}"
+            },
+            "url": "{{baseUrl}}/api/artifacts"
+          }
+        },
+        {
+          "name": "PATCH Append Artifact Version",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{artifactId}}\",\n  \"code\": \"<div>Hello Looma v2</div>\",\n  \"summary\": \"Update copy\"\n}"
+            },
+            "url": "{{baseUrl}}/api/artifacts"
+          }
+        },
+        {
+          "name": "GET Prompt Presets",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/presets"
+          }
+        },
+        {
+          "name": "POST Export Artifact to Google Docs",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Looma Architecture Spec\",\n  \"content\": \"# Overview\\nGenerated from Living Canvas.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/export/google-docs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Uploads, Media Studio & Webhooks",
+      "item": [
         {
           "name": "POST Upload & RAG Index Document",
           "request": {
             "method": "POST",
-            "url": "{{baseUrl}}/api/upload",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
             "body": {
               "mode": "formdata",
               "formdata": [
                 { "key": "threadId", "value": "{{threadId}}", "type": "text" },
                 { "key": "files", "type": "file", "src": "" }
               ]
-            }
+            },
+            "url": "{{baseUrl}}/api/upload"
           }
         },
         {
-          "name": "POST Export Canvas Artifact to Google Docs",
+          "name": "GET Studio Jobs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/studio/jobs"
+          }
+        },
+        {
+          "name": "POST Enqueue Kling Studio Job",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/export/google-docs",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Architecture Brief\",\n  \"content\": \"# Looma Brief\\nGenerated summary.\"\n}"
-            }
+              "raw": "{\n  \"prompt\": \"Minimalist obsidian studio desk with vermilion accent lamp\",\n  \"mediaType\": \"image\",\n  \"mode\": \"t2i\",\n  \"aspectRatio\": \"16:9\",\n  \"idempotencyKey\": \"studio-{{$timestamp}}\",\n  \"demoPreviewMode\": false\n}"
+            },
+            "url": "{{baseUrl}}/api/studio/jobs"
+          }
+        },
+        {
+          "name": "GET Poll Studio Job",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/studio/jobs/{{studioJobId}}"
+          }
+        },
+        {
+          "name": "PATCH Studio Job (cancel / retry / favorite)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"favorite\",\n  \"isFavorite\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/studio/jobs/{{studioJobId}}"
+          }
+        },
+        {
+          "name": "DELETE Studio Job",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/studio/jobs/{{studioJobId}}"
+          }
+        },
+        {
+          "name": "POST Reap Stuck Studio Jobs",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{cronSecret}}" }],
+            "url": "{{baseUrl}}/api/studio/reaper?staleMinutes=30"
+          }
+        },
+        {
+          "name": "POST Kling Webhook Receiver (HMAC Verified)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-kling-signature", "value": "replace-with-hmac-sha256" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"task_id\": \"task_123\",\n  \"task_status\": \"succeed\",\n  \"task_result\": { \"images\": [{ \"url\": \"https://cdn.example.com/out.png\" }] }\n}"
+            },
+            "url": "{{baseUrl}}/api/studio/webhooks/kling"
+          }
+        },
+        {
+          "name": "POST Clerk Webhook Receiver (Svix Verified)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "svix-id", "value": "msg_example" },
+              { "key": "svix-timestamp", "value": "1733400000" },
+              { "key": "svix-signature", "value": "v1,example" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"user.created\",\n  \"data\": { \"id\": \"user_example\", \"email_addresses\": [{ \"email_address\": \"user@example.com\" }] }\n}"
+            },
+            "url": "{{baseUrl}}/api/webhooks/clerk"
+          }
+        },
+        {
+          "name": "GET Legacy Media List",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Cookie", "value": "__session={{clerkSessionCookie}}" }],
+            "url": "{{baseUrl}}/api/media"
           }
         }
       ]

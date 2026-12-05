@@ -35,6 +35,10 @@ describe('Sprint 2 Smart Routing Policies, 4-Column Compare, Judge & Kling Queue
     delete process.env.GEMINI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.OPENAI_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.MISTRAL_API_KEY;
+    delete process.env.COHERE_API_KEY;
     mockAuth.mockResolvedValue({ userId: 'user-sprint2-test' });
   });
 
@@ -43,13 +47,25 @@ describe('Sprint 2 Smart Routing Policies, 4-Column Compare, Judge & Kling Queue
       intent: 'deep_coding',
       routingPolicy: 'fastest',
     });
-    expect(fast.modelId).toBe('gemini-3.8-flash');
+    expect(fast.modelId).toBe('gemini-3.5-flash');
 
     const cheap = selectModelForIntent({
       intent: 'deep_coding',
       routingPolicy: 'cheapest',
     });
-    expect(cheap.modelId).toBe('gemini-3.5-flash-lite');
+    expect(cheap.modelId).toBe('nvidia/nemotron-3.5-lightning:free');
+
+    const crossProviderCoding = selectModelForIntent({
+      intent: 'deep_coding',
+      availableProviders: new Set(['gemini', 'groq', 'cohere', 'openrouter']),
+    });
+    expect(crossProviderCoding.modelId).toBe('openai/gpt-oss-120b');
+
+    const crossProviderResearch = selectModelForIntent({
+      intent: 'research_proof',
+      availableProviders: new Set(['gemini', 'groq', 'cohere', 'openrouter']),
+    });
+    expect(crossProviderResearch.modelId).toBe('command-a-reasoning-08-2025');
 
     const privacyLocal = selectSmartRouteModel({
       promptText: 'Summarize medical notes safely',
@@ -106,6 +122,7 @@ describe('Sprint 2 Smart Routing Policies, 4-Column Compare, Judge & Kling Queue
         body: JSON.stringify({
           threadId: 'thread-4col-1',
           judge: true,
+          demoPreviewMode: true,
           judgeCriteria: 'Code clarity and edge-case coverage',
           columnResponses: [
             {

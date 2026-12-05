@@ -1,5 +1,6 @@
 export type ClassifiedErrorKind =
   | 'network'
+  | 'auth_required'
   | 'auth_invalid'
   | 'quota_exceeded'
   | 'content_filter'
@@ -35,6 +36,20 @@ export function classifyStreamError(rawMessage?: string | null): ClassifiedError
       retryAfterSeconds,
       suggestRetry: true,
       suggestSwitchModel: true,
+    };
+  }
+
+  if (
+    lower === 'unauthorized' ||
+    /\bauth_required\b|sign in required|sign in to looma/i.test(lower)
+  ) {
+    return {
+      kind: 'auth_required',
+      title: 'Sign in required',
+      description:
+        'Sign in to Looma to run requests, save BYOK keys, and persist threads.',
+      suggestKeys: false,
+      suggestRetry: false,
     };
   }
 

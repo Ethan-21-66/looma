@@ -1,3 +1,7 @@
+import crypto from 'node:crypto';
+import { isPlaceholderValue } from '@/lib/env';
+import { logger } from '@/lib/telemetry/logger';
+
 export interface RateLimitConfig {
   maxRequestsPerWindow?: number;
   maxTokensPerWindow?: number;
@@ -14,6 +18,26 @@ export interface RateLimitResult {
   backend?: 'upstash-redis' | 'memory';
 }
 
+export type RateLimitBucket =
+  | 'chat'
+  | 'compare'
+  | 'studio'
+  | 'upload'
+  | 'keys/test'
+  | 'enhance'
+  | 'keys'
+  | 'search'
+  | 'default';
+
+export interface StreamSlotResult {
+  allowed: boolean;
+  activeCount: number;
+  limit: number;
+  leaseId?: string;
+  retryAfterSeconds: number;
+  backend: 'upstash-redis' | 'memory';
+}
+
 interface SlidingWindowEntry {
   requestTimestamps: number[];
   tokenEvents: Array<{ ts: number; tokens: number }>;
@@ -23,18 +47,67 @@ const DEFAULT_MAX_REQUESTS = 30;
 const DEFAULT_MAX_TOKENS = 200_000;
 const DEFAULT_WINDOW_MS = 60_000;
 const MAX_BUCKETS = 5_000;
+export const MAX_CONCURRENT_STREAMS = 2;
+const STREAM_LEASE_TTL_MS = 180_000;
+
+export const RATE_LIMIT_BUDGETS: Record<
+  RateLimitBucket,
+  { maxRequestsPerWindow: number; maxTokensPerWindow: number; windowMs: number }
+> = {
+  chat: { maxRequestsPerWindow: 30, maxTokensPerWindow: 250_000, windowMs: 60_000 },
+  compare: { maxRequestsPerWindow: 12, maxTokensPerWindow: 400_000, windowMs: 60_000 },
+  studio: { maxRequestsPerWindow: 10, maxTokensPerWindow: 100_000, windowMs: 60_000 },
+  upload: { maxRequestsPerWindow: 20, maxTokensPerWindow: 100_000, windowMs: 60_000 },
+  'keys/test': { maxRequestsPerWindow: 12, maxTokensPerWindow: 50_000, windowMs: 60_000 },
+  enhance: { maxRequestsPerWindow: 25, maxTokensPerWindow: 100_000, windowMs: 60_000 },
+  keys: { maxRequestsPerWindow: 30, maxTokensPerWindow: 50_000, windowMs: 60_000 },
+  search: { maxRequestsPerWindow: 20, maxTokensPerWindow: 100_000, windowMs: 60_000 },
+  default: { maxRequestsPerWindow: DEFAULT_MAX_REQUESTS, maxTokensPerWindow: DEFAULT_MAX_TOKENS, windowMs: DEFAULT_WINDOW_MS },
+};
 
 const slidingStore = new Map<string, SlidingWindowEntry>();
+const activeStreamLeases = new Map<string, Map<string, number>>();
 let fallbackLogged = false;
+
+export function getRateLimitConfigForBucket(bucket: RateLimitBucket): RateLimitConfig {
+  return RATE_LIMIT_BUDGETS[bucket] ?? RATE_LIMIT_BUDGETS.default;
+}
+
+export function extractClientIp(req?: Request | null): string {
+  if (!req) return 'unknown';
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  return 'unknown';
+}
+
+export function buildRateLimitKey(params: {
+  userId: string;
+  ip?: string;
+  bucket: RateLimitBucket;
+}): string {
+  const safeIp = (params.ip || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_');
+  return `${params.userId}:${safeIp}:${params.bucket}`;
+}
 
 export function getRateLimitBackend(): 'upstash-redis' | 'memory' {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  return url && token ? 'upstash-redis' : 'memory';
+  if (isPlaceholderValue(url) || isPlaceholderValue(token)) {
+    return 'memory';
+  }
+  return url!.startsWith('https://') ? 'upstash-redis' : 'memory';
 }
 
 export function resetRateLimiterForTests(): void {
   slidingStore.clear();
+  activeStreamLeases.clear();
   fallbackLogged = false;
 }
 
@@ -54,7 +127,6 @@ function getPrunedEntry(
     slidingStore.set(key, entry);
   }
 
-  // Prune expired sliding-window entries
   while (
     entry.requestTimestamps.length > 0 &&
     entry.requestTimestamps[0] <= cutoff
@@ -74,6 +146,15 @@ function sumTokens(entry: SlidingWindowEntry): number {
     total += ev.tokens;
   }
   return total;
+}
+
+function warnMemoryFallbackOnce(): void {
+  if (!fallbackLogged && process.env.NODE_ENV === 'production') {
+    fallbackLogged = true;
+    logger.warn('rate_limit.memory_fallback', {
+      reason: 'UPSTASH_REDIS_REST_URL not configured — using bounded in-memory sliding-window fallback.',
+    });
+  }
 }
 
 /**
@@ -143,12 +224,7 @@ export async function checkRateLimitAsync(
   const currentTime = (config.now ?? Date.now)();
 
   if (backend === 'memory') {
-    if (!fallbackLogged && process.env.NODE_ENV === 'production') {
-      fallbackLogged = true;
-      console.warn(
-        '[rate-limit] UPSTASH_REDIS_REST_URL not configured — using bounded in-memory sliding-window fallback.'
-      );
-    }
+    warnMemoryFallbackOnce();
     return checkRateLimit(key, config);
   }
 
@@ -156,7 +232,7 @@ export async function checkRateLimitAsync(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
   const redisKey = `looma:rl:${key}`;
   const cutoff = currentTime - windowMs;
-  const member = `${currentTime}:${Math.random().toString(36).slice(2, 10)}`;
+  const member = `${currentTime}:${crypto.randomUUID().slice(0, 8)}`;
 
   try {
     const res = await fetch(`${baseUrl}/pipeline`, {
@@ -217,4 +293,146 @@ export function recordTokenUsage(
   const currentTime = (config.now ?? Date.now)();
   const entry = getPrunedEntry(userId, windowMs, currentTime);
   entry.tokenEvents.push({ ts: currentTime, tokens });
+}
+
+function pruneMemoryStreamLeases(userId: string, now: number): Map<string, number> {
+  let userLeases = activeStreamLeases.get(userId);
+  if (!userLeases) {
+    userLeases = new Map();
+    activeStreamLeases.set(userId, userLeases);
+  }
+  for (const [leaseId, expiresAt] of userLeases.entries()) {
+    if (expiresAt <= now) {
+      userLeases.delete(leaseId);
+    }
+  }
+  return userLeases;
+}
+
+/**
+ * Enforces the per-user concurrent active stream cap (default: max 2 active chat/compare streams).
+ */
+export async function acquireStreamSlot(
+  userId: string,
+  limit = MAX_CONCURRENT_STREAMS
+): Promise<StreamSlotResult> {
+  const now = Date.now();
+  const leaseId = crypto.randomUUID();
+  const backend = getRateLimitBackend();
+
+  if (backend === 'upstash-redis') {
+    const baseUrl = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, '');
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+    const redisKey = `looma:streams:${userId}`;
+    const expiryScore = now + STREAM_LEASE_TTL_MS;
+
+    try {
+      const res = await fetch(`${baseUrl}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['ZREMRANGEBYSCORE', redisKey, 0, now],
+          ['ZCARD', redisKey],
+        ]),
+        signal: AbortSignal.timeout(2500),
+      });
+
+      if (res.ok) {
+        const parsed = (await res.json()) as Array<{ result?: number }>;
+        const activeCount = Number(parsed[1]?.result ?? 0);
+        if (activeCount >= limit) {
+          return {
+            allowed: false,
+            activeCount,
+            limit,
+            retryAfterSeconds: 5,
+            backend: 'upstash-redis',
+          };
+        }
+
+        await fetch(`${baseUrl}/pipeline`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify([
+            ['ZADD', redisKey, expiryScore, leaseId],
+            ['PEXPIRE', redisKey, STREAM_LEASE_TTL_MS],
+          ]),
+          signal: AbortSignal.timeout(2500),
+        });
+
+        return {
+          allowed: true,
+          activeCount: activeCount + 1,
+          limit,
+          leaseId,
+          retryAfterSeconds: 0,
+          backend: 'upstash-redis',
+        };
+      }
+    } catch {
+      // Fall through cleanly to memory stream slot tracking
+    }
+  }
+
+  warnMemoryFallbackOnce();
+  const userLeases = pruneMemoryStreamLeases(userId, now);
+  if (userLeases.size >= limit) {
+    return {
+      allowed: false,
+      activeCount: userLeases.size,
+      limit,
+      retryAfterSeconds: 5,
+      backend: 'memory',
+    };
+  }
+
+  userLeases.set(leaseId, now + STREAM_LEASE_TTL_MS);
+  return {
+    allowed: true,
+    activeCount: userLeases.size,
+    limit,
+    leaseId,
+    retryAfterSeconds: 0,
+    backend: 'memory',
+  };
+}
+
+export async function releaseStreamSlot(
+  userId: string,
+  leaseId?: string
+): Promise<void> {
+  if (!leaseId) return;
+
+  const userLeases = activeStreamLeases.get(userId);
+  if (userLeases) {
+    userLeases.delete(leaseId);
+    if (userLeases.size === 0) {
+      activeStreamLeases.delete(userId);
+    }
+  }
+
+  if (getRateLimitBackend() === 'upstash-redis') {
+    const baseUrl = process.env.UPSTASH_REDIS_REST_URL!.replace(/\/$/, '');
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN!;
+    const redisKey = `looma:streams:${userId}`;
+    try {
+      await fetch(`${baseUrl}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([['ZREM', redisKey, leaseId]]),
+        signal: AbortSignal.timeout(2000),
+      });
+    } catch {
+      // Best-effort cleanup; TTL bounds stale entries
+    }
+  }
 }

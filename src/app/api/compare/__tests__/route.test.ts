@@ -37,6 +37,7 @@ describe('POST /api/compare', () => {
         threadId: 'thread-compare-1',
         models: ['gemini-4-carbon', 'claude-sonnet-5-5'],
         tavilyEnabled: true,
+        demoPreviewMode: true,
         messages: [{ role: 'user', content: 'Compare Postgres vs SQLite' }],
       }),
     });

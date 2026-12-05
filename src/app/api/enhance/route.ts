@@ -1,54 +1,75 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import { enhancePromptWithOrchestrator } from '@/lib/ai/orchestrator';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { EnhanceRequestSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 
-const EnhanceRequestSchema = z.object({
-  prompt: z.string().min(1).max(16000),
-  orchestratorModelId: z.string().optional(),
-  fallbackModelId: z.string().optional(),
-});
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJsonResult] = await Promise.all([
-    auth(),
+  const [ctx, rawJsonResult] = await Promise.all([
+    requireApiContext(req, { bucket: 'enhance' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   if (!rawJsonResult.ok) {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON body',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const parsed = EnhanceRequestSchema.safeParse(rawJsonResult.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid prompt payload', details: parsed.error.issues },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid prompt payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  const effectiveUserId = userId ?? 'local-dev-user';
   const result = await enhancePromptWithOrchestrator({
     promptText: parsed.data.prompt,
     orchestratorModelId: parsed.data.orchestratorModelId,
     fallbackModelId: parsed.data.fallbackModelId,
-    userId: effectiveUserId,
+    userId: ctx.userId,
     abortSignal: req.signal,
+    demoPreviewMode: parsed.data.demoPreviewMode,
   });
 
-  return NextResponse.json({
-    ok: true,
-    enhancedPrompt: result.text,
-    modelId: result.modelId,
-    usedFallback: result.usedFallback,
-    liveLlmUsed: result.liveLlmUsed,
-  });
+  if (!result.ok) {
+    const code = result.errorCode ?? 'UPSTREAM_5XX';
+    const status = code === 'KEY_MISSING' ? 400 : code === 'TIMEOUT' ? 504 : 502;
+    return jsonErrorResponse({
+      code,
+      message: result.errorMessage ?? 'Prompt enhancer unavailable.',
+      retryable: code !== 'KEY_MISSING',
+      status,
+      requestId: ctx.requestId,
+    });
+  }
+
+  return withRequestIdHeader(
+    NextResponse.json({
+      ok: true,
+      enhancedPrompt: result.text,
+      modelId: result.modelId,
+      usedFallback: result.usedFallback,
+      liveLlmUsed: result.liveLlmUsed,
+      source: result.source ?? 'llm',
+    }),
+    ctx.requestId
+  );
 }

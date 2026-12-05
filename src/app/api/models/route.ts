@@ -1,8 +1,9 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey, resolveAvailableProviders } from '@/lib/ai/router';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
   createCustomModel,
   createCustomProvider,
@@ -11,24 +12,24 @@ import {
   getDecryptedUserApiKey,
   listCustomProvidersWithModels,
 } from '@/lib/db/queries';
-import { validateProviderBaseUrl } from '@/lib/security/url-guard';
+import { validateProviderBaseUrlStrict } from '@/lib/security/url-guard';
 
 const CreateProviderSchema = z.object({
   kind: z.literal('provider'),
   name: z.string().min(1).max(60),
-  baseUrl: z.string().min(1),
+  baseUrl: z.string().min(1).max(500),
   apiKey: z
     .union([z.literal(''), z.string().trim().min(8).max(500)])
     .optional(),
-  initialModelSlug: z.string().optional(),
-  initialModelName: z.string().optional(),
+  initialModelSlug: z.string().max(160).optional(),
+  initialModelName: z.string().max(80).optional(),
   contextWindow: z.number().int().min(1024).max(4_000_000).optional(),
   supportsVision: z.boolean().optional(),
 });
 
 const CreateModelSchema = z.object({
   kind: z.literal('model'),
-  providerId: z.string().min(1),
+  providerId: z.string().min(1).max(128),
   modelSlug: z.string().min(1).max(160),
   displayName: z.string().min(1).max(80),
   contextWindow: z.number().int().min(1024).max(4_000_000).optional(),
@@ -40,12 +41,12 @@ const PostSchema = z.discriminatedUnion('kind', [
   CreateModelSchema,
 ]);
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
+  const effectiveUserId = ctx.userId;
 
   const [availableSet, customProviders, byokTavily, byokKling] =
     await Promise.all([
@@ -59,56 +60,67 @@ export async function GET() {
   if (isUsableKey(byokTavily ?? process.env.TAVILY_API_KEY)) {
     connectedProviders.push('tavily');
   }
-  if (isUsableKey(byokKling ?? process.env.KLING_ACCESS_KEY)) {
+  if (hasKlingServerCredentials(byokKling)) {
     connectedProviders.push('kling');
   }
   if (customProviders.some((p) => p.models.length > 0)) {
     connectedProviders.push('custom');
   }
 
-  return NextResponse.json({
-    connectedProviders,
-    customProviders,
-    customModels: customProviders.flatMap((p) => p.models),
-  });
+  return withRequestIdHeader(
+    NextResponse.json({
+      connectedProviders,
+      customProviders,
+      customModels: customProviders.flatMap((p) => p.models),
+    }),
+    ctx.requestId
+  );
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
+  const effectiveUserId = ctx.userId;
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  let parsed: z.infer<typeof PostSchema>;
-  try {
-    parsed = PostSchema.parse(rawJson.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid payload',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsedResult = PostSchema.safeParse(rawJson.data);
+  if (!parsedResult.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+  const parsed = parsedResult.data;
 
   if (parsed.kind === 'provider') {
-    const check = validateProviderBaseUrl(parsed.baseUrl);
+    const check = await validateProviderBaseUrlStrict(parsed.baseUrl);
     if (!check.valid || !check.normalizedUrl) {
-      return NextResponse.json(
-        { error: check.error ?? 'Invalid Base URL' },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'VALIDATION',
+        message: check.error ?? 'Invalid Base URL',
+        retryable: false,
+        status: 400,
+        requestId: ctx.requestId,
+      });
     }
 
     const provider = await createCustomProvider({
@@ -131,7 +143,10 @@ export async function POST(req: Request) {
       provider.models.push(model);
     }
 
-    return NextResponse.json({ provider }, { status: 201 });
+    return withRequestIdHeader(
+      NextResponse.json({ provider }, { status: 201 }),
+      ctx.requestId
+    );
   }
 
   const model = await createCustomModel({
@@ -143,32 +158,43 @@ export async function POST(req: Request) {
     supportsVision: parsed.supportsVision,
   });
 
-  return NextResponse.json({ model }, { status: 201 });
+  return withRequestIdHeader(
+    NextResponse.json({ model }, { status: 201 }),
+    ctx.requestId
+  );
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'default' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
 
   const url = new URL(req.url);
   const providerId = url.searchParams.get('providerId');
   const modelId = url.searchParams.get('modelId');
 
   if (providerId) {
-    await deleteCustomProvider(effectiveUserId, providerId);
-    return NextResponse.json({ deleted: true });
+    await deleteCustomProvider(ctx.userId, providerId);
+    return withRequestIdHeader(
+      NextResponse.json({ deleted: true }),
+      ctx.requestId
+    );
   }
 
   if (modelId) {
-    await deleteCustomModel(effectiveUserId, modelId);
-    return NextResponse.json({ deleted: true });
+    await deleteCustomModel(ctx.userId, modelId);
+    return withRequestIdHeader(
+      NextResponse.json({ deleted: true }),
+      ctx.requestId
+    );
   }
 
-  return NextResponse.json(
-    { error: 'providerId or modelId query param is required.' },
-    { status: 400 }
-  );
+  return jsonErrorResponse({
+    code: 'VALIDATION',
+    message: 'providerId or modelId query param is required.',
+    retryable: false,
+    status: 400,
+    requestId: ctx.requestId,
+  });
 }

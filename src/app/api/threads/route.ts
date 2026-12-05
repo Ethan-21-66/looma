@@ -1,118 +1,193 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import {
+  DuplicateThreadSchema,
+  UpdateThreadSchema,
+} from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
   deleteUserThread,
+  duplicateUserThread,
+  emptyUserTrash,
   listUserThreads,
   restoreUserThread,
   softDeleteUserThread,
   updateUserThread,
 } from '@/lib/db/queries';
 
-const UpdateThreadSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().min(1).max(160).optional(),
-  isPinned: z.boolean().optional(),
-  workspaceId: z.string().nullable().optional(),
-  activeModel: z.string().optional(),
-  mode: z.enum(['chat', 'compare', 'studio']).optional(),
-  restore: z.boolean().optional(),
-});
-
 export async function GET(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
+
   const url = new URL(req.url);
   const limitParam = Number(url.searchParams.get('limit') ?? 50);
   const offsetParam = Number(url.searchParams.get('offset') ?? 0);
   const cursorParam = url.searchParams.get('cursor') ?? undefined;
   const searchParam = url.searchParams.get('q') ?? undefined;
 
-  const threads = await listUserThreads(effectiveUserId, {
+  const threads = await listUserThreads(ctx.userId, {
     limit: Number.isFinite(limitParam) ? limitParam : 50,
     offset: Number.isFinite(offsetParam) ? offsetParam : 0,
     cursor: cursorParam,
     search: searchParam,
   });
-  return NextResponse.json({ threads });
+  return withRequestIdHeader(NextResponse.json({ threads }), ctx.requestId);
 }
 
 export async function PATCH(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
 
   if (!rawJson.ok) {
-    return NextResponse.json(
-      { error: 'Invalid thread update payload', details: 'Invalid JSON body' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid thread update payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  let parsed: z.infer<typeof UpdateThreadSchema>;
-  try {
-    parsed = UpdateThreadSchema.parse(rawJson.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid thread update payload',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsedResult = UpdateThreadSchema.safeParse(rawJson.data);
+  if (!parsedResult.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid thread update payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+  const parsed = parsedResult.data;
 
   if (parsed.restore) {
-    const restored = await restoreUserThread(effectiveUserId, parsed.id);
-    return NextResponse.json({ thread: restored });
+    const restored = await restoreUserThread(ctx.userId, parsed.id);
+    return withRequestIdHeader(
+      NextResponse.json({ thread: restored }),
+      ctx.requestId
+    );
   }
 
   const thread = await updateUserThread({
-    userId: effectiveUserId,
+    userId: ctx.userId,
     threadId: parsed.id,
     title: parsed.title,
     isPinned: parsed.isPinned,
     workspaceId: parsed.workspaceId,
     activeModel: parsed.activeModel,
     mode: parsed.mode,
+    systemPrompt: parsed.systemPrompt,
+    pinnedContext: parsed.pinnedContext?.map((pin) => ({
+      ...pin,
+      createdAt: pin.createdAt ?? new Date().toISOString(),
+    })),
   });
 
-  return NextResponse.json({ thread });
+  return withRequestIdHeader(NextResponse.json({ thread }), ctx.requestId);
+}
+
+export async function POST(req: Request) {
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
+
+  if (!ctx.ok) {
+    return ctx.response;
+  }
+
+  if (!rawJson.ok) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
+  }
+
+  const parsed = DuplicateThreadSchema.safeParse(rawJson.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid duplicate thread payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
+  }
+
+  const thread = await duplicateUserThread({
+    userId: ctx.userId,
+    sourceThreadId: parsed.data.sourceThreadId,
+    newThreadId: parsed.data.newThreadId,
+  });
+
+  if (!thread) {
+    return jsonErrorResponse({
+      code: 'NOT_FOUND',
+      message: 'Source thread not found.',
+      retryable: false,
+      status: 404,
+      requestId: ctx.requestId,
+    });
+  }
+
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, thread }, { status: 201 }),
+    ctx.requestId
+  );
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'default' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
 
   const url = new URL(req.url);
-  const id = url.searchParams.get('id');
-  const permanent = url.searchParams.get('permanent') === 'true';
-  if (!id) {
-    return NextResponse.json(
-      { error: 'Thread id is required' },
-      { status: 400 }
+  const emptyTrash = url.searchParams.get('emptyTrash') === 'true';
+  if (emptyTrash) {
+    const removed = await emptyUserTrash(ctx.userId);
+    return withRequestIdHeader(
+      NextResponse.json({ deleted: true, emptyTrash: true, removed }),
+      ctx.requestId
     );
   }
 
-  if (permanent) {
-    await deleteUserThread(effectiveUserId, id);
-  } else {
-    await softDeleteUserThread(effectiveUserId, id);
+  const id = url.searchParams.get('id');
+  const permanent = url.searchParams.get('permanent') === 'true';
+  if (!id) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Thread id is required',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
-  return NextResponse.json({ deleted: true, permanent });
+
+  if (permanent) {
+    await deleteUserThread(ctx.userId, id);
+  } else {
+    await softDeleteUserThread(ctx.userId, id);
+  }
+  return withRequestIdHeader(
+    NextResponse.json({ deleted: true, permanent }),
+    ctx.requestId
+  );
 }

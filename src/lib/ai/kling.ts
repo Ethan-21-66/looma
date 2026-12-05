@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getDecryptedUserApiKey } from '@/lib/db/queries';
 import { isUsableKey } from './router';
 
@@ -158,32 +158,177 @@ function buildMockSvgDataUrl(
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
-export async function resolveKlingCredentials(userId?: string | null): Promise<{
-  accessKey: string;
-  secretKey: string;
-} | null> {
+export type KlingAuthCredentials =
+  | { mode: 'bearer'; token: string }
+  | { mode: 'jwt'; accessKey: string; secretKey: string };
+
+export function isKlingBearerToken(value: string | undefined | null): boolean {
+  return Boolean(value && isUsableKey(value) && value.trim().startsWith('api-key-kling-'));
+}
+
+export function buildKlingAuthHeader(creds: KlingAuthCredentials): string {
+  return creds.mode === 'bearer'
+    ? `Bearer ${creds.token}`
+    : `Bearer ${createKlingJwt(creds.accessKey, creds.secretKey)}`;
+}
+
+export function hasKlingServerCredentials(byokKling?: string | null): boolean {
+  const trimmedByok = byokKling?.trim();
+  if (isKlingBearerToken(trimmedByok)) return true;
+  if (trimmedByok && trimmedByok.includes(':')) {
+    const [ak, sk] = trimmedByok.split(':', 2);
+    if (isUsableKey(ak) && isUsableKey(sk)) return true;
+  }
+  const envAccess = process.env.KLING_ACCESS_KEY?.trim();
+  const envSecret = process.env.KLING_SECRET_KEY?.trim();
+  if (isKlingBearerToken(envSecret) || isKlingBearerToken(envAccess)) return true;
+  if (isUsableKey(trimmedByok ?? envAccess) && isUsableKey(envSecret)) return true;
+  return false;
+}
+
+export async function resolveKlingCredentials(
+  userId?: string | null
+): Promise<KlingAuthCredentials | null> {
   let accessKey: string | null = null;
   if (userId) {
     const byok = await getDecryptedUserApiKey(userId, 'kling');
     if (isUsableKey(byok)) {
-      if (byok.includes(':')) {
-        const [ak, sk] = byok.split(':', 2);
+      const trimmed = byok.trim();
+      if (isKlingBearerToken(trimmed)) {
+        return { mode: 'bearer', token: trimmed };
+      }
+      if (trimmed.includes(':')) {
+        const [ak, sk] = trimmed.split(':', 2);
         if (isUsableKey(ak) && isUsableKey(sk)) {
-          return { accessKey: ak, secretKey: sk };
+          return { mode: 'jwt', accessKey: ak.trim(), secretKey: sk.trim() };
         }
       }
-      accessKey = byok;
+      accessKey = trimmed;
     }
   }
 
-  const envAccess = accessKey ?? process.env.KLING_ACCESS_KEY;
-  const envSecret = process.env.KLING_SECRET_KEY;
+  const envAccess = accessKey ?? process.env.KLING_ACCESS_KEY?.trim();
+  const envSecret = process.env.KLING_SECRET_KEY?.trim();
 
+  if (envAccess && isKlingBearerToken(envAccess)) {
+    return { mode: 'bearer', token: envAccess };
+  }
+  if (envSecret && isKlingBearerToken(envSecret) && !isUsableKey(envAccess)) {
+    return { mode: 'bearer', token: envSecret };
+  }
   if (isUsableKey(envAccess) && isUsableKey(envSecret)) {
-    return { accessKey: envAccess, secretKey: envSecret };
+    return { mode: 'jwt', accessKey: envAccess, secretKey: envSecret };
   }
 
   return null;
+}
+
+export async function validateKlingCredentials(params: {
+  userId?: string | null;
+  rawApiKey?: string;
+  abortSignal?: AbortSignal;
+}): Promise<{
+  ok: boolean;
+  status: 'valid' | 'invalid' | 'rate_limited';
+  latencyMs: number;
+  message: string;
+}> {
+  const startedAt = Date.now();
+  let creds: KlingAuthCredentials | null = null;
+
+  const raw = params.rawApiKey?.trim();
+  if (raw) {
+    if (isKlingBearerToken(raw)) {
+      creds = { mode: 'bearer', token: raw };
+    } else if (raw.includes(':')) {
+      const [ak, sk] = raw.split(':', 2);
+      if (isUsableKey(ak) && isUsableKey(sk)) {
+        creds = { mode: 'jwt', accessKey: ak.trim(), secretKey: sk.trim() };
+      }
+    } else if (isUsableKey(raw) && isUsableKey(process.env.KLING_SECRET_KEY)) {
+      creds = {
+        mode: 'jwt',
+        accessKey: raw,
+        secretKey: process.env.KLING_SECRET_KEY!.trim(),
+      };
+    }
+  } else {
+    creds = await resolveKlingCredentials(params.userId);
+  }
+
+  if (!creds) {
+    return {
+      ok: false,
+      status: 'invalid',
+      latencyMs: Date.now() - startedAt,
+      message:
+        'Kling requires an api-key-kling-... Bearer token or accessKey:secretKey pair (KLING_ACCESS_KEY + KLING_SECRET_KEY).',
+    };
+  }
+
+  try {
+    const authHeader = buildKlingAuthHeader(creds);
+    const timeoutSignal = AbortSignal.timeout(8000);
+    const signal = params.abortSignal
+      ? AbortSignal.any([params.abortSignal, timeoutSignal])
+      : timeoutSignal;
+
+    const res = await fetch(
+      'https://api.klingai.com/v1/images/generations?pageNum=1&pageSize=1',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json',
+        },
+        signal,
+      }
+    );
+
+    if (res.status === 429) {
+      return {
+        ok: false,
+        status: 'rate_limited',
+        latencyMs: Date.now() - startedAt,
+        message: 'Kling API rate limit exceeded (HTTP 429).',
+      };
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        status: 'invalid',
+        latencyMs: Date.now() - startedAt,
+        message: `Kling rejected JWT credentials (HTTP ${res.status}).`,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 'invalid',
+        latencyMs: Date.now() - startedAt,
+        message: `Kling endpoint check failed (HTTP ${res.status}).`,
+      };
+    }
+
+    return {
+      ok: true,
+      status: 'valid',
+      latencyMs: Date.now() - startedAt,
+      message: 'Kling AI JWT credentials verified against live API.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'invalid',
+      latencyMs: Date.now() - startedAt,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Failed to reach Kling API endpoint.',
+    };
+  }
 }
 
 function toKlingApiModelName(version?: KlingModelVersion, mediaType?: MediaType): string {
@@ -251,7 +396,7 @@ export async function startKlingGeneration(params: {
     return task;
   }
 
-  const token = createKlingJwt(creds.accessKey, creds.secretKey);
+  const authHeader = buildKlingAuthHeader(creds);
   const endpoint =
     params.mediaType === 'image'
       ? 'https://api.klingai.com/v1/images/generations'
@@ -277,7 +422,7 @@ export async function startKlingGeneration(params: {
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: authHeader,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payloadBody),
@@ -314,9 +459,28 @@ export async function startKlingGeneration(params: {
   };
 }
 
+export function resolveKlingStatusEndpoint(params: {
+  taskId: string;
+  mediaType: MediaType;
+  mode?: StudioJobMode;
+  hasSourceImage?: boolean;
+}): string {
+  if (params.mediaType === 'image') {
+    return `https://api.klingai.com/v1/images/generations/${params.taskId}`;
+  }
+  const isImageToVideo =
+    Boolean(params.hasSourceImage) ||
+    (params.mode === 'i2v' && params.hasSourceImage !== false);
+  return isImageToVideo
+    ? `https://api.klingai.com/v1/videos/image2video/${params.taskId}`
+    : `https://api.klingai.com/v1/videos/text2video/${params.taskId}`;
+}
+
 export async function pollKlingTaskStatus(params: {
   taskId: string;
   mediaType: MediaType;
+  mode?: StudioJobMode;
+  hasSourceImage?: boolean;
   userId?: string | null;
   demoPreviewMode?: boolean;
   prompt?: string;
@@ -401,14 +565,16 @@ export async function pollKlingTaskStatus(params: {
     };
   }
 
-  const token = createKlingJwt(creds.accessKey, creds.secretKey);
-  const path =
-    params.mediaType === 'image'
-      ? `https://api.klingai.com/v1/images/generations/${params.taskId}`
-      : `https://api.klingai.com/v1/videos/text2video/${params.taskId}`;
+  const authHeader = buildKlingAuthHeader(creds);
+  const path = resolveKlingStatusEndpoint({
+    taskId: params.taskId,
+    mediaType: params.mediaType,
+    mode: params.mode,
+    hasSourceImage: params.hasSourceImage,
+  });
 
   const res = await fetch(path, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: authHeader },
   });
 
   if (!res.ok) {
@@ -441,4 +607,69 @@ export async function pollKlingTaskStatus(params: {
     createdAt: new Date().toISOString(),
     error: payload.data?.task_status_msg,
   };
+}
+
+export async function cancelKlingTask(params: {
+  taskId: string;
+  mediaType: MediaType;
+  mode?: StudioJobMode;
+  hasSourceImage?: boolean;
+  userId?: string | null;
+}): Promise<{ cancelled: boolean; remoteCancelled: boolean }> {
+  cancelMockMediaTask(params.taskId);
+  const creds = await resolveKlingCredentials(params.userId);
+  if (!creds) {
+    return { cancelled: true, remoteCancelled: false };
+  }
+
+  try {
+    const authHeader = buildKlingAuthHeader(creds);
+    const statusPath = resolveKlingStatusEndpoint({
+      taskId: params.taskId,
+      mediaType: params.mediaType,
+      mode: params.mode,
+      hasSourceImage: params.hasSourceImage,
+    });
+    const res = await fetch(`${statusPath}/cancel`, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(4000),
+    });
+    return { cancelled: true, remoteCancelled: res.ok };
+  } catch {
+    return { cancelled: true, remoteCancelled: false };
+  }
+}
+
+export function verifyKlingWebhookSignature(params: {
+  rawBody: string;
+  signatureHeader: string | null;
+  secretKey?: string | null;
+}): boolean {
+  const secret =
+    params.secretKey?.trim() ||
+    process.env.KLING_WEBHOOK_SECRET?.trim() ||
+    process.env.KLING_SECRET_KEY?.trim();
+  if (!secret || !params.signatureHeader) {
+    return false;
+  }
+  const normalizedSig = params.signatureHeader
+    .trim()
+    .replace(/^sha256=/i, '')
+    .toLowerCase();
+  if (!normalizedSig) return false;
+  const expected = createHmac('sha256', secret)
+    .update(params.rawBody, 'utf8')
+    .digest('hex');
+  try {
+    const a = Buffer.from(normalizedSig, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    if (a.length === 0 || a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }

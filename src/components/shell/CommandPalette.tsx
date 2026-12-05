@@ -24,6 +24,11 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { getModelsByMode } from '@/lib/ai/registry';
+import {
+  WORKSPACE_CORE_COMMANDS,
+  WORKSPACE_SETTINGS_COMMANDS,
+  type WorkspaceCommandIconKey,
+} from '@/lib/commands/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -35,7 +40,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 interface PaletteAction {
   id: string;
@@ -145,127 +150,88 @@ function CommandPaletteImpl() {
       fn();
     };
 
-    const actions: PaletteAction[] = [
-      {
-        id: 'act-new-thread',
-        group: 'Actions',
-        title: 'New Thread',
-        subtitle: 'Start a fresh conversation',
-        badge: 'Chat',
-        shortcut: '⌘N',
-        icon: Plus,
-        run: closeAnd('act-new-thread', () => {
-          setActiveThreadId(null);
-          setMode('chat');
-          router.push('/');
-        }),
-      },
-      {
-        id: 'act-compare',
-        group: 'Actions',
-        title: 'Switch to Split Compare Mode',
-        subtitle: 'Benchmark up to 4 models side by side',
-        badge: 'Arena',
-        icon: Columns2,
-        run: closeAnd('act-compare', () => {
-          setMode('compare');
-          router.push('/');
-        }),
-      },
-      {
-        id: 'act-canvas',
-        group: 'Actions',
-        title: 'Toggle Living Canvas Drawer',
-        subtitle: 'Inspect or refine HTML, Markdown, Code & Diagrams',
-        icon: Layers,
-        run: closeAnd('act-canvas', () => toggleCanvas()),
-      },
-      {
-        id: 'act-studio',
-        group: 'Actions',
-        title: 'Open Kling Media Studio',
-        subtitle: 'Generate images & videos asynchronously',
-        icon: Video,
-        run: closeAnd('act-studio', () => {
-          setMode('studio');
-          router.push('/studio');
-        }),
-      },
-      {
-        id: 'act-shortcuts',
-        group: 'Actions',
-        title: 'Keyboard Shortcuts',
-        subtitle: 'View all keyboard shortcuts',
-        shortcut: '?',
-        icon: Keyboard,
-        run: closeAnd('act-shortcuts', () => setShortcutsModalOpen(true)),
-      },
-      {
-        id: 'act-tour',
-        group: 'Actions',
-        title: 'Replay Interactive Feature Tour',
-        subtitle: '5-step spotlight walkthrough of Looma',
-        icon: Compass,
-        run: closeAnd('act-tour', () => {
-          router.push('/');
-          startFeatureTour(0);
-        }),
-      },
-      {
-        id: 'act-theme',
-        group: 'Actions',
-        title:
-          resolvedTheme === 'dark'
-            ? 'Switch to Light Theme'
-            : 'Switch to Dark Theme',
-        icon: resolvedTheme === 'dark' ? Sun : Moon,
-        run: closeAnd('act-theme', () =>
-          setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
-        ),
-      },
-      {
-        id: 'act-reset-usage',
-        group: 'Actions',
-        title: 'Reset Session Usage Counters',
-        icon: Sparkles,
-        run: closeAnd('act-reset-usage', () => resetSessionUsage()),
-      },
-    ];
+    const resolveCommandIcon = (
+      iconKey: WorkspaceCommandIconKey
+    ): typeof Sparkles => {
+      switch (iconKey) {
+        case 'plus':
+          return Plus;
+        case 'columns':
+          return Columns2;
+        case 'layers':
+          return Layers;
+        case 'video':
+          return Video;
+        case 'keyboard':
+          return Keyboard;
+        case 'compass':
+          return Compass;
+        case 'theme':
+          return resolvedTheme === 'dark' ? Sun : Moon;
+        case 'sparkles':
+          return Sparkles;
+        case 'settings':
+        default:
+          return Settings;
+      }
+    };
 
-    const settingsActions: PaletteAction[] = [
-      {
-        id: 'set-general',
-        group: 'Settings',
-        title: 'Settings · General & Prompt Presets',
-        subtitle: 'System health, presets, and orchestrator',
-        icon: Settings,
-        run: closeAnd('set-general', () => router.push('/settings?tab=general')),
+    const actionRunners: Record<string, () => void> = {
+      'act-new-thread': () => {
+        setActiveThreadId(null);
+        setMode('chat');
+        router.push('/');
       },
-      {
-        id: 'set-keys',
-        group: 'Settings',
-        title: 'Settings · BYOK API Keys Vault',
-        subtitle: 'AES-256-GCM encrypted provider keys',
-        icon: Settings,
-        run: closeAnd('set-keys', () => router.push('/settings?tab=keys')),
+      'act-compare': () => {
+        setMode('compare');
+        router.push('/');
       },
-      {
-        id: 'set-usage',
-        group: 'Settings',
-        title: 'Settings · Usage & Spend Dashboard',
-        subtitle: 'Daily/monthly spend, Auto-Route savings & budget cap',
-        icon: Settings,
-        run: closeAnd('set-usage', () => router.push('/settings?tab=usage')),
+      'act-canvas': () => toggleCanvas(),
+      'act-studio': () => {
+        setMode('studio');
+        router.push('/studio');
       },
-      {
-        id: 'set-privacy',
-        group: 'Settings',
-        title: 'Settings · Privacy & Data Controls',
-        subtitle: 'Privacy Mode, export all data, delete all data',
-        icon: Settings,
-        run: closeAnd('set-privacy', () => router.push('/settings?tab=privacy')),
+      'act-shortcuts': () => setShortcutsModalOpen(true),
+      'act-tour': () => {
+        router.push('/');
+        startFeatureTour(0);
       },
-    ];
+      'act-theme': () => {
+        const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+        setTheme(nextTheme);
+        syncThemePreference(nextTheme);
+      },
+      'act-reset-usage': () => resetSessionUsage(),
+    };
+
+    const actions: PaletteAction[] = WORKSPACE_CORE_COMMANDS.map((cmd) => ({
+      id: cmd.id,
+      group: cmd.group,
+      title:
+        cmd.id === 'act-theme'
+          ? resolvedTheme === 'dark'
+            ? 'Switch to Light Theme'
+            : 'Switch to Dark Theme'
+          : cmd.title,
+      subtitle: cmd.subtitle,
+      badge: cmd.badge,
+      shortcut: cmd.shortcut,
+      icon: resolveCommandIcon(cmd.icon),
+      run: closeAnd(cmd.id, actionRunners[cmd.id] ?? (() => {})),
+    }));
+
+    const settingsActions: PaletteAction[] = WORKSPACE_SETTINGS_COMMANDS.map(
+      (cmd) => ({
+        id: cmd.id,
+        group: cmd.group,
+        title: cmd.title,
+        subtitle: cmd.subtitle,
+        icon: resolveCommandIcon(cmd.icon),
+        run: closeAnd(cmd.id, () => {
+          if (cmd.href) router.push(cmd.href);
+        }),
+      })
+    );
 
     const workspaceActions: PaletteAction[] = workspaces.map((ws) => ({
       id: `ws-${ws.id}`,

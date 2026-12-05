@@ -228,7 +228,7 @@ function MediaGeneratorFormInner({
         error?: string;
       };
       if (!res.ok || !data.job || !data.task) {
-        if (data.code === 'MISSING_API_KEY') {
+        if (data.code === 'KEY_MISSING' || data.code === 'MISSING_API_KEY') {
           toast.error('Missing Kling API key', {
             description:
               'Add your Kling key in Settings or enable Demo Preview Mode.',

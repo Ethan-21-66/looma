@@ -13,7 +13,9 @@ import {
   Cpu,
   KeyRound,
   Plus,
+  RefreshCw,
   Search,
+  ShieldAlert,
   Star,
   WifiOff,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import {
   type ProviderFilterKey,
   RECOMMENDED_ORCHESTRATOR_MODEL_IDS,
   resolveActiveModelId,
+  resolveModelAvailabilityStatus,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -68,10 +71,13 @@ const PROVIDER_GROUP_ORDER: Array<{
   label: string;
 }> = [
   { key: 'auto', label: 'Intelligent Routing' },
-  { key: 'gemini', label: 'Google Gemini 4 & 3.8' },
+  { key: 'gemini', label: 'Google Gemini 4 & 3.5' },
+  { key: 'groq', label: 'Groq (LPU Fast Inference)' },
+  { key: 'cohere', label: 'Cohere (Command A & RAG)' },
+  { key: 'openrouter', label: 'OpenRouter (Free Models)' },
+  { key: 'mistral', label: 'Mistral AI' },
   { key: 'anthropic', label: 'Anthropic' },
   { key: 'openai', label: 'OpenAI' },
-  { key: 'openrouter', label: 'OpenRouter' },
   { key: 'custom', label: 'Local & Custom Providers' },
   { key: 'kling', label: 'Media Studio' },
 ];
@@ -86,8 +92,9 @@ function formatContextTag(contextWindow: number): string {
 function formatPricePer1M(model: ModelDefinition): string {
   if (model.isAutoRoute) return 'Dynamic pricing';
   if (model.provider === 'custom') return 'Local / Custom';
+  if (model.provider === 'kling') return 'Per-job / BYOK';
   if (model.inputCostPer1M === 0 && model.outputCostPer1M === 0) {
-    return 'Per-job / BYOK';
+    return 'n/a';
   }
   return `$${model.inputCostPer1M.toFixed(2)} in · $${model.outputCostPer1M.toFixed(2)} out / 1M`;
 }
@@ -159,6 +166,30 @@ function ProviderStatusPill({
       </span>
     );
   }
+  if (status === 'invalid_key') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-red-700 dark:text-red-300">
+        <ShieldAlert className="size-3 shrink-0" />
+        <span>Invalid Key</span>
+      </span>
+    );
+  }
+  if (status === 'deprecated') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
+        <AlertCircle className="size-3 shrink-0" />
+        <span>Deprecated</span>
+      </span>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-red-700 dark:text-red-300">
+        <AlertCircle className="size-3 shrink-0" />
+        <span>Error</span>
+      </span>
+    );
+  }
   if (status === 'available') {
     return (
       <span className="inline-flex items-center gap-1 rounded border border-[var(--status-live)]/35 bg-[var(--status-live)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-live)]">
@@ -187,6 +218,7 @@ function ModelPickerPopoverImpl({
     useState<ProviderFilterKey>('all');
   const [showRoutingLog, setShowRoutingLog] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+  const [fetchingLive, setFetchingLive] = useState(false);
   const [statusNowMs, setStatusNowMs] = useState<number>(() => Date.now());
 
   const isOnline = useSyncExternalStore(
@@ -201,7 +233,9 @@ function ModelPickerPopoverImpl({
     compareModels,
     customModels,
     liveFetchedModels,
+    providerStatuses,
     connectedProviders,
+    demoPreviewMode,
     favoriteModels,
     recentModels,
     rateLimitedUntilByProvider,
@@ -210,6 +244,7 @@ function ModelPickerPopoverImpl({
     savedCompareLineups,
     mode,
     switchModelWithHandoff,
+    fetchLiveModels,
     setOrchestratorModel,
     setRoutingPolicy,
     clearRoutingLogs,
@@ -223,7 +258,9 @@ function ModelPickerPopoverImpl({
       compareModels: s.compareModels,
       customModels: s.customModels,
       liveFetchedModels: s.liveFetchedModels,
+      providerStatuses: s.providerStatuses,
       connectedProviders: s.connectedProviders,
+      demoPreviewMode: s.demoPreviewMode,
       favoriteModels: s.favoriteModels,
       recentModels: s.recentModels,
       rateLimitedUntilByProvider: s.rateLimitedUntilByProvider,
@@ -232,6 +269,7 @@ function ModelPickerPopoverImpl({
       savedCompareLineups: s.savedCompareLineups,
       mode: s.mode,
       switchModelWithHandoff: s.switchModelWithHandoff,
+      fetchLiveModels: s.fetchLiveModels,
       setOrchestratorModel: s.setOrchestratorModel,
       setRoutingPolicy: s.setRoutingPolicy,
       clearRoutingLogs: s.clearRoutingLogs,
@@ -279,7 +317,30 @@ function ModelPickerPopoverImpl({
     if (provider === 'custom') {
       return customModels.length > 0 ? 'available' : 'missing_key';
     }
+    const summary = providerStatuses?.[provider];
+    if (summary) return summary.status;
     return connectedProviders.includes(provider) ? 'available' : 'missing_key';
+  };
+
+  const getModelAvailability = (model: ModelDefinition) =>
+    resolveModelAvailabilityStatus({
+      model,
+      isOnline,
+      connectedProviders,
+      providerStatuses,
+      rateLimitedUntilByProvider,
+      liveFetchedModels,
+      customModels,
+      nowMs: statusNowMs,
+    });
+
+  const handleRefreshLive = async () => {
+    setFetchingLive(true);
+    try {
+      await fetchLiveModels(true);
+    } finally {
+      setFetchingLive(false);
+    }
   };
 
   const handlePopoverOpenChange = (open: boolean) => {
@@ -343,7 +404,10 @@ function ModelPickerPopoverImpl({
     const selected = model.id === currentModel.id;
     const isFav = (favoriteModels ?? []).includes(model.id);
     const caps = getCapabilityBadges(model);
-    const status = getProviderStatus(model.provider);
+    const availability = getModelAvailability(model);
+    const status = availability.status;
+    const isSelectable =
+      model.isAutoRoute || demoPreviewMode || status === 'available';
 
     return (
       <div
@@ -352,12 +416,22 @@ function ModelPickerPopoverImpl({
           'flex items-start gap-2 rounded-lg px-2 py-2 transition-colors',
           selected
             ? 'border border-[var(--border-strong)] bg-[var(--bg-subtle)]'
-            : 'border border-transparent hover:bg-[var(--bg-subtle)]/75'
+            : !isSelectable
+              ? 'border border-transparent opacity-60'
+              : 'border border-transparent hover:bg-[var(--bg-subtle)]/75'
         )}
       >
         <button
           type="button"
+          disabled={!isSelectable}
+          aria-disabled={!isSelectable}
+          title={
+            isSelectable
+              ? undefined
+              : `${availability.reason}. Configure in Settings or enable Demo Preview.`
+          }
           onClick={() => {
+            if (!isSelectable) return;
             void switchModelWithHandoff(model.id);
             if (
               model.modes.includes('studio') &&
@@ -367,7 +441,10 @@ function ModelPickerPopoverImpl({
             }
             setModelPopoverOpen(false);
           }}
-          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+          className={cn(
+            'flex min-w-0 flex-1 items-start gap-2.5 text-left',
+            !isSelectable && 'cursor-not-allowed'
+          )}
         >
           {model.isAutoRoute ? (
             <LoomaMark className="mt-0.5 size-4 shrink-0 text-[var(--text-primary)]" />
@@ -529,19 +606,23 @@ function ModelPickerPopoverImpl({
             {compareEligibleModels.map((model) => {
               const selected = compareModels.includes(model.id);
               const disabledAtCap = !selected && compareModels.length >= 4;
-              const status = getProviderStatus(model.provider);
+              const availability = getModelAvailability(model);
+              const status = availability.status;
+              const unavailable = !demoPreviewMode && status !== 'available' && !selected;
+              const isDisabled = disabledAtCap || unavailable;
               return (
                 <button
                   key={model.id}
                   type="button"
-                  disabled={disabledAtCap}
-                  aria-disabled={disabledAtCap}
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled}
+                  title={unavailable ? `${availability.reason}. Enable in Settings or Demo Preview.` : undefined}
                   onClick={() => toggleCompareModel(model.id)}
                   className={cn(
                     'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
                     selected
                       ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
-                      : disabledAtCap
+                      : isDisabled
                         ? 'cursor-not-allowed border border-transparent opacity-45'
                         : 'border border-transparent hover:bg-[var(--bg-subtle)]/70'
                   )}
@@ -643,15 +724,30 @@ function ModelPickerPopoverImpl({
       >
         {/* Search + Provider Filter Chips */}
         <div className="space-y-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-            <Input
-              value={modelSearch}
-              onChange={(e) => setModelSearch(e.target.value)}
-              placeholder="Search models, capabilities, pricing, or providers..."
-              aria-label="Search models"
-              className="h-8 border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-8 text-xs shadow-none"
-            />
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <Input
+                value={modelSearch}
+                onChange={(e) => setModelSearch(e.target.value)}
+                placeholder="Search models, capabilities, pricing, or providers..."
+                aria-label="Search models"
+                className="h-8 border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-8 text-xs shadow-none"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={fetchingLive}
+              onClick={() => void handleRefreshLive()}
+              title="Fetch Live Models (bypass 5m cache)"
+              aria-label="Fetch Live Models"
+              className="h-8 gap-1 border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] shadow-none"
+            >
+              <RefreshCw className={cn('size-3', fetchingLive && 'animate-spin')} />
+              <span>Live</span>
+            </Button>
           </div>
 
           <div

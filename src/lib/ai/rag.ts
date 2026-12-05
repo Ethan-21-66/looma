@@ -9,7 +9,26 @@ import {
 import { resolveProviderApiKey } from './router';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+export const DEFAULT_MAX_PDF_PAGES = 80;
+export const DEFAULT_MAX_PDF_EXTRACTED_CHARS = 250_000;
 export const EMBEDDING_DIMENSIONS = 768;
+
+export function getPdfExtractionLimits(): { maxPages: number; maxChars: number } {
+  const envPages = Number(process.env.LOOMA_MAX_PDF_PAGES ?? DEFAULT_MAX_PDF_PAGES);
+  const envChars = Number(
+    process.env.LOOMA_MAX_PDF_EXTRACTED_CHARS ?? DEFAULT_MAX_PDF_EXTRACTED_CHARS
+  );
+  return {
+    maxPages:
+      Number.isFinite(envPages) && envPages > 0
+        ? Math.min(500, Math.round(envPages))
+        : DEFAULT_MAX_PDF_PAGES,
+    maxChars:
+      Number.isFinite(envChars) && envChars > 0
+        ? Math.min(2_000_000, Math.round(envChars))
+        : DEFAULT_MAX_PDF_EXTRACTED_CHARS,
+  };
+}
 export const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -180,10 +199,23 @@ export async function extractTextFromUpload(params: {
   mimeType: string;
 }): Promise<string> {
   if (params.mimeType === 'application/pdf') {
+    const { maxPages, maxChars } = getPdfExtractionLimits();
     const pdf = await getDocumentProxy(new Uint8Array(params.bytes));
     try {
-      const { text } = await extractText(pdf, { mergePages: true });
-      return text.trim();
+      const { text } = await extractText(pdf, { mergePages: false });
+      const pages = Array.isArray(text) ? text : [String(text ?? '')];
+      const totalPages = pages.length;
+      const slicedPages = pages.slice(0, maxPages);
+      let combined = slicedPages.join('\n\n').trim();
+      const pageTruncated = totalPages > maxPages;
+      const charTruncated = combined.length > maxChars;
+      if (charTruncated) {
+        combined = combined.slice(0, maxChars).trim();
+      }
+      if (pageTruncated || charTruncated) {
+        combined = `${combined}\n\n[Truncated PDF extraction: processed ${slicedPages.length}/${totalPages} pages, ${combined.length} chars cap ${maxChars}]`;
+      }
+      return combined;
     } finally {
       await pdf.loadingTask.destroy();
     }

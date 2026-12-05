@@ -17,15 +17,25 @@ describe('Tavily Web Grounding', () => {
     process.env = originalEnv;
   });
 
-  it('falls back cleanly to mock citations when TAVILY_API_KEY is unset or placeholder', async () => {
+  it('returns honest KEY_MISSING error when TAVILY_API_KEY is unset or placeholder unless demoPreviewMode is enabled', async () => {
     process.env.TAVILY_API_KEY = 'tvly-...';
-    const result = await searchWebWithTavily({
+    const liveAttempt = await searchWebWithTavily({
       query: 'Next.js 16 proxy.ts',
     });
 
-    expect(result.source).toBe('mock');
-    expect(result.citations.length).toBeGreaterThan(0);
-    expect(result.citations[0].url).toContain('https://');
+    expect(liveAttempt.ok).toBe(false);
+    expect(liveAttempt.source).toBe('error');
+    expect(liveAttempt.errorCode).toBe('KEY_MISSING');
+    expect(liveAttempt.citations).toEqual([]);
+
+    const demoAttempt = await searchWebWithTavily({
+      query: 'Next.js 16 proxy.ts',
+      demoPreviewMode: true,
+    });
+    expect(demoAttempt.ok).toBe(true);
+    expect(demoAttempt.source).toBe('demo_preview');
+    expect(demoAttempt.citations.length).toBeGreaterThan(0);
+    expect(demoAttempt.citations[0].url).toContain('https://');
   });
 
   it('formats citations into <web_search_results> system context', () => {

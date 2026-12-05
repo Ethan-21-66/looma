@@ -13,6 +13,9 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
   test('loads workspace, supports Demo Preview Mode chat + Living Canvas + keyboard navigation + WCAG AA audit', async ({
     page,
   }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
@@ -26,12 +29,18 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
       })
       .catch(() => {});
 
+    // Verify Voice Dictation control reflects real browser Web Speech API capability
+    const voiceBtn = page.getByRole('button', {
+      name: /Start voice dictation|Voice input not supported in this browser/i,
+    });
+    await expect(voiceBtn).toBeVisible();
+
     // Skip to content link reachable on Tab
     await page.keyboard.press('Tab');
     const skipLink = page.locator('a[href="#main-content"]');
     await expect(skipLink).toBeVisible();
 
-    // Enable Demo Preview Mode cleanly (via SetupChecklist toggle visible at 1440px, or TopBar)
+    // Toggle Demo Preview Mode on cleanly (verified state change in SetupChecklist / TopBar)
     const demoToggle = page.getByRole('button', { name: /Demo Preview/i }).first();
     await demoToggle.waitFor({ state: 'visible' });
     await demoToggle.click();
@@ -48,12 +57,12 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
       `Home A11y violations: ${JSON.stringify(criticalOrSerious.map((v) => v.id))}`
     ).toEqual([]);
 
-    // Send a prompt in Demo Preview Mode and verify streaming completes cleanly
+    // Send a prompt while signed out -> verifies fail-closed 401 + honest "Sign in required" banner (zero client simulation)
     const composer = page.getByRole('textbox', { name: 'Prompt composer' });
     await composer.fill('Build a compact release readiness checklist widget');
     await composer.press('Enter');
 
-    await expect(page.getByText(/Received your prompt:/i)).toBeVisible({
+    await expect(page.getByText(/Sign in required/i).first()).toBeVisible({
       timeout: 15_000,
     });
 
@@ -82,11 +91,16 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
     await page.getByRole('button', { name: 'Compare', exact: true }).click();
     await page.locator('[data-tour="model-picker"]').click();
     await expect(page.getByText(/Pick up to 4/i)).toBeVisible();
+
+    expect(pageErrors, `Uncaught pageerrors on desktop chat: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
-  test('verifies Kling Studio async queue UI, Settings 7 tabs + Test Key + AES note + Axe audit', async ({
+  test('verifies Kling Studio async queue UI, Settings 7 tabs + Test Key + Privacy tab + Axe audit', async ({
     page,
   }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.goto('/studio');
 
@@ -122,8 +136,13 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
       page.getByRole('tab', { name: 'Data & Privacy' })
     ).toBeVisible();
 
+    await page.getByRole('tab', { name: 'Data & Privacy' }).click();
+    await expect(
+      page.getByText(/Privacy Mode \(Zero Saved History\)/i)
+    ).toBeVisible();
+
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, 'desktop-settings-keys.png'),
+      path: path.join(SCREENSHOT_DIR, 'desktop-settings-privacy.png'),
       fullPage: false,
     });
 
@@ -135,15 +154,36 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
         (v) => v.impact === 'critical' || v.impact === 'serious'
       )
     ).toEqual([]);
+
+    expect(pageErrors, `Uncaught pageerrors on studio/settings: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
-  test('checks responsive layouts at 1024px and 390px mobile bottom bar + bottom Canvas sheet', async ({
+  test('checks responsive layouts at 1024px and 390px mobile bottom bar + bottom Canvas sheet + disabled Voice fallback', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      try {
+        delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+        delete (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+      } catch {
+        // Ignore non-configurable browser properties
+      }
+    });
+
     // 1024px desktop boundary
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto('/');
     await expect(page.getByRole('main')).toBeVisible();
+
+    const unsupportedVoiceBtn = page.getByRole('button', {
+      name: 'Voice input not supported in this browser',
+    });
+    await expect(unsupportedVoiceBtn).toBeVisible();
+    await expect(unsupportedVoiceBtn).toBeDisabled();
+    await expect(unsupportedVoiceBtn).toHaveAttribute(
+      'title',
+      'Voice input not supported in this browser'
+    );
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'tablet-1024-workspace.png'),
       fullPage: false,
@@ -158,9 +198,19 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
     });
     await expect(mobileNav).toBeVisible();
 
+    // Dismiss first-visit FeatureTour if open so mobile nav is unobstructed
+    const mobileTourDialog = page.locator('[aria-labelledby="feature-tour-title"]');
+    await mobileTourDialog
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(async () => {
+        await page.getByRole('button', { name: 'Skip Tour' }).first().click();
+        await expect(mobileTourDialog).toBeHidden();
+      })
+      .catch(() => {});
+
     // Open Canvas from Mobile Bottom Nav and confirm bottom sheet behavior
     await mobileNav.getByRole('button', { name: 'Canvas' }).click();
-    const sheet = page.getByRole('dialog');
+    const sheet = page.getByRole('dialog', { name: 'Living Canvas' });
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute('data-side', 'bottom');
 

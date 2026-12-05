@@ -85,6 +85,24 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
 
   const handleCopyShareLink = async () => {
     if (!exportText) return;
+    try {
+      const res = await fetch('/api/artifacts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artifactId: artifact.id, shareEnabled: true }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { shareToken?: string | null };
+        if (data.shareToken) {
+          const shareUrl = `${window.location.origin}/?sharedArtifact=${encodeURIComponent(data.shareToken)}`;
+          await navigator.clipboard.writeText(shareUrl);
+          toast.success('Copied server-backed artifact share link');
+          return;
+        }
+      }
+    } catch {
+      // Fallback to URL-encoded snapshot below if offline
+    }
     const payload = JSON.stringify({
       title: artifact.title,
       artifactType: artifact.artifactType,

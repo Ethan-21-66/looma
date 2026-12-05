@@ -51,7 +51,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ThreadMode } from '@/types/database';
 import { ModelPickerPopover } from './ModelPickerPopover';
 
@@ -94,7 +94,11 @@ function ThemeToggleButton() {
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            onClick={() => {
+              const nextTheme = isDark ? 'light' : 'dark';
+              setTheme(nextTheme);
+              syncThemePreference(nextTheme);
+            }}
             aria-pressed={isDark}
             aria-label="Toggle theme"
             title={label}

@@ -1,27 +1,12 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { ApiKeyProviderSchema, SaveKeySchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
   deleteUserApiKey,
   listUserApiKeySummaries,
   upsertUserApiKey,
 } from '@/lib/db/queries';
-import { checkRateLimitAsync } from '@/lib/security/rate-limit';
-
-const ProviderEnum = z.enum([
-  'gemini',
-  'openrouter',
-  'openai',
-  'anthropic',
-  'kling',
-  'tavily',
-]);
-
-const SaveKeySchema = z.object({
-  provider: ProviderEnum,
-  apiKey: z.string().trim().min(8, 'API key is too short').max(500),
-});
 
 function validateProviderKeyPrefix(provider: string, apiKey: string): boolean {
   if (apiKey.endsWith('...')) return false;
@@ -43,127 +28,109 @@ function validateProviderKeyPrefix(provider: string, apiKey: string): boolean {
   }
 }
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
-    maxRequestsPerWindow: 30,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Too many API key updates. Please wait briefly.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req, { bucket: 'keys' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  const keys = await listUserApiKeySummaries(userId ?? 'local-dev-user');
-  return NextResponse.json({ ok: true, keys });
+  const keys = await listUserApiKeySummaries(ctx.userId);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, keys }),
+    ctx.requestId
+  );
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJsonResult] = await Promise.all([
-    auth(),
+  const [ctx, rawJsonResult] = await Promise.all([
+    requireApiContext(req, { bucket: 'keys' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
-    maxRequestsPerWindow: 30,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Too many API key updates. Please wait briefly.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   if (!rawJsonResult.ok) {
-    return NextResponse.json(
-      { error: 'Invalid BYOK key payload', details: 'Invalid JSON body' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid BYOK key payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  let body;
-  try {
-    body = SaveKeySchema.parse(rawJsonResult.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid BYOK key payload',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsed = SaveKeySchema.safeParse(rawJsonResult.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid BYOK key payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+  const body = parsed.data;
 
   if (!validateProviderKeyPrefix(body.provider, body.apiKey)) {
-    return NextResponse.json(
-      { error: `Key format appears invalid for ${body.provider}.` },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'KEY_INVALID',
+      provider: body.provider,
+      message: `Key format appears invalid for ${body.provider}.`,
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   try {
     const summary = await upsertUserApiKey({
-      userId: userId ?? 'local-dev-user',
+      userId: ctx.userId,
       provider: body.provider,
       rawKey: body.apiKey,
     });
-    return NextResponse.json({ ok: true, key: summary }, { status: 201 });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Failed to encrypt API key',
-      },
-      { status: 500 }
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, key: summary }, { status: 201 }),
+      ctx.requestId
     );
+  } catch (err) {
+    return jsonErrorResponse({
+      code: 'UPSTREAM_5XX',
+      message: err instanceof Error ? err.message : 'Failed to encrypt API key',
+      retryable: false,
+      status: 500,
+      requestId: ctx.requestId,
+    });
   }
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:keys`, {
-    maxRequestsPerWindow: 30,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Too many API key updates. Please wait briefly.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+  const ctx = await requireApiContext(req, { bucket: 'keys' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   const url = new URL(req.url);
   const providerRaw = url.searchParams.get('provider');
-  const parsed = ProviderEnum.safeParse(providerRaw);
+  const parsed = ApiKeyProviderSchema.safeParse(providerRaw);
 
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Invalid provider' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid provider',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  await deleteUserApiKey(userId ?? 'local-dev-user', parsed.data);
-  return NextResponse.json({ ok: true, provider: parsed.data });
+  await deleteUserApiKey(ctx.userId, parsed.data);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, provider: parsed.data }),
+    ctx.requestId
+  );
 }

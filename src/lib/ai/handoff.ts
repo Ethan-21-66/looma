@@ -113,6 +113,7 @@ export async function generateHandoffLedger(params: {
   previousLedger?: HandoffLedger | null;
   orchestratorModelId?: string | null;
   userId?: string | null;
+  abortSignal?: AbortSignal;
 }): Promise<HandoffLedger> {
   if (params.messages.length === 0) {
     return buildDeterministicHandoffLedger({
@@ -147,6 +148,7 @@ export async function generateHandoffLedger(params: {
         .filter(Boolean)
         .join('\n\n'),
       maxOutputTokens: 900,
+      abortSignal: params.abortSignal,
     });
 
     if (!result) {

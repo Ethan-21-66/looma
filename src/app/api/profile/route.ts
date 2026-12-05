@@ -1,64 +1,97 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { PatchProfileSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
+  deleteAllUserWorkspaceData,
   getUserProfilePreferences,
   updateUserProfilePreferences,
 } from '@/lib/db/queries';
+import { logger } from '@/lib/telemetry/logger';
 
-const PatchProfileSchema = z.object({
-  defaultModel: z.string().min(1).optional(),
-  orchestratorModel: z.string().min(1).optional(),
-});
-
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const prefs = await getUserProfilePreferences(effectiveUserId);
+  const prefs = await getUserProfilePreferences(ctx.userId);
 
-  return NextResponse.json(prefs, {
-    headers: {
-      'Cache-Control': 'private, max-age=15, stale-while-revalidate=30',
-    },
-  });
+  return withRequestIdHeader(
+    NextResponse.json(prefs, {
+      headers: {
+        'Cache-Control': 'private, max-age=15, stale-while-revalidate=30',
+      },
+    }),
+    ctx.requestId
+  );
 }
 
 export async function PATCH(req: Request) {
-  const [{ userId }, rawJsonResult] = await Promise.all([
-    auth(),
+  const [ctx, rawJsonResult] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   if (!rawJsonResult.ok) {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const parsed = PatchProfileSchema.safeParse(rawJsonResult.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid profile settings payload', details: parsed.error.issues },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid profile settings payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  const effectiveUserId = userId ?? 'local-dev-user';
   const updated = await updateUserProfilePreferences({
-    userId: effectiveUserId,
+    userId: ctx.userId,
     defaultModel: parsed.data.defaultModel,
     orchestratorModel: parsed.data.orchestratorModel,
+    privacyMode: parsed.data.privacyMode,
+    routingPolicy: parsed.data.routingPolicy,
+    budgetCapUsd: parsed.data.budgetCapUsd,
+    dailyBudgetCapUsd: parsed.data.dailyBudgetCapUsd,
+    onboardingCompleted: parsed.data.onboardingCompleted,
+    ambientMotion: parsed.data.ambientMotion,
+    reducedMotionOverride: parsed.data.reducedMotionOverride,
+    themePreference: parsed.data.themePreference,
   });
 
-  return NextResponse.json(updated);
+  return withRequestIdHeader(NextResponse.json(updated), ctx.requestId);
+}
+
+export async function DELETE(req: Request) {
+  const ctx = await requireApiContext(req, { bucket: 'default' });
+  if (!ctx.ok) {
+    return ctx.response;
+  }
+
+  await deleteAllUserWorkspaceData(ctx.userId);
+  logger.info('profile.workspace_data_deleted', {
+    requestId: ctx.requestId,
+    userId: ctx.userId,
+  });
+
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true }),
+    ctx.requestId
+  );
 }

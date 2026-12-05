@@ -1,38 +1,69 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import { searchWebWithTavily } from '@/lib/ai/tavily';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { SearchRequestSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 
-const SearchRequestSchema = z.object({
-  query: z.string().min(1).max(500),
-  maxResults: z.number().int().min(1).max(10).optional(),
-});
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'search' }),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
+
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  let body;
-  try {
-    body = SearchRequestSchema.parse(await req.json());
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid search request',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  if (!rawJson.ok) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
+  }
+
+  const parsed = SearchRequestSchema.safeParse(rawJson.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid search request',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const result = await searchWebWithTavily({
-    query: body.query,
-    userId: userId ?? 'local-dev-user',
-    maxResults: body.maxResults,
+    query: parsed.data.query,
+    userId: ctx.userId,
+    maxResults: parsed.data.maxResults,
+    demoPreviewMode: parsed.data.demoPreviewMode,
   });
 
-  return NextResponse.json(result);
+  if (!result.ok) {
+    const code = result.errorCode ?? 'UPSTREAM_5XX';
+    const status =
+      code === 'KEY_MISSING' || code === 'VALIDATION'
+        ? 400
+        : code === 'TIMEOUT'
+          ? 504
+          : 502;
+    return jsonErrorResponse({
+      code,
+      message: result.errorMessage ?? 'Web search failed.',
+      retryable: code === 'TIMEOUT' || code === 'UPSTREAM_5XX',
+      provider: 'tavily',
+      status,
+      requestId: ctx.requestId,
+    });
+  }
+
+  return withRequestIdHeader(NextResponse.json(result), ctx.requestId);
 }

@@ -1,248 +1,265 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { isRetiredModelId, MODEL_CATALOG } from '@/lib/ai/registry';
+import { getProviderAdapter } from '@/lib/ai/adapters';
+import { hasKlingServerCredentials } from '@/lib/ai/kling';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { normalizeProviderError, withRequestIdHeader } from '@/lib/api/errors';
 import { isUsableKey, resolveProviderApiKey } from '@/lib/ai/router';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import {
+  getDecryptedUserApiKey,
+  listCustomProvidersWithModels,
+  listUserApiKeySummaries,
+} from '@/lib/db/queries';
 import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
-import type { LiveFetchedModel } from '@/types/ai';
+import {
+  LIVE_MODELS_SWR_TTL_MS,
+  type LiveDiscoveryCacheEntry,
+  liveModelsCache,
+} from '@/lib/server/runtime-cache';
+import { scheduleAfter } from '@/lib/telemetry/tracer';
+import type { LiveFetchedModel, ProviderStatusSummary } from '@/types/ai';
 
-function isChatOpenAiSlug(id: string): boolean {
-  if (!id || isRetiredModelId(id)) return false;
-  if (
-    /embedding|tts|whisper|dall-e|moderation|realtime|transcribe|audio|search|image/i.test(
-      id
-    )
-  ) {
-    return false;
-  }
-  return /^(gpt-|o1|o3|o4|chatgpt-)/i.test(id);
-}
+export const maxDuration = 60;
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
+const DISCOVERY_PROVIDERS = [
+  'gemini',
+  'openai',
+  'anthropic',
+  'openrouter',
+  'groq',
+  'mistral',
+  'cohere',
+] as const;
 
-  const [geminiKey, openaiKey, anthropicKey, openrouterKey] = await Promise.all([
-    resolveProviderApiKey('gemini', effectiveUserId),
-    resolveProviderApiKey('openai', effectiveUserId),
-    resolveProviderApiKey('anthropic', effectiveUserId),
-    resolveProviderApiKey('openrouter', effectiveUserId),
+type DiscoveryProvider = (typeof DISCOVERY_PROVIDERS)[number];
+
+async function runLiveDiscovery(params: {
+  userId: string;
+  requestId: string;
+}): Promise<LiveDiscoveryCacheEntry> {
+  const [
+    geminiKey,
+    openaiKey,
+    anthropicKey,
+    openrouterKey,
+    groqKey,
+    mistralKey,
+    cohereKey,
+    customProviders,
+    byokTavily,
+    byokKling,
+  ] = await Promise.all([
+    resolveProviderApiKey('gemini', params.userId),
+    resolveProviderApiKey('openai', params.userId),
+    resolveProviderApiKey('anthropic', params.userId),
+    resolveProviderApiKey('openrouter', params.userId),
+    resolveProviderApiKey('groq', params.userId),
+    resolveProviderApiKey('mistral', params.userId),
+    resolveProviderApiKey('cohere', params.userId),
+    listCustomProvidersWithModels(params.userId),
+    getDecryptedUserApiKey(params.userId, 'tavily'),
+    getDecryptedUserApiKey(params.userId, 'kling'),
   ]);
+
+  const resolvedKeys: Record<DiscoveryProvider, { apiKey: string } | null> = {
+    gemini: geminiKey && isUsableKey(geminiKey.apiKey) ? geminiKey : null,
+    openai: openaiKey && isUsableKey(openaiKey.apiKey) ? openaiKey : null,
+    anthropic:
+      anthropicKey && isUsableKey(anthropicKey.apiKey) ? anthropicKey : null,
+    openrouter:
+      openrouterKey && isUsableKey(openrouterKey.apiKey) ? openrouterKey : null,
+    groq: groqKey && isUsableKey(groqKey.apiKey) ? groqKey : null,
+    mistral: mistralKey && isUsableKey(mistralKey.apiKey) ? mistralKey : null,
+    cohere: cohereKey && isUsableKey(cohereKey.apiKey) ? cohereKey : null,
+  };
 
   const models: LiveFetchedModel[] = [];
   const errors: string[] = [];
+  const providerStatuses: Record<string, ProviderStatusSummary> = {};
+  const checkedAt = new Date().toISOString();
 
-  await Promise.all([
-    geminiKey && isUsableKey(geminiKey.apiKey)
-      ? (async () => {
-          try {
-            const res = await fetch(
-              'https://generativelanguage.googleapis.com/v1beta/models',
-              {
-                headers: { 'x-goog-api-key': geminiKey.apiKey },
-                signal: AbortSignal.timeout(8000),
-              }
-            );
-            if (!res.ok) {
-              errors.push(`Gemini models API returned HTTP ${res.status}`);
-              return;
-            }
-            const json = (await res.json()) as {
-              models?: Array<{
-                name?: string;
-                displayName?: string;
-                inputTokenLimit?: number;
-                supportedGenerationMethods?: string[];
-              }>;
-            };
-            for (const item of json.models ?? []) {
-              const id = (item.name ?? '').replace(/^models\//, '');
-              const supportsChat = item.supportedGenerationMethods?.includes(
-                'generateContent'
-              );
-              if (
-                !id ||
-                !supportsChat ||
-                isRetiredModelId(id) ||
-                id.includes('embedding') ||
-                id.includes('aqa') ||
-                id.includes('imagen') ||
-                id.includes('veo')
-              ) {
-                continue;
-              }
-              models.push({
-                id,
-                name: item.displayName || id,
-                provider: 'gemini',
-                contextWindow: item.inputTokenLimit ?? 1_000_000,
-              });
-            }
-          } catch (err) {
-            errors.push(
-              `Gemini fetch failed: ${err instanceof Error ? err.message : 'network error'}`
-            );
-          }
-        })()
-      : Promise.resolve(),
+  await Promise.all(
+    DISCOVERY_PROVIDERS.map(async (provider) => {
+      const key = resolvedKeys[provider];
+      if (!key) {
+        providerStatuses[provider] = {
+          provider,
+          status: 'missing_key',
+          liveModelsCount: 0,
+          verifiedModelIds: [],
+          checkedAt,
+        };
+        return;
+      }
 
-    openaiKey && isUsableKey(openaiKey.apiKey)
-      ? (async () => {
-          try {
-            const res = await fetch('https://api.openai.com/v1/models', {
-              headers: {
-                Authorization: `Bearer ${openaiKey.apiKey}`,
-              },
-              signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) {
-              errors.push(`OpenAI models API returned HTTP ${res.status}`);
-              return;
-            }
-            const json = (await res.json()) as {
-              data?: Array<{ id?: string }>;
-            };
-            for (const item of json.data ?? []) {
-              const id = item.id ?? '';
-              if (!isChatOpenAiSlug(id)) continue;
-              models.push({
-                id,
-                name: id,
-                provider: 'openai',
-                contextWindow: id.includes('gpt-6') ? 400_000 : 128_000,
-              });
-            }
-          } catch (err) {
-            errors.push(
-              `OpenAI fetch failed: ${err instanceof Error ? err.message : 'network error'}`
-            );
-          }
-        })()
-      : Promise.resolve(),
-
-    anthropicKey && isUsableKey(anthropicKey.apiKey)
-      ? (async () => {
-          try {
-            const res = await fetch('https://api.anthropic.com/v1/models', {
-              headers: {
-                'x-api-key': anthropicKey.apiKey,
-                'anthropic-version': '2023-06-01',
-              },
-              signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) {
-              errors.push(`Anthropic models API returned HTTP ${res.status}`);
-              return;
-            }
-            const json = (await res.json()) as {
-              data?: Array<{
-                id?: string;
-                display_name?: string;
-              }>;
-            };
-            for (const item of json.data ?? []) {
-              const id = item.id ?? '';
-              if (!id || isRetiredModelId(id)) continue;
-              models.push({
-                id,
-                name: item.display_name || id,
-                provider: 'anthropic',
-                contextWindow: 200_000,
-              });
-            }
-          } catch (err) {
-            errors.push(
-              `Anthropic fetch failed: ${err instanceof Error ? err.message : 'network error'}`
-            );
-          }
-        })()
-      : Promise.resolve(),
-
-    openrouterKey && isUsableKey(openrouterKey.apiKey)
-      ? (async () => {
-          try {
-            const res = await fetch('https://openrouter.ai/api/v1/models', {
-              headers: {
-                Authorization: `Bearer ${openrouterKey.apiKey}`,
-              },
-              signal: AbortSignal.timeout(8000),
-            });
-            if (!res.ok) {
-              errors.push(`OpenRouter models API returned HTTP ${res.status}`);
-              return;
-            }
-            const json = (await res.json()) as {
-              data?: Array<{
-                id?: string;
-                name?: string;
-                context_length?: number;
-              }>;
-            };
-            for (const item of (json.data ?? []).slice(0, 25)) {
-              const id = item.id ?? '';
-              if (!id || isRetiredModelId(id)) continue;
-              models.push({
-                id,
-                name: item.name || id,
-                provider: 'openrouter',
-                contextWindow: item.context_length ?? 128_000,
-              });
-            }
-          } catch (err) {
-            errors.push(
-              `OpenRouter fetch failed: ${err instanceof Error ? err.message : 'network error'}`
-            );
-          }
-        })()
-      : Promise.resolve(),
-  ]);
-
-  const hasLiveKeys = Boolean(
-    (geminiKey && isUsableKey(geminiKey.apiKey)) ||
-      (openaiKey && isUsableKey(openaiKey.apiKey)) ||
-      (anthropicKey && isUsableKey(anthropicKey.apiKey)) ||
-      (openrouterKey && isUsableKey(openrouterKey.apiKey))
+      try {
+        const fetched = await getProviderAdapter(provider).listModels({
+          apiKey: key.apiKey,
+        });
+        models.push(...fetched);
+        providerStatuses[provider] = {
+          provider,
+          status: 'available',
+          liveModelsCount: fetched.length,
+          verifiedModelIds: fetched.map((m) => m.id),
+          checkedAt,
+        };
+      } catch (err) {
+        const normalized = normalizeProviderError(err, {
+          provider,
+          requestId: params.requestId,
+        });
+        const status =
+          normalized.code === 'KEY_INVALID'
+            ? 'invalid_key'
+            : normalized.code === 'RATE_LIMITED' || normalized.code === 'QUOTA_EXCEEDED'
+              ? 'rate_limited'
+              : 'error';
+        errors.push(`${provider}: ${normalized.message}`);
+        providerStatuses[provider] = {
+          provider,
+          status,
+          liveModelsCount: 0,
+          verifiedModelIds: [],
+          error: normalized.message,
+          checkedAt,
+        };
+      }
+    })
   );
 
-  // Deduplicate keeping first seen entry per id
+  // Add non-chat provider readiness summaries cleanly
+  const enabledCustom = customProviders.flatMap((p) => p.models).filter((m) => m.isEnabled);
+  providerStatuses.custom = {
+    provider: 'custom',
+    status: enabledCustom.length > 0 ? 'available' : 'missing_key',
+    liveModelsCount: enabledCustom.length,
+    verifiedModelIds: enabledCustom.map((m) => m.id),
+    checkedAt,
+  };
+
+  const hasKling = hasKlingServerCredentials(byokKling);
+  providerStatuses.kling = {
+    provider: 'kling',
+    status: hasKling ? 'available' : 'missing_key',
+    liveModelsCount: hasKling ? 1 : 0,
+    verifiedModelIds: hasKling ? ['kling-v1.6'] : [],
+    checkedAt,
+  };
+  void byokTavily;
+
   const deduped = new Map<string, LiveFetchedModel>();
   for (const m of models) {
-    if (!deduped.has(m.id)) {
-      deduped.set(m.id, m);
+    if (!deduped.has(`${m.provider}:${m.id}`)) {
+      deduped.set(`${m.provider}:${m.id}`, m);
     }
   }
 
-  if (deduped.size === 0 && !hasLiveKeys) {
-    for (const m of MODEL_CATALOG.filter(
-      (item) =>
-        !item.isAutoRoute &&
-        (item.provider === 'gemini' ||
-          item.provider === 'openai' ||
-          item.provider === 'anthropic' ||
-          item.provider === 'openrouter')
-    )) {
-      deduped.set(m.id, {
-        id: m.id,
-        name: m.name,
-        provider: m.provider as LiveFetchedModel['provider'],
-        contextWindow: m.contextWindow,
+  const hasLiveKeys = DISCOVERY_PROVIDERS.some((p) => Boolean(resolvedKeys[p]));
+
+  return {
+    models: Array.from(deduped.values()),
+    liveKeyUsed: hasLiveKeys,
+    errors: errors.map((msg) => scrubSensitiveString(msg)),
+    providerStatuses,
+    fetchedAt: checkedAt,
+    expiresAtMs: Date.now() + LIVE_MODELS_SWR_TTL_MS,
+  };
+}
+
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
+  }
+
+  const url = req ? new URL(req.url) : null;
+  const forceRefresh =
+    url?.searchParams.get('refresh') === '1' ||
+    url?.searchParams.get('bypassCache') === '1';
+
+  const keySummaries = await listUserApiKeySummaries(ctx.userId);
+  const envFingerprint = DISCOVERY_PROVIDERS.map((p) => {
+    const hasEnv = Boolean(
+      p === 'gemini'
+        ? isUsableKey(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY)
+        : p === 'openai'
+          ? isUsableKey(process.env.OPENAI_API_KEY)
+          : p === 'anthropic'
+            ? isUsableKey(process.env.ANTHROPIC_API_KEY)
+            : p === 'openrouter'
+              ? isUsableKey(process.env.OPENROUTER_API_KEY)
+              : p === 'groq'
+                ? isUsableKey(process.env.GROQ_API_KEY)
+                : p === 'mistral'
+                  ? isUsableKey(process.env.MISTRAL_API_KEY)
+                  : isUsableKey(process.env.COHERE_API_KEY)
+    );
+    const byok = keySummaries.find((k) => k.provider === p);
+    return `${p}:${hasEnv ? 'e' : '0'}:${byok?.keyVersion ?? 0}:${byok?.updatedAt ?? ''}`;
+  }).join('|');
+  const cacheKey = `${ctx.userId}:${envFingerprint}`;
+
+  const cached = !forceRefresh ? liveModelsCache.get(cacheKey) : undefined;
+  const now = Date.now();
+
+  if (cached) {
+    const isFresh = now < cached.expiresAtMs;
+    if (!isFresh) {
+      scheduleAfter(async () => {
+        const refreshed = await runLiveDiscovery({
+          userId: ctx.userId,
+          requestId: ctx.requestId,
+        });
+        liveModelsCache.set(cacheKey, refreshed);
       });
     }
+
+    return withRequestIdHeader(
+      NextResponse.json(
+        {
+          models: cached.models,
+          liveKeyUsed: cached.liveKeyUsed,
+          errors: cached.errors,
+          providerStatuses: cached.providerStatuses,
+          fetchedAt: cached.fetchedAt,
+          cacheHit: true,
+          stale: !isFresh,
+        },
+        {
+          headers: {
+            'Cache-Control': 'private, max-age=60, stale-while-revalidate=240',
+          },
+        }
+      ),
+      ctx.requestId
+    );
   }
 
-  return NextResponse.json(
-    {
-      models: Array.from(deduped.values()),
-      liveKeyUsed: hasLiveKeys,
-      errors: errors.map((msg) => scrubSensitiveString(msg)),
-    },
-    {
-      headers: {
-        'Cache-Control': 'no-store',
+  const fresh = await runLiveDiscovery({
+    userId: ctx.userId,
+    requestId: ctx.requestId,
+  });
+  liveModelsCache.set(cacheKey, fresh);
+
+  return withRequestIdHeader(
+    NextResponse.json(
+      {
+        models: fresh.models,
+        liveKeyUsed: fresh.liveKeyUsed,
+        errors: fresh.errors,
+        providerStatuses: fresh.providerStatuses,
+        fetchedAt: fresh.fetchedAt,
+        cacheHit: false,
+        stale: false,
       },
-    }
+      {
+        headers: {
+          'Cache-Control': forceRefresh
+            ? 'no-store'
+            : 'private, max-age=60, stale-while-revalidate=240',
+        },
+      }
+    ),
+    ctx.requestId
   );
 }

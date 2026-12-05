@@ -196,6 +196,30 @@ export function ThreadStage({ threadId }: { threadId: string }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={async () => {
+                    try {
+                      const res = await fetch('/api/threads/share', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          threadId,
+                          enabled: true,
+                          includeAttachments: false,
+                        }),
+                      });
+                      if (res.ok) {
+                        const data = (await res.json()) as {
+                          shareToken?: string | null;
+                        };
+                        if (data.shareToken) {
+                          const tokenUrl = `${window.location.origin}/share?token=${encodeURIComponent(data.shareToken)}`;
+                          await navigator.clipboard.writeText(tokenUrl);
+                          toast.success('Copied server-backed thread share link');
+                          return;
+                        }
+                      }
+                    } catch {
+                      // Fall back to read-only URL snapshot if thread is unsaved locally
+                    }
                     const encoded = encodeThreadSharePayload({
                       title: currentThread?.title ?? `Thread ${threadId}`,
                       messages: threadMessages,

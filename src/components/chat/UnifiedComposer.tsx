@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -143,24 +144,11 @@ interface SpeechRecognitionInstanceLike {
 type SpeechRecognitionConstructor = new () => SpeechRecognitionInstanceLike;
 
 const MENTION_ALIASES: Record<string, string> = {
-  claude: 'claude-sonnet-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
-  haiku: 'claude-haiku-5-5',
   gemini: 'gemini-4-hydrogen',
   hydrogen: 'gemini-4-hydrogen',
-  neon: 'gemini-4-neon',
-  carbon: 'gemini-4-carbon',
-  flash: 'gemini-3.8-flash',
+  flash: 'gemini-3.5-flash',
   lite: 'gemini-3.5-flash-lite',
-  gpt: 'gpt-6.2-sol',
-  sol: 'gpt-6.2-sol',
-  astra: 'gpt-6.2-astra',
-  terra: 'gpt-6.1-terra',
-  luna: 'gpt-6-luna',
-  deepseek: 'deepseek/deepseek-r1',
-  llama: 'meta-llama/llama-3.3-70b-instruct',
-  mistral: 'mistralai/mistral-large',
+  auto: 'auto',
 };
 
 export function resolveMentionModelOverride(
@@ -208,6 +196,8 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+const emptySubscribe = () => () => {};
+
 export function UnifiedComposerSkeleton() {
   return (
     <div
@@ -232,19 +222,6 @@ export function UnifiedComposerSkeleton() {
       </div>
     </div>
   );
-}
-
-export function enhancePromptText(raw: string): string {
-  const clean = raw.trim();
-  if (!clean) return raw;
-  if (clean.includes('**Objective:**') && clean.includes('**Output Format:**')) {
-    return clean;
-  }
-  return [
-    `**Objective:** ${clean}`,
-    `**Constraints:** Prioritize concrete, accurate details and avoid filler.`,
-    `**Output Format:** Provide a crisp summary first, followed by structured steps or clean code where applicable.`,
-  ].join('\n\n');
 }
 
 function UnifiedComposerImpl({
@@ -277,6 +254,11 @@ function UnifiedComposerImpl({
   const [isListening, setIsListening] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const voiceSupported = useSyncExternalStore(
+    emptySubscribe,
+    () => Boolean(getSpeechRecognitionConstructor()),
+    () => false
+  );
   const [preEnhanceDraft, setPreEnhanceDraft] = useState<string | null>(null);
   const [pendingEnhancement, setPendingEnhancement] = useState<{
     before: string;
@@ -302,6 +284,7 @@ function UnifiedComposerImpl({
     liveFetchedModels,
     mode,
     tavilyEnabled,
+    demoPreviewMode,
     messagesByThread,
     pinnedContextByThread,
     promptHistory,
@@ -327,6 +310,7 @@ function UnifiedComposerImpl({
       liveFetchedModels: s.liveFetchedModels,
       mode: s.mode,
       tavilyEnabled: s.tavilyEnabled,
+      demoPreviewMode: s.demoPreviewMode,
       messagesByThread: s.messagesByThread,
       pinnedContextByThread: s.pinnedContextByThread,
       promptHistory: s.promptHistory,
@@ -525,6 +509,9 @@ function UnifiedComposerImpl({
         const noPdfVision =
           noVision ||
           effectiveSubmissionModelDef.provider === 'openrouter' ||
+          effectiveSubmissionModelDef.provider === 'groq' ||
+          effectiveSubmissionModelDef.provider === 'mistral' ||
+          effectiveSubmissionModelDef.provider === 'cohere' ||
           effectiveSubmissionModelDef.provider === 'custom';
         if (hasImages && hasPdfs && noVision) {
           return {
@@ -693,27 +680,32 @@ function UnifiedComposerImpl({
           prompt: snapshot,
           orchestratorModelId: orchestratorModel,
           fallbackModelId: resolvedActiveModel,
+          demoPreviewMode,
         }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { enhancedPrompt?: string };
-        if (data.enhancedPrompt?.trim()) {
-          setPendingEnhancement({
-            before: snapshot,
-            after: data.enhancedPrompt.trim(),
-          });
-          return;
-        }
+      const data = (await res.json().catch(() => ({}))) as {
+        enhancedPrompt?: string;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && data.enhancedPrompt?.trim()) {
+        setPendingEnhancement({
+          before: snapshot,
+          after: data.enhancedPrompt.trim(),
+        });
+        return;
       }
-      setPendingEnhancement({
-        before: snapshot,
-        after: enhancePromptText(snapshot),
-      });
-    } catch {
-      setPendingEnhancement({
-        before: snapshot,
-        after: enhancePromptText(snapshot),
-      });
+      toast.error(
+        data.message ||
+          data.error ||
+          'Prompt enhancement failed. Add an API key in Settings or enable Demo Preview Mode.'
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach Prompt Enhancer. Original draft kept intact.'
+      );
     } finally {
       setIsEnhancing(false);
     }
@@ -1557,21 +1549,27 @@ function UnifiedComposerImpl({
                     type="button"
                     variant={isListening ? 'destructive' : 'ghost'}
                     size="icon-sm"
+                    disabled={!voiceSupported && !isListening}
                     onClick={toggleVoiceDictation}
                     aria-label={
-                      isListening
-                        ? 'Stop voice dictation'
-                        : 'Start voice dictation'
+                      !voiceSupported && !isListening
+                        ? 'Voice input not supported in this browser'
+                        : isListening
+                          ? 'Stop voice dictation'
+                          : 'Start voice dictation'
                     }
                     title={
-                      isListening
-                        ? 'Stop voice dictation'
-                        : 'Dictate prompt (Web Speech API)'
+                      !voiceSupported && !isListening
+                        ? 'Voice input not supported in this browser'
+                        : isListening
+                          ? 'Stop voice dictation'
+                          : 'Dictate prompt (Web Speech API)'
                     }
                     className={cn(
                       'size-7 rounded-md',
                       !isListening &&
-                        'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                        'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+                      !voiceSupported && !isListening && 'cursor-not-allowed opacity-45'
                     )}
                   >
                     {isListening ? (
@@ -1583,7 +1581,11 @@ function UnifiedComposerImpl({
                 }
               />
               <TooltipContent side="top">
-                {isListening ? 'Stop voice dictation' : 'Voice dictation'}
+                {!voiceSupported && !isListening
+                  ? 'Voice input not supported in this browser'
+                  : isListening
+                    ? 'Stop voice dictation'
+                    : 'Voice dictation'}
               </TooltipContent>
             </Tooltip>
 

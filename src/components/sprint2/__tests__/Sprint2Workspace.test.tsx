@@ -66,7 +66,7 @@ describe('Sprint 2 Workspace UI Integrations', () => {
       threadId: 'thread-1',
       role: 'assistant',
       content: 'Debug trace resolved cleanly.',
-      modelId: 'gemini-4-neon',
+      modelId: 'gemini-4-hydrogen',
       autoRouted: true,
       routingReason: 'Complex debugging',
       attachments: [],
@@ -80,16 +80,16 @@ describe('Sprint 2 Workspace UI Integrations', () => {
       </TooltipProvider>
     );
 
-    expect(screen.getByText(/Routed to Gemini 4 Neon/i)).toBeInTheDocument();
+    expect(screen.getByText(/Routed to Gemini 4 Hydrogen/i)).toBeInTheDocument();
     expect(screen.getByText(/Complex debugging/i)).toBeInTheDocument();
 
     const overrideBtn = screen.getByRole('button', {
-      name: /try with claude instead/i,
+      name: /try with gemini 3\.5 flash/i,
     });
     fireEvent.click(overrideBtn);
     expect(onRegenerateById).toHaveBeenCalledWith(
       'msg-auto-1',
-      'claude-sonnet-5-5'
+      'gemini-3.5-flash'
     );
   });
 

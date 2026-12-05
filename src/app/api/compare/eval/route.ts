@@ -1,65 +1,55 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { SaveArenaEvalSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import { listArenaEvals, saveArenaEval } from '@/lib/db/queries';
 import { recordModelCallTrace } from '@/lib/telemetry/tracer';
 
-const SaveArenaEvalSchema = z.object({
-  threadId: z.string().nullable().optional(),
-  compareGroupId: z.string().min(1),
-  blindMode: z.boolean().optional(),
-  winnerModel: z.string().nullable().optional(),
-  judgeModel: z.string().nullable().optional(),
-  judgeScores: z
-    .array(
-      z.object({
-        modelId: z.string(),
-        score: z.number(),
-        reasoning: z.string(),
-      })
-    )
-    .optional(),
-  notes: z.string().max(1000).nullable().optional(),
-  lineupName: z.string().max(120).nullable().optional(),
-  models: z.array(z.string()).optional(),
-});
-
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const evals = await listArenaEvals(effectiveUserId);
-  return NextResponse.json({ evals });
+  const evals = await listArenaEvals(ctx.userId);
+  return withRequestIdHeader(NextResponse.json({ evals }), ctx.requestId);
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
+
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+
   const parsed = SaveArenaEvalSchema.safeParse(rawJson.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid arena eval payload', details: parsed.error.issues },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid arena eval payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const saved = await saveArenaEval({
-    userId: effectiveUserId,
+    userId: ctx.userId,
     threadId: parsed.data.threadId ?? null,
     compareGroupId: parsed.data.compareGroupId,
     blindMode: parsed.data.blindMode,
@@ -73,7 +63,7 @@ export async function POST(req: Request) {
 
   if (parsed.data.winnerModel) {
     recordModelCallTrace({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       threadId: parsed.data.threadId ?? null,
       policy: 'arena_vote',
       requestedModelId: parsed.data.winnerModel,
@@ -85,9 +75,13 @@ export async function POST(req: Request) {
       inputTokens: 0,
       outputTokens: 0,
       estimatedCostUsd: 0,
+      requestId: ctx.requestId,
       status: 'ok',
     });
   }
 
-  return NextResponse.json({ ok: true, eval: saved }, { status: 201 });
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, eval: saved }, { status: 201 }),
+    ctx.requestId
+  );
 }

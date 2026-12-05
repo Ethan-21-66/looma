@@ -104,21 +104,37 @@ describe('UnifiedComposer', () => {
     expect(screen.getByText('/translate')).toBeInTheDocument();
 
     // @-mention autocomplete + live token count estimate
-    fireEvent.change(textarea, { target: { value: '@claude Explain Looma' } });
+    fireEvent.change(textarea, { target: { value: '@flash Explain Looma' } });
     expect(screen.getByText(/draft tok/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Routing this turn to Claude Sonnet 5\.5/i)
+      screen.getByText(/Routing this turn to Gemini 3\.5 Flash/i)
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /send message/i }));
     expect(onSend).toHaveBeenCalledWith(
       expect.objectContaining({
-        modelId: 'claude-sonnet-5-5',
+        modelId: 'gemini-3.5-flash',
       })
     );
 
-    // Non-vision model capability warning on image upload
-    useWorkspaceStore.setState({ activeModel: 'deepseek/deepseek-r1' });
+    // Non-vision custom model capability warning on image upload
+    useWorkspaceStore.setState({
+      customModels: [
+        {
+          id: 'custom:local-text-only',
+          providerId: 'prov-1',
+          providerName: 'Local',
+          baseUrl: 'http://localhost:11434/v1',
+          modelSlug: 'deepseek-r1',
+          displayName: 'DeepSeek Local',
+          contextWindow: 128_000,
+          supportsVision: false,
+          isEnabled: true,
+          hasApiKey: true,
+        },
+      ],
+      activeModel: 'custom:local-text-only',
+    });
     const fileInput = document.querySelector(
       'input[type="file"]'
     ) as HTMLInputElement;
@@ -153,7 +169,23 @@ describe('UnifiedComposer', () => {
   });
 
   it('supports clipboard paste image thumbnails, PDF capability warnings, and localStorage draft autosave', () => {
-    useWorkspaceStore.setState({ activeModel: 'deepseek/deepseek-r1' });
+    useWorkspaceStore.setState({
+      customModels: [
+        {
+          id: 'custom:local-text-only',
+          providerId: 'prov-1',
+          providerName: 'Local',
+          baseUrl: 'http://localhost:11434/v1',
+          modelSlug: 'deepseek-r1',
+          displayName: 'DeepSeek Local',
+          contextWindow: 128_000,
+          supportsVision: false,
+          isEnabled: true,
+          hasApiKey: true,
+        },
+      ],
+      activeModel: 'custom:local-text-only',
+    });
     render(<UnifiedComposer threadKey="t-paste" />);
 
     const textarea = screen.getByLabelText(/prompt composer/i);

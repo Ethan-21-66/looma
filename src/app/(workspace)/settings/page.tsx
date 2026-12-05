@@ -34,6 +34,7 @@ import {
   getModelById,
   MODEL_CATALOG,
   RECOMMENDED_ORCHESTRATOR_MODEL_IDS,
+  resolveModelAvailabilityStatus,
 } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +42,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PromptPresetsManager } from '@/components/settings/PromptPresetsManager';
 import { UsageDashboardTab } from '@/components/settings/UsageDashboardTab';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ApiKeyProvider } from '@/types/database';
 
 type SettingsTabId =
@@ -200,6 +201,8 @@ function SettingsContent() {
     customProviders,
     customModels,
     liveFetchedModels,
+    providerStatuses,
+    liveModelsCacheHit,
     refreshModelsAndProviders,
     fetchLiveModels,
     startFeatureTour,
@@ -253,7 +256,7 @@ function SettingsContent() {
   const handleFetchLiveModels = async () => {
     setFetchingLive(true);
     try {
-      await fetchLiveModels();
+      await fetchLiveModels(true);
       toast.success('Fetched live available models for your configured keys');
     } finally {
       setFetchingLive(false);
@@ -763,7 +766,10 @@ function SettingsContent() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setTheme('dark')}
+                onClick={() => {
+                  setTheme('dark');
+                  syncThemePreference('dark');
+                }}
                 className={cn(
                   'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
                   isDark
@@ -776,7 +782,10 @@ function SettingsContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setTheme('light')}
+                onClick={() => {
+                  setTheme('light');
+                  syncThemePreference('light');
+                }}
                 className={cn(
                   'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
                   !isDark
@@ -887,31 +896,86 @@ function SettingsContent() {
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2">
-              {chatSelectableModels.map((model) => (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() => setActiveModel(model.id)}
-                  className={`flex items-center justify-between rounded-xl border p-3 text-left text-sm transition-colors ${
-                    activeModel === model.id
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:bg-muted/40'
-                  }`}
-                >
-                  <div>
-                    <div className="font-medium">{model.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {model.provider} · <code>{model.id}</code>
+              {chatSelectableModels.map((model) => {
+                const availability = resolveModelAvailabilityStatus({
+                  model,
+                  isOnline: true,
+                  connectedProviders,
+                  providerStatuses,
+                  rateLimitedUntilByProvider,
+                  liveFetchedModels,
+                  customModels,
+                  nowMs,
+                });
+                const isAuto = model.id === 'auto';
+                const isSelectable =
+                  isAuto ||
+                  demoPreviewMode ||
+                  availability.status === 'available';
+
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    disabled={!isSelectable}
+                    aria-disabled={!isSelectable}
+                    title={
+                      isSelectable
+                        ? undefined
+                        : `${availability.reason}. Add a key in Keys tab or enable Demo Preview.`
+                    }
+                    onClick={() => isSelectable && setActiveModel(model.id)}
+                    className={cn(
+                      'flex items-center justify-between rounded-xl border p-3 text-left text-sm transition-colors',
+                      activeModel === model.id
+                        ? 'border-primary bg-primary/5'
+                        : !isSelectable
+                          ? 'cursor-not-allowed border-border/60 opacity-55'
+                          : 'border-border hover:bg-muted/40'
+                    )}
+                  >
+                    <div>
+                      <div className="font-medium">{model.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {model.provider} · <code>{model.id}</code>
+                      </div>
                     </div>
-                  </div>
-                  {activeModel === model.id && (
-                    <Badge variant="default" className="text-[10px]">
-                      Active
-                    </Badge>
-                  )}
-                </button>
-              ))}
+                    <div className="flex items-center gap-1.5">
+                      {!isAuto && (
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[10px] uppercase"
+                        >
+                          {availability.status.replace('_', ' ')}
+                        </Badge>
+                      )}
+                      {activeModel === model.id && (
+                        <Badge variant="default" className="text-[10px]">
+                          Active
+                        </Badge>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
+
+            {Object.keys(providerStatuses).length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                <span>
+                  Discovery {liveModelsCacheHit ? '(5m SWR cached)' : '(live)'}:
+                </span>
+                {Object.values(providerStatuses).map((ps) => (
+                  <span
+                    key={ps.provider}
+                    className="rounded border border-border px-1.5 py-0.5"
+                    title={ps.error ?? `${ps.liveModelsCount} live models`}
+                  >
+                    {ps.provider}: {ps.status}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {liveFetchedModels.length > 0 && (
               <div className="mt-4 rounded-xl border border-border bg-background/50 p-3">
@@ -1562,11 +1626,11 @@ function SettingsContent() {
             <div className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
               <div>
                 <div className="text-xs font-semibold text-destructive">
-                  Delete All Local Data
+                  Delete All Data
                 </div>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Permanently wipe local threads, messages, Studio gallery,
-                  compare votes, artifacts, and token counters.
+                  Permanently wipe your synced and local threads, messages, Studio
+                  gallery, compare votes, artifacts, and token counters.
                 </p>
               </div>
               {confirmClearAll ? (

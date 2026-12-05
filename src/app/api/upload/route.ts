@@ -1,4 +1,3 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
 import {
@@ -7,13 +6,14 @@ import {
   extractTextFromUpload,
   validateUploadFile,
 } from '@/lib/ai/rag';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import { isSupabaseMockMode } from '@/lib/db/env';
 import {
   ensureThreadExists,
   saveDocumentChunks,
   uploadFileToWorkspaceStorage,
 } from '@/lib/db/queries';
-import { checkRateLimitAsync } from '@/lib/security/rate-limit';
 import {
   sanitizeUploadFilename,
   scanUploadWithSecurityGate,
@@ -26,30 +26,24 @@ const SAFE_MOCK_THREAD_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_UPLOAD_FILES = 10;
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'upload' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:upload`, {
-    maxRequestsPerWindow: 20,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Upload rate limit exceeded. Please wait briefly.' },
-      { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
-    );
-  }
+  const effectiveUserId = ctx.userId;
+  const requestId = ctx.requestId;
 
   let formData: FormData;
   try {
     formData = await req.formData();
   } catch {
-    return NextResponse.json(
-      { error: 'Expected multipart/form-data payload.' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Expected multipart/form-data payload.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
   const threadIdRaw = formData.get('threadId');
@@ -65,7 +59,13 @@ export async function POST(req: Request) {
       ? !UPLOAD_UUID_REGEX.test(trimmedThreadId)
       : !SAFE_MOCK_THREAD_REGEX.test(trimmedThreadId))
   ) {
-    return NextResponse.json({ error: 'Invalid threadId.' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid threadId.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
   const fileEntries = formData
@@ -80,16 +80,22 @@ export async function POST(req: Request) {
   }
 
   if (fileEntries.length === 0) {
-    return NextResponse.json(
-      { error: 'No files provided in upload request.' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'No files provided in upload request.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
   if (fileEntries.length > MAX_UPLOAD_FILES) {
-    return NextResponse.json(
-      { error: `Maximum ${MAX_UPLOAD_FILES} files per upload request.` },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: `Maximum ${MAX_UPLOAD_FILES} files per upload request.`,
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
   const validations = fileEntries.map((file) =>
@@ -197,22 +203,26 @@ export async function POST(req: Request) {
       })
     );
   } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Upload failed security or validation check.',
-      },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Upload failed security or validation check.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
-  return NextResponse.json({
-    ok: true,
-    threadId,
-    attachments,
-    securityScan: securityReports[0]?.report ?? null,
-    securityReports,
-  });
+  return withRequestIdHeader(
+    NextResponse.json({
+      ok: true,
+      threadId,
+      attachments,
+      securityScan: securityReports[0]?.report ?? null,
+      securityReports,
+    }),
+    requestId
+  );
 }

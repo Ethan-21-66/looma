@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
+import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey } from '@/lib/ai/router';
+import { HealthResponseSchema } from '@/lib/api/contracts';
+import { getOrCreateRequestId, withRequestIdHeader } from '@/lib/api/errors';
 import { checkSupabaseHealth } from '@/lib/db/queries';
+import { isPlaceholderValue, validateEnvDiagnostics } from '@/lib/env';
 import { resolveSentryDsn } from '@/lib/security/sentry-scrub';
 
 function getAuthHealthStatus(): {
@@ -9,12 +13,7 @@ function getAuthHealthStatus(): {
 } {
   const publishable = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
   const secret = process.env.CLERK_SECRET_KEY ?? '';
-  if (
-    !publishable ||
-    !secret ||
-    publishable.includes('...') ||
-    secret.includes('...')
-  ) {
+  if (isPlaceholderValue(publishable) || isPlaceholderValue(secret)) {
     return { configured: false, mode: 'unconfigured' };
   }
 
@@ -24,30 +23,69 @@ function getAuthHealthStatus(): {
   };
 }
 
-export async function GET() {
-  const health = await checkSupabaseHealth();
-  const auth = getAuthHealthStatus();
+export async function GET(req?: Request) {
+  const requestId = getOrCreateRequestId(req);
+  const startedAt = performance.now();
 
+  const dbStart = performance.now();
+  const health = await checkSupabaseHealth();
+  const dbLatencyMs = Math.max(0, Math.round(performance.now() - dbStart));
+
+  const envDiag = validateEnvDiagnostics();
+  const auth = getAuthHealthStatus();
   const providers = {
-    gemini: isUsableKey(
-      process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY
-    ),
+    gemini: isUsableKey(process.env.GEMINI_API_KEY),
     anthropic: isUsableKey(process.env.ANTHROPIC_API_KEY),
     openai: isUsableKey(process.env.OPENAI_API_KEY),
     openrouter: isUsableKey(process.env.OPENROUTER_API_KEY),
-    kling:
-      isUsableKey(process.env.KLING_ACCESS_KEY) &&
-      isUsableKey(process.env.KLING_SECRET_KEY),
+    groq: isUsableKey(process.env.GROQ_API_KEY),
+    mistral: isUsableKey(process.env.MISTRAL_API_KEY),
+    cohere: isUsableKey(process.env.COHERE_API_KEY),
+    kling: hasKlingServerCredentials(),
     tavily: isUsableKey(process.env.TAVILY_API_KEY),
     sentry: Boolean(resolveSentryDsn()),
   };
 
-  return NextResponse.json(
-    {
-      ...health,
-      auth,
-      providers,
+  const overallOk = health.ok && envDiag.ok;
+  const totalLatencyMs = Math.max(0, Math.round(performance.now() - startedAt));
+  const version =
+    process.env.VERCEL_GIT_COMMIT_SHA?.trim().slice(0, 7) ||
+    process.env.npm_package_version?.trim() ||
+    '0.1.0';
+
+  const payload = HealthResponseSchema.parse({
+    ok: overallOk,
+    version,
+    status: overallOk ? health.status : 'degraded',
+    database: health.database,
+    mode: health.mode,
+    message: health.message,
+    timestamp: health.timestamp,
+    latencyMs: totalLatencyMs,
+    checks: {
+      db: {
+        ok: health.ok,
+        mode:
+          health.database === 'connected'
+            ? 'live'
+            : health.database === 'mocked'
+              ? 'mocked'
+              : 'error',
+        latencyMs: dbLatencyMs,
+        message: health.message,
+      },
+      env: {
+        ok: envDiag.ok,
+        mockMode: envDiag.mockMode,
+        missingRequired: envDiag.missingRequired,
+      },
     },
-    { status: health.ok ? 200 : 503 }
-  );
+    auth,
+    providers,
+  });
+
+  const res = NextResponse.json(payload, {
+    status: overallOk ? 200 : 503,
+  });
+  return withRequestIdHeader(res, requestId);
 }

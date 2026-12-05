@@ -517,6 +517,9 @@ const RailContent = memo(function RailContent({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const [remoteMatchedThreads, setRemoteMatchedThreads] = useState<
+    WorkspaceThread[]
+  >([]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -524,6 +527,48 @@ const RailContent = memo(function RailContent({
     }, 150);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    const q = debouncedSearchQuery.trim();
+    if (q.length < 2 || typeof fetch !== 'function') {
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`/api/threads?q=${encodeURIComponent(q)}&limit=30`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res?.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            threads?: Array<{
+              id: string;
+              workspace_id: string | null;
+              title: string;
+              active_model: string;
+              mode: WorkspaceThread['mode'];
+              is_pinned: boolean;
+              updated_at: string;
+            }>;
+          } | null
+        ) => {
+          if (!data || !Array.isArray(data.threads)) return;
+          setRemoteMatchedThreads(
+            data.threads.map((row) => ({
+              id: row.id,
+              workspaceId: row.workspace_id ?? activeWorkspaceId,
+              title: row.title,
+              activeModel: row.active_model,
+              mode: row.mode,
+              isPinned: row.is_pinned,
+              updatedAt: row.updated_at,
+            }))
+          );
+        }
+      )
+      .catch(() => {});
+    return () => controller.abort();
+  }, [debouncedSearchQuery, activeWorkspaceId]);
   const [showFilters, setShowFilters] = useState(false);
   const [filterModel, setFilterModel] = useState('all');
   const [filterDate, setFilterDate] = useState<'all' | 'today' | '7d'>('all');
@@ -575,7 +620,18 @@ const RailContent = memo(function RailContent({
 
   const visibleThreads = useMemo(() => {
     const q = debouncedSearchQuery.trim().toLowerCase();
-    return threads
+    const mergedMap = new Map<string, WorkspaceThread>();
+    for (const t of threads) {
+      mergedMap.set(t.id, t);
+    }
+    if (q.length >= 2) {
+      for (const remote of remoteMatchedThreads) {
+        if (!mergedMap.has(remote.id)) {
+          mergedMap.set(remote.id, remote);
+        }
+      }
+    }
+    return Array.from(mergedMap.values())
       .filter((t) =>
         showAllWorkspaces ? true : t.workspaceId === activeWorkspaceId
       )
@@ -611,6 +667,7 @@ const RailContent = memo(function RailContent({
       );
   }, [
     threads,
+    remoteMatchedThreads,
     showAllWorkspaces,
     activeWorkspaceId,
     filterModel,

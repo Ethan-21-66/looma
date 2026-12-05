@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  acquireStreamSlot,
+  buildRateLimitKey,
   checkRateLimit,
   checkRateLimitAsync,
+  extractClientIp,
   getRateLimitBackend,
+  getRateLimitConfigForBucket,
+  MAX_CONCURRENT_STREAMS,
   recordTokenUsage,
+  releaseStreamSlot,
   resetRateLimiterForTests,
 } from '../rate-limit';
 
@@ -92,5 +98,33 @@ describe('Per-user sliding-window rate limiter', () => {
     expect(res.backend).toBe('upstash-redis');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain('/pipeline');
+  });
+
+  it('scopes rate limit keys by userId + IP + bucket and enforces max-2 concurrent streams', async () => {
+    const req = new Request('http://localhost/api/chat', {
+      headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.1' },
+    });
+    const ip = extractClientIp(req);
+    expect(ip).toBe('203.0.113.10');
+    expect(
+      buildRateLimitKey({ userId: 'user_abc', ip, bucket: 'enhance' })
+    ).toBe('user_abc:203.0.113.10:enhance');
+    expect(getRateLimitConfigForBucket('keys/test').maxRequestsPerWindow).toBe(12);
+
+    const slot1 = await acquireStreamSlot('user_abc');
+    const slot2 = await acquireStreamSlot('user_abc');
+    const slot3 = await acquireStreamSlot('user_abc');
+
+    expect(slot1.allowed).toBe(true);
+    expect(slot2.allowed).toBe(true);
+    expect(slot3.allowed).toBe(false);
+    expect(slot3.limit).toBe(MAX_CONCURRENT_STREAMS);
+    expect(slot3.retryAfterSeconds).toBeGreaterThan(0);
+
+    await releaseStreamSlot('user_abc', slot1.leaseId);
+    const slot4 = await acquireStreamSlot('user_abc');
+    expect(slot4.allowed).toBe(true);
+    await releaseStreamSlot('user_abc', slot2.leaseId);
+    await releaseStreamSlot('user_abc', slot4.leaseId);
   });
 });

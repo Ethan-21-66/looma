@@ -74,7 +74,7 @@ describe('useWorkspaceStore', () => {
 
     // Selecting up to 4 is allowed, and a 5th selection is blocked at the 4/4 cap
     store.toggleCompareModel('gpt-6.2-sol');
-    store.toggleCompareModel('gemini-4-neon');
+    store.toggleCompareModel('gemini-3.5-flash');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(4);
     store.toggleCompareModel('claude-opus-5-5');
     expect(useWorkspaceStore.getState().compareModels).toHaveLength(4);

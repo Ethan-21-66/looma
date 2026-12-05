@@ -68,6 +68,10 @@ describe('server/runtime-cache', () => {
     profilePrefsCache.set('user_a', {
       defaultModel: 'gemini-4-hydrogen',
       orchestratorModel: 'gemini-3.5-flash-lite',
+      privacyMode: false,
+      routingPolicy: 'best_quality',
+      budgetCapUsd: null,
+      dailyBudgetCapUsd: null,
     });
     customProvidersCache.set('user_a', []);
     customKeyCache.set('user_a:prov_1', {

@@ -155,6 +155,7 @@ describe('WorkspaceShell', () => {
   });
 
   it('opens TopBar Model Picker and updates activeModel cleanly', () => {
+    useWorkspaceStore.setState({ connectedProviders: ['gemini'] });
     render(
       <WorkspaceShell>
         <div>Stage</div>
@@ -167,9 +168,9 @@ describe('WorkspaceShell', () => {
     expect(pickerTrigger).toBeDefined();
     fireEvent.click(pickerTrigger!);
 
-    expect(screen.getByText('Google Gemini 4 & 3.8')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
-    expect(useWorkspaceStore.getState().activeModel).toBe('gemini-3.8-flash');
+    expect(screen.getByText('Google Gemini 4 & 3.5')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByText(/^Gemini 3\.5 Flash$/i)[0]);
+    expect(useWorkspaceStore.getState().activeModel).toBe('gemini-3.5-flash');
   });
 
   it('renders LeftRail sections, empty state, and toggles collapsed 60px icon rail', () => {
@@ -219,6 +220,22 @@ describe('WorkspaceShell', () => {
   });
 
   it('filters Model Picker by provider chip cleanly', () => {
+    useWorkspaceStore.setState({
+      liveFetchedModels: [
+        {
+          id: 'mistralai/mistral-large',
+          name: 'Mistral Large',
+          provider: 'openrouter',
+          contextWindow: 128_000,
+        },
+        {
+          id: 'gpt-6.2-sol',
+          name: 'GPT-6.2 Sol',
+          provider: 'openai',
+          contextWindow: 400_000,
+        },
+      ],
+    });
     render(
       <WorkspaceShell>
         <div>Stage</div>

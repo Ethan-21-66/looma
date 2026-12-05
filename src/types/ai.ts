@@ -5,14 +5,37 @@ export type AIProvider =
   | 'anthropic'
   | 'openai'
   | 'openrouter'
+  | 'groq'
+  | 'mistral'
+  | 'cohere'
   | 'kling'
   | 'custom';
 
 export type ProviderAvailabilityStatus =
   | 'available'
   | 'missing_key'
+  | 'invalid_key'
   | 'rate_limited'
+  | 'deprecated'
+  | 'error'
   | 'offline';
+
+export interface ProviderStatusSummary {
+  provider: AIProvider;
+  status: ProviderAvailabilityStatus;
+  liveModelsCount: number;
+  verifiedModelIds: string[];
+  error?: string;
+  checkedAt?: string;
+}
+
+export interface ModelPricingTier {
+  upToPromptTokens: number;
+  inputCostPer1M: number;
+  outputCostPer1M: number;
+  cachedInputMultiplier?: number;
+  reasoningOutputPer1M?: number;
+}
 
 export interface PinnedContextItem {
   id: string;
@@ -39,7 +62,14 @@ export interface MessageFeedback {
 export interface LiveFetchedModel {
   id: string;
   name: string;
-  provider: 'gemini' | 'openai' | 'anthropic' | 'openrouter';
+  provider:
+    | 'gemini'
+    | 'openai'
+    | 'anthropic'
+    | 'openrouter'
+    | 'groq'
+    | 'mistral'
+    | 'cohere';
   contextWindow: number;
 }
 
@@ -61,6 +91,7 @@ export interface CustomModelItem {
   displayName: string;
   contextWindow: number;
   supportsVision: boolean;
+  supportsTools?: boolean;
   isEnabled: boolean;
   hasApiKey: boolean;
 }
@@ -82,9 +113,11 @@ export interface ModelDefinition {
   contextWindow: number;
   inputCostPer1M: number;
   outputCostPer1M: number;
+  pricingTiers?: ModelPricingTier[];
+  deprecated?: boolean;
   supportsVision: boolean;
   supportsStreaming: boolean;
-  supportsTools?: boolean;
+  supportsTools: boolean;
   modes: ThreadMode[];
   badge?: string;
   description: string;
@@ -115,6 +148,7 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   cachedTokens?: number;
+  reasoningTokens?: number;
   estimatedCostUsd: number;
 }
 
@@ -151,6 +185,7 @@ export interface ErrorFallbackInfo {
   requestedModelId: string;
   resolvedModelId: string;
   reason: string;
+  requestId?: string;
 }
 
 export type RoutingPolicy =
@@ -166,6 +201,7 @@ export interface RoutingLogEntry {
   selectedModelId: string;
   policy: RoutingPolicy;
   reason: string;
+  orchestratorSource?: 'llm' | 'heuristic';
   estimatedCostUsd: number;
   baselineCostUsd: number;
   estimatedSavingsUsd: number;
@@ -274,6 +310,7 @@ export interface UnifiedArtifact {
   content: string | null;
   mediaUrl: string | null;
   googleDocUrl: string | null;
+  shareToken?: string | null;
   versions: ArtifactVersionSnapshot[];
   files?: ArtifactFileEntry[];
   activeFilePath?: string;
@@ -294,7 +331,8 @@ export type ChatSSEEvent =
       routingReason?: string;
       routingPolicy?: RoutingPolicy;
       orchestratedBy?: string;
-      keySource: 'byok' | 'env' | 'mock';
+      orchestratorSource?: 'llm' | 'heuristic';
+      keySource: 'byok' | 'env' | 'mock' | 'resolving';
     }
   | {
       type: 'tool_call';

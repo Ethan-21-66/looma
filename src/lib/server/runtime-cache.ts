@@ -1,18 +1,53 @@
 import { TtlLruCache } from '@/lib/cache/ttl-cache';
-import type { CustomProviderItem, WorkspaceItem } from '@/types/ai';
+import type {
+  CustomProviderItem,
+  LiveFetchedModel,
+  ProviderStatusSummary,
+  RoutingPolicy,
+  WorkspaceItem,
+} from '@/types/ai';
 import type { ApiKeyProvider } from '@/types/database';
 
 export const RUNTIME_CACHE_TTL_MS = 60_000;
+export const LIVE_MODELS_SWR_TTL_MS = 5 * 60_000;
 
 export interface ProfilePreferences {
   defaultModel: string;
   orchestratorModel: string;
+  privacyMode: boolean;
+  routingPolicy: RoutingPolicy;
+  budgetCapUsd: number | null;
+  dailyBudgetCapUsd: number | null;
+  onboardingCompleted?: boolean;
+  ambientMotion?: boolean;
+  reducedMotionOverride?: boolean;
+  themePreference?: 'dark' | 'light' | null;
 }
 
 export interface EncryptedKeyCacheEntry {
   encryptedKey: string;
   iv: string;
   authTag: string;
+  keyVersion?: number;
+  updatedAt?: string;
+}
+
+export interface LiveDiscoveryCacheEntry {
+  models: LiveFetchedModel[];
+  liveKeyUsed: boolean;
+  errors: string[];
+  providerStatuses: Record<string, ProviderStatusSummary>;
+  fetchedAt: string;
+  expiresAtMs: number;
+}
+
+export function buildByokCacheKey(
+  userId: string,
+  provider: ApiKeyProvider,
+  keyVersion = 1,
+  updatedAt = ''
+): string {
+  return `${userId}:${provider}:${keyVersion}:${updatedAt}`;
 }
 
 export const bootstrapCache = new TtlLruCache<WorkspaceItem[]>({
@@ -40,6 +75,11 @@ export const customProvidersCache = new TtlLruCache<CustomProviderItem[]>({
   ttlMs: RUNTIME_CACHE_TTL_MS,
 });
 
+export const liveModelsCache = new TtlLruCache<LiveDiscoveryCacheEntry>({
+  maxEntries: 500,
+  ttlMs: LIVE_MODELS_SWR_TTL_MS * 2,
+});
+
 export function invalidateUserBootstrapCache(userId: string): void {
   bootstrapCache.delete(userId);
 }
@@ -53,10 +93,12 @@ export function invalidateUserApiKeyCache(
   provider?: ApiKeyProvider
 ): void {
   if (provider) {
+    byokKeyCache.deleteByPrefix(`${userId}:${provider}:`);
     byokKeyCache.delete(`${userId}:${provider}`);
   } else {
     byokKeyCache.deleteByPrefix(`${userId}:`);
   }
+  liveModelsCache.deleteByPrefix(`${userId}:`);
 }
 
 export function invalidateCustomProviderCaches(
@@ -64,6 +106,7 @@ export function invalidateCustomProviderCaches(
   providerId?: string
 ): void {
   customProvidersCache.delete(userId);
+  liveModelsCache.deleteByPrefix(`${userId}:`);
   if (providerId) {
     customKeyCache.delete(`${userId}:${providerId}`);
   } else {
@@ -77,4 +120,5 @@ export function clearAllRuntimeCaches(): void {
   byokKeyCache.clear();
   customKeyCache.clear();
   customProvidersCache.clear();
+  liveModelsCache.clear();
 }

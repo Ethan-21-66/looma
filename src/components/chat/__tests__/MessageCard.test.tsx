@@ -16,7 +16,7 @@ describe('MessageCard', () => {
     threadId: 'thread-1',
     role: 'assistant',
     content: 'Here is a resilient SSE streaming plan.',
-    modelId: 'claude-sonnet-5-5',
+    modelId: 'gemini-3.5-flash',
     attachments: [],
     citations: [],
     tokenUsage: {
@@ -25,8 +25,8 @@ describe('MessageCard', () => {
       estimatedCostUsd: 0.0005,
     },
     fallbackInfo: {
-      requestedModelId: 'gemini-4-carbon',
-      resolvedModelId: 'claude-sonnet-5-5',
+      requestedModelId: 'gemini-4-hydrogen',
+      resolvedModelId: 'gemini-3.5-flash',
       reason: '429 rate limit',
     },
     createdAt: '2026-11-30T12:00:00.000Z',
@@ -45,7 +45,7 @@ describe('MessageCard', () => {
       />
     );
 
-    expect(screen.getByText('Claude Sonnet 5.5')).toBeInTheDocument();
+    expect(screen.getByText('Gemini 3.5 Flash')).toBeInTheDocument();
     expect(screen.getByText(/fallback/i)).toBeInTheDocument();
     expect(screen.getByText(/65 tok/i)).toBeInTheDocument();
     expect(
@@ -72,8 +72,8 @@ describe('MessageCard', () => {
       2
     );
 
-    fireEvent.click(screen.getByText('Gemini 3.8 Flash'));
-    expect(onRegenerate).toHaveBeenCalledWith('gemini-3.8-flash');
+    fireEvent.click(screen.getByText('Gemini 3.5 Flash-Lite'));
+    expect(onRegenerate).toHaveBeenCalledWith('gemini-3.5-flash-lite');
   });
 
   it('renders user message bubble without assistant controls', () => {

@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HealthResponseSchema } from '@/lib/api/contracts';
 
 const subscribeOnline = (callback: () => void) => {
   if (typeof window === 'undefined') return () => {};
@@ -27,7 +28,9 @@ export function ConnectivityBanner() {
     setRechecking(true);
     try {
       const res = await fetch('/api/health', { cache: 'no-store' });
-      setServerUnreachable(!res.ok);
+      const data: unknown = await res.json().catch(() => null);
+      const parsed = HealthResponseSchema.safeParse(data);
+      setServerUnreachable(!res.ok || (parsed.success && !parsed.data.ok));
     } catch {
       setServerUnreachable(true);
     } finally {

@@ -29,6 +29,7 @@ import {
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  calculateCostUsd,
   DEFAULT_MODEL_ID,
   getModelById,
   getModelsByMode,
@@ -58,6 +59,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import { LocalErrorBoundary } from '@/components/shared/LocalErrorBoundary';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 import { CitationPills } from './CitationPills';
@@ -549,9 +551,10 @@ function MessageCardImpl({
                 <button
                   type="button"
                   onClick={() => {
-                    const altId = message.modelId?.startsWith('claude-')
-                      ? 'gemini-4-neon'
-                      : 'claude-sonnet-5-5';
+                    const altId =
+                      message.modelId === 'gemini-4-hydrogen'
+                        ? 'gemini-3.5-flash'
+                        : 'gemini-4-hydrogen';
                     if (onRegenerateById) {
                       onRegenerateById(message.id, altId);
                     } else if (onRegenerate) {
@@ -560,9 +563,9 @@ function MessageCardImpl({
                   }}
                   className="inline-flex items-center rounded border border-[var(--border-hairline)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--accent-primary)]/10"
                 >
-                  {message.modelId?.startsWith('claude-')
-                    ? 'Try with Gemini 4 Neon'
-                    : 'Try with Claude instead'}
+                  {message.modelId === 'gemini-4-hydrogen'
+                    ? 'Try with Gemini 3.5 Flash'
+                    : 'Try with Gemini 4 Hydrogen'}
                 </button>
               )}
             </div>
@@ -624,8 +627,16 @@ function MessageCardImpl({
                     tabIndex={0}
                     className="cursor-default rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)] transition-colors group-hover:bg-[var(--bg-subtle)] group-hover:text-[var(--text-primary)]"
                   >
-                    {totalTokens.toLocaleString()} tok · $
-                    {message.tokenUsage.estimatedCostUsd.toFixed(4)}
+                    {totalTokens.toLocaleString()} tok ·{' '}
+                    {message.modelId &&
+                    calculateCostUsd(
+                      message.modelId,
+                      message.tokenUsage.promptTokens,
+                      message.tokenUsage.completionTokens
+                    ) === null &&
+                    message.tokenUsage.estimatedCostUsd === 0
+                      ? 'n/a'
+                      : `$${message.tokenUsage.estimatedCostUsd.toFixed(4)}`}
                   </span>
                 }
               />
@@ -635,7 +646,16 @@ function MessageCardImpl({
                 {(message.tokenUsage.cachedTokens ?? 0) > 0
                   ? ` · Cache ${message.tokenUsage.cachedTokens!.toLocaleString()}`
                   : ''}{' '}
-                · Cost ${message.tokenUsage.estimatedCostUsd.toFixed(6)}
+                · Cost{' '}
+                {message.modelId &&
+                calculateCostUsd(
+                  message.modelId,
+                  message.tokenUsage.promptTokens,
+                  message.tokenUsage.completionTokens
+                ) === null &&
+                message.tokenUsage.estimatedCostUsd === 0
+                  ? 'n/a'
+                  : `$${message.tokenUsage.estimatedCostUsd.toFixed(6)}`}
               </TooltipContent>
             </Tooltip>
           )}
@@ -696,19 +716,24 @@ function MessageCardImpl({
               shouldClamp && 'max-h-[380px] overflow-hidden'
             )}
           >
-            <MarkdownRenderer
-              content={visibleContent}
-              onOpenInCanvas={({ title, artifactType, language, content }) =>
-                openOrCreateArtifact({
-                  threadId: message.threadId,
-                  title,
-                  artifactType,
-                  language,
-                  content,
-                  promptNote: `Extracted ${language} snippet`,
-                })
-              }
-            />
+            <LocalErrorBoundary
+              label="Message formatting failed"
+              rawText={visibleContent}
+            >
+              <MarkdownRenderer
+                content={visibleContent}
+                onOpenInCanvas={({ title, artifactType, language, content }) =>
+                  openOrCreateArtifact({
+                    threadId: message.threadId,
+                    title,
+                    artifactType,
+                    language,
+                    content,
+                    promptNote: `Extracted ${language} snippet`,
+                  })
+                }
+              />
+            </LocalErrorBoundary>
             {isStreaming && (
               <span
                 aria-hidden="true"

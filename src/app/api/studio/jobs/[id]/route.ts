@@ -1,8 +1,6 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import {
-  cancelMockMediaTask,
+  cancelKlingTask,
   type KlingCameraMotion,
   type KlingModelVersion,
   type KlingStylePreset,
@@ -11,34 +9,47 @@ import {
   pollKlingTaskStatus,
   startKlingGeneration,
 } from '@/lib/ai/kling';
-import { isSupabaseMockMode } from '@/lib/db/env';
-import { getStudioJobById, updateStudioJob } from '@/lib/db/queries';
-import { checkRateLimitAsync } from '@/lib/security/rate-limit';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { PatchStudioJobSchema } from '@/lib/api/contracts';
+import {
+  jsonErrorResponse,
+  normalizeProviderError,
+  withRequestIdHeader,
+} from '@/lib/api/errors';
+import {
+  getStudioJobById,
+  mirrorRemoteMediaToStorage,
+  updateStudioJob,
+} from '@/lib/db/queries';
+import { scheduleAfter } from '@/lib/telemetry/tracer';
 import type { Json } from '@/types/database';
 
-const PatchStudioJobSchema = z.object({
-  action: z.enum(['retry', 'cancel']),
-  demoPreviewMode: z.boolean().default(false),
-});
-
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
   const { id } = await context.params;
 
-  const job = await getStudioJobById(effectiveUserId, id);
+  const job = await getStudioJobById(ctx.userId, id);
   if (!job) {
-    return NextResponse.json({ error: 'Studio job not found' }, { status: 404 });
+    return jsonErrorResponse({
+      code: 'NOT_FOUND',
+      message: 'Studio job not found',
+      retryable: false,
+      status: 404,
+      requestId: ctx.requestId,
+    });
   }
 
   if (job.status === 'done' || job.status === 'cancelled' || job.status === 'failed') {
-    return NextResponse.json({ ok: true, job });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job }),
+      ctx.requestId
+    );
   }
 
   const settings =
@@ -57,7 +68,9 @@ export async function GET(
     const polled = await pollKlingTaskStatus({
       taskId: externalTaskId,
       mediaType,
-      userId: effectiveUserId,
+      mode: job.mode,
+      hasSourceImage: Boolean(settings.sourceImageUrl),
+      userId: ctx.userId,
       demoPreviewMode: isMockSource,
       prompt: job.prompt,
       aspectRatio:
@@ -84,7 +97,7 @@ export async function GET(
     };
 
     const updated = await updateStudioJob({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       jobId: job.id,
       status: mappedStatus,
       progress:
@@ -96,15 +109,46 @@ export async function GET(
       settings: nextSettings as unknown as Json,
     });
 
-    return NextResponse.json({ ok: true, job: updated ?? job, task: polled });
+    if (
+      mappedStatus === 'done' &&
+      polled.mediaUrl &&
+      !polled.mediaUrl.startsWith('data:') &&
+      !job.storage_path
+    ) {
+      const urlToMirror = polled.mediaUrl;
+      scheduleAfter(async () => {
+        const mirrored = await mirrorRemoteMediaToStorage({
+          userId: ctx.userId,
+          jobId: job.id,
+          remoteUrl: urlToMirror,
+          mediaType,
+        });
+        if (mirrored.storagePath) {
+          await updateStudioJob({
+            userId: ctx.userId,
+            jobId: job.id,
+            storagePath: mirrored.storagePath,
+            resultUrl: mirrored.mirroredUrl ?? urlToMirror,
+          });
+        }
+      });
+    }
+
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job: updated ?? job, task: polled }),
+      ctx.requestId
+    );
   } catch (err) {
     const failed = await updateStudioJob({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       jobId: job.id,
       status: 'failed',
       errorMessage: err instanceof Error ? err.message : 'Polling failed',
     });
-    return NextResponse.json({ ok: false, job: failed ?? job }, { status: 502 });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: false, job: failed ?? job }, { status: 502 }),
+      ctx.requestId
+    );
   }
 }
 
@@ -112,46 +156,48 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'studio' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:studio`, {
-    maxRequestsPerWindow: 25,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: 'Studio rate limit exceeded.' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON body',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
   const parsed = PatchStudioJobSchema.safeParse(rawJson.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid action payload' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid action payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const { id } = await context.params;
-  const job = await getStudioJobById(effectiveUserId, id);
+  const job = await getStudioJobById(ctx.userId, id);
   if (!job) {
-    return NextResponse.json({ error: 'Studio job not found' }, { status: 404 });
+    return jsonErrorResponse({
+      code: 'NOT_FOUND',
+      message: 'Studio job not found',
+      retryable: false,
+      status: 404,
+      requestId: ctx.requestId,
+    });
   }
 
   const settings =
@@ -159,22 +205,47 @@ export async function PATCH(
       ? (job.settings as Record<string, unknown>)
       : {};
 
+  if (parsed.data.action === 'favorite') {
+    const updated = await updateStudioJob({
+      userId: ctx.userId,
+      jobId: job.id,
+      isFavorite:
+        parsed.data.isFavorite !== undefined
+          ? parsed.data.isFavorite
+          : !job.is_favorite,
+    });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job: updated ?? job }),
+      ctx.requestId
+    );
+  }
+
   if (parsed.data.action === 'cancel') {
     const externalId =
       typeof settings.externalTaskId === 'string'
         ? settings.externalTaskId
         : job.id;
-    cancelMockMediaTask(externalId);
+    const cancelMediaType =
+      settings.mediaType === 'video' || job.mode === 'i2v' ? 'video' : 'image';
+    await cancelKlingTask({
+      taskId: externalId,
+      mediaType: cancelMediaType,
+      mode: job.mode,
+      hasSourceImage: Boolean(settings.sourceImageUrl),
+      userId: ctx.userId,
+    });
     const updated = await updateStudioJob({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       jobId: job.id,
       status: 'cancelled',
       progress: 0,
     });
-    return NextResponse.json({ ok: true, job: updated ?? job });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job: updated ?? job }),
+      ctx.requestId
+    );
   }
 
-  // Retry action
   const mediaType =
     settings.mediaType === 'video' || job.mode === 'i2v' ? 'video' : 'image';
   try {
@@ -201,12 +272,12 @@ export async function PATCH(
           : undefined,
       resolution: settings.resolution as MediaResolution | undefined,
       cameraMotion: settings.cameraMotion as KlingCameraMotion | undefined,
-      userId: effectiveUserId,
+      userId: ctx.userId,
       demoPreviewMode: parsed.data.demoPreviewMode,
     });
 
     const updated = await updateStudioJob({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       jobId: job.id,
       status: 'queued',
       progress: task.progress ?? 12,
@@ -220,34 +291,49 @@ export async function PATCH(
       } as unknown as Json,
     });
 
-    return NextResponse.json({ ok: true, job: updated ?? job, task });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job: updated ?? job, task }),
+      ctx.requestId
+    );
   } catch (err) {
     if (err instanceof MissingKlingKeyError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'KEY_MISSING',
+        provider: 'kling',
+        message: err.message,
+        retryable: false,
+        status: 400,
+        requestId: ctx.requestId,
+      });
     }
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Retry failed' },
-      { status: 502 }
+    return jsonErrorResponse(
+      normalizeProviderError(err, {
+        provider: 'kling',
+        requestId: ctx.requestId,
+        fallbackCode: 'UPSTREAM_5XX',
+      })
     );
   }
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'studio' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
   const { id } = await context.params;
-  const job = await getStudioJobById(effectiveUserId, id);
+  const job = await getStudioJobById(ctx.userId, id);
   if (!job) {
-    return NextResponse.json({ error: 'Studio job not found' }, { status: 404 });
+    return jsonErrorResponse({
+      code: 'NOT_FOUND',
+      message: 'Studio job not found',
+      retryable: false,
+      status: 404,
+      requestId: ctx.requestId,
+    });
   }
   const settings =
     job.settings && typeof job.settings === 'object'
@@ -257,14 +343,25 @@ export async function DELETE(
     typeof settings.externalTaskId === 'string'
       ? settings.externalTaskId
       : job.id;
-  cancelMockMediaTask(externalId);
+  const delMediaType =
+    settings.mediaType === 'video' || job.mode === 'i2v' ? 'video' : 'image';
+  await cancelKlingTask({
+    taskId: externalId,
+    mediaType: delMediaType,
+    mode: job.mode,
+    hasSourceImage: Boolean(settings.sourceImageUrl),
+    userId: ctx.userId,
+  });
 
   const updated = await updateStudioJob({
-    userId: effectiveUserId,
+    userId: ctx.userId,
     jobId: job.id,
     status: 'cancelled',
     progress: 0,
   });
 
-  return NextResponse.json({ ok: true, job: updated ?? job });
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, job: updated ?? job }),
+    ctx.requestId
+  );
 }

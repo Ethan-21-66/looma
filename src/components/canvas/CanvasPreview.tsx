@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useId, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import {
   Code2,
   Eye,
@@ -266,6 +266,7 @@ ${jsxMarkup}
 }
 
 function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [viewMode, setViewMode] = useState<'preview' | 'source'>('preview');
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewTheme, setPreviewTheme] = useState<'light' | 'dark'>('light');
@@ -280,6 +281,12 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (
+        iframeRef.current?.contentWindow &&
+        event.source !== iframeRef.current.contentWindow
+      ) {
+        return;
+      }
       const data = event.data as
         | {
             source?: string;
@@ -490,6 +497,7 @@ function CanvasPreviewImpl({ artifact }: { artifact: UnifiedArtifact }) {
         {viewMode === 'preview' ? (
           <div className="flex min-h-[360px] flex-1 overflow-auto rounded-xl border border-border bg-muted/20 p-1">
             <iframe
+              ref={iframeRef}
               title={artifact.title}
               sandbox="allow-scripts"
               srcDoc={buildSandboxedSrcDoc(previewSpec.html, {

@@ -1,9 +1,8 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
 import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
-import { DEFAULT_COMPARE_MODELS, DEFAULT_MODEL_ID } from '@/lib/ai/registry';
+import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
 import {
   resolveOrchestratorExecution,
   runOrchestratorJson,
@@ -13,11 +12,31 @@ import {
   formatCitationsSystemContext,
   searchWebWithTavily,
 } from '@/lib/ai/tavily';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import {
+  CompareRequestSchema,
+  type CompareRequestPayload,
+} from '@/lib/api/contracts';
+import {
+  jsonErrorResponse,
+  normalizeProviderError,
+  withRequestIdHeader,
+} from '@/lib/api/errors';
 import { isSupabaseMockMode } from '@/lib/db/env';
-import { ensureThreadExists, saveThreadMessage } from '@/lib/db/queries';
-import { checkRateLimitAsync, recordTokenUsage } from '@/lib/security/rate-limit';
-import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
-import { recordModelCallTrace } from '@/lib/telemetry/tracer';
+import {
+  checkUserBudgetLimit,
+  ensureThreadExists,
+  getUserProfilePreferences,
+  saveArenaEval,
+  saveThreadMessage,
+} from '@/lib/db/queries';
+import {
+  acquireStreamSlot,
+  recordTokenUsage,
+  releaseStreamSlot,
+} from '@/lib/security/rate-limit';
+import { logger } from '@/lib/telemetry/logger';
+import { recordModelCallTrace, scheduleAfter } from '@/lib/telemetry/tracer';
 import type {
   AttachmentRef,
   CitationRef,
@@ -25,154 +44,93 @@ import type {
   TokenUsage,
 } from '@/types/ai';
 
+// Next.js 16 `cacheComponents: true` disallows `runtime`/`dynamic` exports while keeping `maxDuration`
+export const maxDuration = 60;
+
 const COMPARE_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const AttachmentSchema = z.object({
-  name: z.string(),
-  type: z.string(),
-  storagePath: z.string(),
-  size: z.number(),
-  kind: z.enum(['image', 'document']).optional(),
-  dataUrl: z
-    .string()
-    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i)
-    .optional(),
-  chunkCount: z.number().optional(),
-});
-
-const CompareRequestSchema = z.object({
-  threadId: z.string().min(1).optional(),
-  workspaceId: z.string().optional(),
-  models: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(4)
-    .default(DEFAULT_COMPARE_MODELS),
-  compareGroupId: z.string().optional(),
-  synthesize: z.boolean().default(false),
-  judge: z.boolean().default(false),
-  judgeCriteria: z.string().optional(),
-  synthesizerModelId: z.string().optional(),
-  orchestratorModelId: z.string().optional(),
-  columnResponses: z
-    .array(
-      z.object({
-        modelId: z.string(),
-        content: z.string(),
-      })
-    )
-    .optional(),
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(['user', 'assistant', 'system']),
-        content: z.string().min(1),
-      })
-    )
-    .default([]),
-  attachments: z.array(AttachmentSchema).default([]),
-  tavilyEnabled: z.boolean().default(false),
-  handoffSummary: z
-    .object({
-      goal: z.string(),
-      decisions: z.array(z.string()),
-      constraints: z.array(z.string()),
-      currentState: z.string(),
-      openQuestions: z.array(z.string()),
-      lastModelId: z.string(),
-      updatedAt: z.string(),
-    })
-    .nullable()
-    .optional(),
-  systemPrompt: z.string().optional(),
-  threadSystemPrompt: z.string().optional(),
-  pinnedContexts: z
-    .array(
-      z.object({
-        id: z.string(),
-        title: z.string(),
-        content: z.string(),
-      })
-    )
-    .default([]),
-  modelParams: z
-    .object({
-      temperature: z.number().min(0).max(2).optional(),
-      maxOutputTokens: z.number().int().min(128).max(65536).optional(),
-      topP: z.number().min(0.05).max(1).optional(),
-    })
-    .optional(),
-  demoPreviewMode: z.boolean().optional(),
-});
 
 function formatCompareFrame(event: CompareSSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJsonResult] = await Promise.all([
-    auth(),
+  const [ctx, rawJsonResult] = await Promise.all([
+    requireApiContext(req, { bucket: 'compare' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch((err: unknown) => ({ ok: false as const, err })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:compare`);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      {
-        error: 'Rate limit exceeded. Please wait before running Split Compare.',
-        retryAfterSeconds: limit.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
-  }
+  const effectiveUserId = ctx.userId;
+  const requestId = ctx.requestId;
 
   if (!rawJsonResult.ok) {
-    return NextResponse.json(
-      {
-        error: 'Invalid compare request payload',
-        details:
-          rawJsonResult.err instanceof Error
-            ? rawJsonResult.err.message
-            : 'Invalid JSON body',
-      },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message:
+        rawJsonResult.err instanceof Error
+          ? `Invalid compare request payload: ${rawJsonResult.err.message}`
+          : 'Invalid JSON body',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
-  let body: z.infer<typeof CompareRequestSchema>;
-  try {
-    body = CompareRequestSchema.parse(rawJsonResult.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid compare request payload',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsedBody = CompareRequestSchema.safeParse(rawJsonResult.data);
+  if (!parsedBody.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid compare request payload',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
+  const body: CompareRequestPayload = parsedBody.data;
 
   if (
     !isSupabaseMockMode() &&
     body.threadId &&
     !COMPARE_UUID_REGEX.test(body.threadId)
   ) {
-    return NextResponse.json(
-      { error: 'Invalid threadId format.' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid threadId format.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
+  }
+
+  const [profilePrefs, budgetStatus] = await Promise.all([
+    getUserProfilePreferences(effectiveUserId),
+    checkUserBudgetLimit(effectiveUserId),
+  ]);
+
+  if (!budgetStatus.allowed) {
+    const capPeriod = budgetStatus.exceededPeriod === 'daily' ? 'Daily' : 'Monthly';
+    const capVal =
+      budgetStatus.exceededPeriod === 'daily'
+        ? budgetStatus.dailyCapUsd
+        : budgetStatus.monthlyCapUsd;
+    const spentVal =
+      budgetStatus.exceededPeriod === 'daily'
+        ? budgetStatus.dailySpendUsd
+        : budgetStatus.monthlySpendUsd;
+    return jsonErrorResponse({
+      code: 'QUOTA_EXCEEDED',
+      message: `${capPeriod} budget cap ($${(capVal ?? 0).toFixed(2)}) reached ($${spentVal.toFixed(4)} spent). Adjust your budget cap in Settings -> Usage Dashboard.`,
+      retryable: false,
+      status: 429,
+      requestId,
+    });
   }
 
   const compareGroupId = body.compareGroupId ?? crypto.randomUUID();
@@ -231,18 +189,57 @@ export async function POST(req: Request) {
     });
 
     if (liveJudge) {
-      return NextResponse.json({
-        ok: true,
-        compareGroupId,
-        judgeResult: {
-          ...liveJudge.data,
-          criteria,
-          evaluatedBy: liveJudge.modelId,
-        },
+      scheduleAfter(async () => {
+        try {
+          await saveArenaEval({
+            userId: effectiveUserId,
+            threadId: resolvedThreadKey,
+            compareGroupId,
+            winnerModel: liveJudge.data.winnerModelId,
+            judgeModel: liveJudge.modelId,
+            judgeScores: liveJudge.data.scores,
+            notes: liveJudge.data.summary,
+            models: columns.map((c) => c.modelId),
+          });
+        } catch {
+          // Non-critical eval persistence inside after() must remain non-fatal
+        }
+      });
+
+      return withRequestIdHeader(
+        NextResponse.json({
+          ok: true,
+          compareGroupId,
+          persistedEval: true,
+          judgeResult: {
+            ...liveJudge.data,
+            criteria,
+            evaluatedBy: liveJudge.modelId,
+          },
+        }),
+        requestId
+      );
+    }
+
+    if (!body.demoPreviewMode) {
+      const hasOrchKey = await resolveOrchestratorExecution({
+        orchestratorModelId:
+          body.synthesizerModelId ?? body.orchestratorModelId ?? undefined,
+        fallbackModelId: body.models[0] ?? DEFAULT_MODEL_ID,
+        userId: effectiveUserId,
+      });
+      return jsonErrorResponse({
+        code: hasOrchKey ? 'UPSTREAM_5XX' : 'KEY_MISSING',
+        message: hasOrchKey
+          ? 'AI Judge evaluation failed upstream. Try again or enable Demo Preview Mode.'
+          : 'No API key configured to run AI Judge. Add an API key in Settings or enable Demo Preview Mode.',
+        retryable: Boolean(hasOrchKey),
+        status: hasOrchKey ? 502 : 400,
+        requestId,
       });
     }
 
-    // Deterministic structural fallback when running offline/mocked without API key
+    // Explicit Demo Preview Mode structural rubric evaluation
     const fallbackScores = columns.map((col) => {
       const lengthScore = Math.min(4.5, col.content.length / 260);
       const structureScore =
@@ -253,7 +250,7 @@ export async function POST(req: Request) {
       return {
         modelId: col.modelId,
         score: rawScore,
-        reasoning: `Evaluated structure, formatting depth, and detail (${col.content.length} chars) against criteria: ${criteria}.`,
+        reasoning: `Demo Preview rubric estimate (${col.content.length} chars) against criteria: ${criteria}.`,
       };
     });
     const best = [...fallbackScores].sort((a, b) => b.score - a.score)[0];
@@ -263,9 +260,9 @@ export async function POST(req: Request) {
       compareGroupId,
       judgeResult: {
         winnerModelId: best?.modelId ?? columns[0].modelId,
-        summary: `Highest rubric score (${best?.score ?? 8.0}/10) for ${criteria}.`,
+        summary: `Demo Preview rubric score (${best?.score ?? 8.0}/10) for ${criteria}.`,
         criteria,
-        evaluatedBy: 'deterministic-judge',
+        evaluatedBy: 'demo-preview-judge',
         scores: fallbackScores,
       },
     });
@@ -299,6 +296,7 @@ export async function POST(req: Request) {
     const effectiveSynthesizerId =
       resolvedSynth?.modelDef.id ?? orchestratorTarget ?? DEFAULT_MODEL_ID;
 
+    const synthStartedAt = Date.now();
     const [thread, streamResult] = await Promise.all([
       ensureThreadExists({
         threadId: resolvedThreadKey,
@@ -340,27 +338,68 @@ export async function POST(req: Request) {
       tokenUsage: usage,
     });
 
-    return NextResponse.json({
-      ok: true,
+    recordModelCallTrace({
+      userId: effectiveUserId,
       threadId: thread.id,
-      compareGroupId,
-      message: {
-        id: saved.id,
-        modelId: streamResult.modelId,
-        content: mergedContent,
-        isSynthesized: true,
-        tokenUsage: usage,
-      },
+      policy: 'synthesize',
+      requestedModelId: effectiveSynthesizerId,
+      selectedModelId: streamResult.modelId,
+      provider: streamResult.provider,
+      reason: streamResult.fallbackReason ?? 'compare synthesis',
+      latencyMs: Date.now() - synthStartedAt,
+      inputTokens: usage.promptTokens,
+      outputTokens: usage.completionTokens,
+      cachedTokens: usage.cachedTokens,
+      reasoningTokens: usage.reasoningTokens,
+      estimatedCostUsd: usage.estimatedCostUsd,
+      fallbackUsed: streamResult.fallbackUsed,
+      requestId,
+      privacyMode: profilePrefs.privacyMode,
+      status: 'ok',
     });
+
+    return withRequestIdHeader(
+      NextResponse.json({
+        ok: true,
+        threadId: thread.id,
+        compareGroupId,
+        message: {
+          id: saved.id,
+          modelId: streamResult.modelId,
+          content: mergedContent,
+          isSynthesized: true,
+          tokenUsage: usage,
+        },
+      }),
+      requestId
+    );
   }
 
   // Parallel Split-Compare Streaming Mode
   if (body.messages.length === 0) {
-    return NextResponse.json(
-      { error: 'At least one message is required for compare mode.' },
-      { status: 400 }
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'At least one message is required for compare mode.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
+  }
+
+  const streamSlot = await acquireStreamSlot(effectiveUserId);
+  if (!streamSlot.allowed) {
+    return jsonErrorResponse(
+      {
+        code: 'RATE_LIMITED',
+        message: `Maximum concurrent streams reached (${streamSlot.limit}). Please wait for an active stream to finish.`,
+        retryable: true,
+        status: 429,
+        requestId,
+      },
+      { 'Retry-After': String(streamSlot.retryAfterSeconds) }
     );
   }
+  const streamLeaseId = streamSlot.leaseId;
 
   const lastUserMessage = [...body.messages]
     .reverse()
@@ -407,6 +446,7 @@ export async function POST(req: Request) {
             ? searchWebWithTavily({
                 query: userQuery.replace(/^\/search\s*/i, ''),
                 userId: effectiveUserId,
+                demoPreviewMode: body.demoPreviewMode,
               })
             : Promise.resolve(null),
         ]);
@@ -493,8 +533,12 @@ export async function POST(req: Request) {
                 keySource: result.keySource,
               });
 
+              let firstDeltaAt: number | null = null;
               for await (const delta of result.textStream) {
                 if (req.signal.aborted) break;
+                if (firstDeltaAt === null && delta.length > 0) {
+                  firstDeltaAt = Date.now();
+                }
                 accumulatedText += delta;
                 emit({
                   type: 'column-delta',
@@ -553,18 +597,32 @@ export async function POST(req: Request) {
                   selectedModelId: result.modelId,
                   provider: result.provider,
                   reason: result.fallbackReason ?? null,
+                  ttftMs: firstDeltaAt ? firstDeltaAt - startedAt : latencyMs,
                   latencyMs,
                   inputTokens: usage.promptTokens,
                   outputTokens: usage.completionTokens,
+                  cachedTokens: usage.cachedTokens,
+                  reasoningTokens: usage.reasoningTokens,
                   estimatedCostUsd: usage.estimatedCostUsd,
+                  fallbackUsed: result.fallbackUsed,
+                  requestId,
+                  privacyMode: profilePrefs.privacyMode,
                   status: 'ok',
                 });
               }
             } catch (err) {
               if (!req.signal.aborted) {
-                const safeErrMessage = scrubSensitiveString(
-                  err instanceof Error ? err.message : 'Column stream failed'
-                );
+                const normalizedErr = normalizeProviderError(err, {
+                  requestId,
+                  fallbackCode: 'UPSTREAM_5XX',
+                });
+                logger.warn('compare.column_error', {
+                  requestId,
+                  userId: effectiveUserId,
+                  model: requestedModelId,
+                  privacyMode: profilePrefs.privacyMode,
+                  code: normalizedErr.code,
+                });
                 recordModelCallTrace({
                   userId: effectiveUserId,
                   threadId: thread.id,
@@ -575,15 +633,17 @@ export async function POST(req: Request) {
                   inputTokens: 0,
                   outputTokens: 0,
                   estimatedCostUsd: 0,
+                  requestId,
+                  privacyMode: profilePrefs.privacyMode,
                   status: 'error',
-                  errorMessage: safeErrMessage,
+                  errorMessage: normalizedErr.message,
                 });
                 emit({
                   type: 'column-error',
                   columnId,
                   modelId: requestedModelId,
-                  message: safeErrMessage,
-                  error: safeErrMessage,
+                  message: normalizedErr.message,
+                  error: normalizedErr.message,
                 });
               }
             }
@@ -598,8 +658,16 @@ export async function POST(req: Request) {
           compareGroupId,
         });
       } finally {
-        controller.close();
+        await releaseStreamSlot(effectiveUserId, streamLeaseId);
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed
+        }
       }
+    },
+    async cancel() {
+      await releaseStreamSlot(effectiveUserId, streamLeaseId);
     },
   });
 
@@ -610,6 +678,7 @@ export async function POST(req: Request) {
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
+      'x-request-id': requestId,
     },
   });
 }

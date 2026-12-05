@@ -45,7 +45,7 @@ describe('Async Studio Queue (/api/studio/jobs & /api/studio/jobs/[id])', () => 
     );
     expect(denied.status).toBe(400);
     const body = (await denied.json()) as { code?: string };
-    expect(body.code).toBe('MISSING_API_KEY');
+    expect(body.code).toBe('KEY_MISSING');
   });
 
   it('persists queued/running/done lifecycle in studio_jobs and supports cancel + retry in Demo Preview Mode', async () => {

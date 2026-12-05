@@ -1,16 +1,12 @@
-import { auth } from '@clerk/nextjs/server';
-import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
+import { generateThreadTitleWithOrchestrator } from '@/lib/ai/orchestrator';
 import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
 import {
   AUTO_ROUTE_MODEL_ID,
-  DEFAULT_MODEL_ID,
   normalizeModelId,
   selectSmartRouteModel,
 } from '@/lib/ai/registry';
 import {
-  MissingApiKeyError,
   prewarmUserProviderKeys,
   streamWithFallback,
 } from '@/lib/ai/router';
@@ -19,17 +15,31 @@ import {
   searchWebWithTavily,
 } from '@/lib/ai/tavily';
 import { parseThinkingFromContent } from '@/lib/ai/thinking';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { ChatRequestSchema, type ChatRequestPayload } from '@/lib/api/contracts';
+import {
+  jsonErrorResponse,
+  normalizeProviderError,
+} from '@/lib/api/errors';
 import { isSupabaseMockMode } from '@/lib/db/env';
 import {
+  checkUserBudgetLimit,
   ensureThreadExists,
   ensureUserBootstrap,
+  findMessageByClientMessageId,
   getThreadContextSnapshot,
+  getUserProfilePreferences,
   saveThreadMessage,
+  updateUserThread,
   upsertStreamingMessage,
 } from '@/lib/db/queries';
-import { checkRateLimitAsync, recordTokenUsage } from '@/lib/security/rate-limit';
-import { scrubSensitiveString } from '@/lib/security/sentry-scrub';
-import { recordModelCallTrace } from '@/lib/telemetry/tracer';
+import {
+  acquireStreamSlot,
+  recordTokenUsage,
+  releaseStreamSlot,
+} from '@/lib/security/rate-limit';
+import { logger } from '@/lib/telemetry/logger';
+import { recordModelCallTrace, scheduleAfter } from '@/lib/telemetry/tracer';
 import type {
   AttachmentRef,
   ChatSSEEvent,
@@ -37,149 +47,144 @@ import type {
   ToolCallRecord,
 } from '@/types/ai';
 
+// Next.js 16 `cacheComponents: true` disallows `runtime`/`dynamic` exports while keeping `maxDuration`
+export const maxDuration = 60;
+
 const CHAT_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STREAM_PERSIST_INTERVAL_MS = 1500;
-
-const AttachmentSchema = z.object({
-  name: z.string(),
-  type: z.string(),
-  storagePath: z.string(),
-  size: z.number(),
-  kind: z.enum(['image', 'document']).optional(),
-  dataUrl: z
-    .string()
-    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i)
-    .optional(),
-  chunkCount: z.number().optional(),
-});
-
-const PinnedContextSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  content: z.string(),
-});
-
-const ModelParamsSchema = z.object({
-  temperature: z.number().min(0).max(2).optional(),
-  maxOutputTokens: z.number().int().min(128).max(65536).optional(),
-  topP: z.number().min(0.05).max(1).optional(),
-});
-
-const ChatRequestSchema = z.object({
-  threadId: z.string().min(1).optional(),
-  workspaceId: z.string().optional(),
-  modelId: z.string().min(1).default(DEFAULT_MODEL_ID),
-  routingPolicy: z
-    .enum(['best_quality', 'fastest', 'cheapest', 'privacy_first'])
-    .optional(),
-  orchestratorModelId: z.string().optional(),
-  parentMessageId: z.string().nullable().optional(),
-  branchIndex: z.number().int().min(0).optional(),
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(['user', 'assistant', 'system']),
-        content: z.string().min(1),
-      })
-    )
-    .min(1),
-  attachments: z.array(AttachmentSchema).default([]),
-  tavilyEnabled: z.boolean().default(false),
-  handoffSummary: z
-    .object({
-      goal: z.string(),
-      decisions: z.array(z.string()),
-      constraints: z.array(z.string()),
-      currentState: z.string(),
-      openQuestions: z.array(z.string()),
-      lastModelId: z.string(),
-      updatedAt: z.string(),
-    })
-    .nullable()
-    .optional(),
-  systemPrompt: z.string().optional(),
-  threadSystemPrompt: z.string().optional(),
-  pinnedContexts: z.array(PinnedContextSchema).default([]),
-  modelParams: ModelParamsSchema.optional(),
-  demoPreviewMode: z.boolean().optional(),
-  assistantMessageId: z.string().optional(),
-});
+const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
+const activeChatThreadLocks = new Set<string>();
 
 function formatSseFrame(event: ChatSSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJsonResult] = await Promise.all([
-    auth(),
+  const [ctx, rawJsonResult] = await Promise.all([
+    requireApiContext(req, { bucket: 'chat' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch((err: unknown) => ({ ok: false as const, err })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:chat`);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      {
-        error:
-          limit.reason === 'token_limit_exceeded'
-            ? 'Token rate limit exceeded. Please wait before sending more messages.'
-            : 'Too many requests. Please slow down.',
-        code: limit.reason,
-        retryAfterSeconds: limit.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(limit.retryAfterSeconds),
-        },
-      }
-    );
-  }
+  const effectiveUserId = ctx.userId;
+  const requestId = ctx.requestId;
 
   if (!rawJsonResult.ok) {
-    return NextResponse.json(
-      {
-        error: 'Invalid chat request payload',
-        details:
-          rawJsonResult.err instanceof Error
-            ? rawJsonResult.err.message
-            : 'Invalid JSON body',
-      },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message:
+        rawJsonResult.err instanceof Error
+          ? `Invalid chat request payload: ${rawJsonResult.err.message}`
+          : 'Invalid JSON body',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
 
-  let parsedBody: z.infer<typeof ChatRequestSchema>;
-  try {
-    parsedBody = ChatRequestSchema.parse(rawJsonResult.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid chat request payload',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  const parsedResult = ChatRequestSchema.safeParse(rawJsonResult.data);
+  if (!parsedResult.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid chat request payload',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
   }
+  const parsedBody: ChatRequestPayload = parsedResult.data;
 
   if (
     !isSupabaseMockMode() &&
     parsedBody.threadId &&
     !CHAT_UUID_REGEX.test(parsedBody.threadId)
   ) {
-    return NextResponse.json(
-      { error: 'Invalid threadId format.' },
-      { status: 400 }
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid threadId format.',
+      retryable: false,
+      status: 400,
+      requestId,
+    });
+  }
+
+  const [profilePrefs, budgetStatus] = await Promise.all([
+    getUserProfilePreferences(effectiveUserId),
+    checkUserBudgetLimit(effectiveUserId),
+  ]);
+
+  if (!budgetStatus.allowed) {
+    const capPeriod = budgetStatus.exceededPeriod === 'daily' ? 'Daily' : 'Monthly';
+    const capVal =
+      budgetStatus.exceededPeriod === 'daily'
+        ? budgetStatus.dailyCapUsd
+        : budgetStatus.monthlyCapUsd;
+    const spentVal =
+      budgetStatus.exceededPeriod === 'daily'
+        ? budgetStatus.dailySpendUsd
+        : budgetStatus.monthlySpendUsd;
+    return jsonErrorResponse({
+      code: 'QUOTA_EXCEEDED',
+      message: `${capPeriod} budget cap ($${(capVal ?? 0).toFixed(2)}) reached ($${spentVal.toFixed(4)} spent). Adjust your budget cap in Settings -> Usage Dashboard.`,
+      retryable: false,
+      status: 429,
+      requestId,
+    });
+  }
+
+  const resolvedThreadKey = parsedBody.threadId ?? crypto.randomUUID();
+  const threadLockKey = `${effectiveUserId}:${resolvedThreadKey}`;
+
+  if (parsedBody.clientMessageId) {
+    const existingDuplicate = await findMessageByClientMessageId(
+      effectiveUserId,
+      parsedBody.clientMessageId
+    );
+    if (existingDuplicate) {
+      return jsonErrorResponse({
+        code: 'VALIDATION',
+        message: 'Duplicate message submission ignored (already processed).',
+        retryable: false,
+        status: 409,
+        requestId,
+      });
+    }
+  }
+
+  if (activeChatThreadLocks.has(threadLockKey)) {
+    return jsonErrorResponse({
+      code: 'RATE_LIMITED',
+      message: 'A response is already streaming for this thread. Wait or stop the active turn first.',
+      retryable: true,
+      status: 409,
+      requestId,
+    });
+  }
+
+  activeChatThreadLocks.add(threadLockKey);
+
+  const streamSlot = await acquireStreamSlot(effectiveUserId);
+  if (!streamSlot.allowed) {
+    activeChatThreadLocks.delete(threadLockKey);
+    return jsonErrorResponse(
+      {
+        code: 'RATE_LIMITED',
+        message: `Maximum concurrent streams reached (${streamSlot.limit}). Please wait for an active stream to finish.`,
+        retryable: true,
+        status: 429,
+        requestId,
+      },
+      { 'Retry-After': String(streamSlot.retryAfterSeconds) }
     );
   }
+  const streamLeaseId = streamSlot.leaseId;
 
   const lastUserMessage = [...parsedBody.messages]
     .reverse()
@@ -188,7 +193,6 @@ export async function POST(req: Request) {
   const userQuery = lastUserMessage?.content ?? '';
   const shouldWebSearch =
     parsedBody.tavilyEnabled || userQuery.trim().startsWith('/search');
-  const resolvedThreadKey = parsedBody.threadId ?? crypto.randomUUID();
   const encoder = new TextEncoder();
 
   const rawRequested = parsedBody.modelId.trim();
@@ -207,6 +211,7 @@ export async function POST(req: Request) {
     : normalizeModelId(rawRequested);
   const initialRoutingReason = initialSmartPick?.reason;
 
+  let activeAbortFn: (() => void) | null = null;
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let accumulatedText = '';
@@ -221,14 +226,17 @@ export async function POST(req: Request) {
       let resolvedModelId = initialResolvedModel;
       let resolvedProvider: string | undefined;
       let resolvedReason: string | undefined = initialRoutingReason;
+      let resolvedOrchestratorSource: 'llm' | 'heuristic' | undefined;
       let citations: CitationRef[] = [];
       const toolCalls: ToolCallRecord[] = [];
       let lastPersistAt = startedAt;
+      let firstDeltaAt: number | null = null;
 
       const upstreamAbort = new AbortController();
       const onClientAbort = () => {
         upstreamAbort.abort();
       };
+      activeAbortFn = onClientAbort;
       if (req.signal.aborted) {
         upstreamAbort.abort();
       } else {
@@ -244,7 +252,17 @@ export async function POST(req: Request) {
         }
       };
 
+      let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
       try {
+        keepAliveTimer = setInterval(() => {
+          if (upstreamAbort.signal.aborted) return;
+          try {
+            controller.enqueue(encoder.encode(': ping\n\n'));
+          } catch {
+            // Stream closed
+          }
+        }, SSE_KEEPALIVE_INTERVAL_MS);
+
         // Byte-0 immediate SSE metadata frame so client enters "Generating..." in <50ms
         emit({
           type: 'meta',
@@ -259,7 +277,7 @@ export async function POST(req: Request) {
           routingPolicy: isAutoRequested
             ? (parsedBody.routingPolicy ?? 'best_quality')
             : undefined,
-          keySource: 'mock',
+          keySource: 'resolving',
         });
 
         // Concurrent pre-stream bootstrap, BYOK key warm-up, slim thread context, RAG, and Tavily search
@@ -286,6 +304,7 @@ export async function POST(req: Request) {
               ? searchWebWithTavily({
                   query: userQuery.replace(/^\/search\s*/i, ''),
                   userId: effectiveUserId,
+                  demoPreviewMode: parsedBody.demoPreviewMode,
                 })
               : Promise.resolve(null),
           ]);
@@ -307,6 +326,7 @@ export async function POST(req: Request) {
             parentMessageId: parsedBody.parentMessageId ?? null,
             branchIndex: parsedBody.branchIndex ?? 0,
             status: 'complete',
+            clientMessageId: parsedBody.clientMessageId ?? null,
           }).catch((err) => {
             console.error('Background user message save failed:', err);
           });
@@ -333,8 +353,11 @@ export async function POST(req: Request) {
           const searchCard: ToolCallRecord = {
             id: `search-${Date.now()}`,
             kind: 'web_search',
-            title: 'Tavily Web Search',
-            summary: `Grounded with ${citations.length} live web source(s)`,
+            title:
+              searchResult?.source === 'demo_preview'
+                ? 'Tavily Web Search (Demo Preview)'
+                : 'Tavily Web Search',
+            summary: `Grounded with ${citations.length} ${searchResult?.source === 'demo_preview' ? 'demo preview' : 'live web'} source(s)`,
             status: 'complete',
             details: citations.slice(0, 4).map((c) => c.title || c.url),
             createdAt: new Date().toISOString(),
@@ -342,13 +365,45 @@ export async function POST(req: Request) {
           toolCalls.push(searchCard);
           emit({ type: 'tool_call', toolCall: searchCard });
           emit({ type: 'citations', citations });
+        } else if (shouldWebSearch && searchResult && !searchResult.ok) {
+          const errorSearchCard: ToolCallRecord = {
+            id: `search-err-${Date.now()}`,
+            kind: 'web_search',
+            title: 'Tavily Web Search',
+            summary:
+              searchResult.errorMessage ??
+              'Web search unavailable; continuing without unverified web citations.',
+            status: 'error',
+            createdAt: new Date().toISOString(),
+          };
+          toolCalls.push(errorSearchCard);
+          emit({ type: 'tool_call', toolCall: errorSearchCard });
         }
 
-        const pinnedContextBlock =
+        const effectivePinnedContexts =
           parsedBody.pinnedContexts.length > 0
+            ? parsedBody.pinnedContexts
+            : Array.isArray(threadSnapshot?.pinned_context)
+              ? (threadSnapshot.pinned_context as Array<{
+                  title?: string;
+                  content?: string;
+                }>)
+                  .filter(
+                    (p) =>
+                      typeof p?.title === 'string' &&
+                      typeof p?.content === 'string'
+                  )
+                  .map((p) => ({
+                    title: p.title as string,
+                    content: p.content as string,
+                  }))
+              : [];
+
+        const pinnedContextBlock =
+          effectivePinnedContexts.length > 0
             ? [
                 '<pinned_context>',
-                ...parsedBody.pinnedContexts.map(
+                ...effectivePinnedContexts.map(
                   (pin) => `### ${pin.title}\n${pin.content}`
                 ),
                 '</pinned_context>',
@@ -393,7 +448,10 @@ export async function POST(req: Request) {
         resolvedModelId = activeStream.modelId;
         resolvedProvider = activeStream.provider;
         resolvedReason =
-          activeStream.routingReason ?? activeStream.fallbackReason;
+          activeStream.routingReason && activeStream.fallbackReason
+            ? `${activeStream.routingReason} | ${activeStream.fallbackReason}`
+            : (activeStream.fallbackReason ?? activeStream.routingReason);
+        resolvedOrchestratorSource = activeStream.orchestratorSource;
 
         emit({
           type: 'meta',
@@ -408,12 +466,16 @@ export async function POST(req: Request) {
           routingReason: activeStream.routingReason,
           routingPolicy: activeStream.routingPolicy,
           orchestratedBy: activeStream.orchestratedBy,
+          orchestratorSource: activeStream.orchestratorSource,
           keySource: activeStream.keySource,
         });
 
         for await (const delta of activeStream.textStream) {
           if (upstreamAbort.signal.aborted) {
             break;
+          }
+          if (firstDeltaAt === null && delta.length > 0) {
+            firstDeltaAt = Date.now();
           }
           accumulatedText += delta;
           emit({
@@ -534,6 +596,36 @@ export async function POST(req: Request) {
           status: 'complete',
         });
 
+        const defaultPrefixTitle =
+          lastUserMessage?.content.slice(0, 60) || 'New Conversation';
+        if (
+          userQuery.trim().length > 0 &&
+          accumulatedText.trim().length > 0 &&
+          (thread.title === 'New Conversation' ||
+            thread.title === defaultPrefixTitle)
+        ) {
+          scheduleAfter(async () => {
+            try {
+              const generated = await generateThreadTitleWithOrchestrator({
+                userMessage: userQuery,
+                assistantMessage: accumulatedText.slice(0, 600),
+                orchestratorModelId: parsedBody.orchestratorModelId,
+                fallbackModelId: activeStream.modelId,
+                userId: effectiveUserId,
+              });
+              if (generated.text) {
+                await updateUserThread({
+                  userId: effectiveUserId,
+                  threadId: thread.id,
+                  title: generated.text,
+                });
+              }
+            } catch {
+              // Background title update failure must never fail stream completion
+            }
+          });
+        }
+
         recordModelCallTrace({
           userId: effectiveUserId,
           threadId: thread.id,
@@ -543,10 +635,17 @@ export async function POST(req: Request) {
           selectedModelId: activeStream.modelId,
           provider: activeStream.provider,
           reason: resolvedReason,
+          ttftMs: firstDeltaAt ? firstDeltaAt - startedAt : latencyMs,
           latencyMs,
           inputTokens: usage.promptTokens,
           outputTokens: usage.completionTokens,
+          cachedTokens: usage.cachedTokens,
+          reasoningTokens: usage.reasoningTokens,
           estimatedCostUsd: usage.estimatedCostUsd,
+          fallbackUsed: activeStream.fallbackUsed,
+          requestId,
+          privacyMode: profilePrefs.privacyMode,
+          orchestratorSource: activeStream.orchestratorSource,
           status: 'ok',
         });
       } catch (err) {
@@ -566,11 +665,19 @@ export async function POST(req: Request) {
             }).catch(() => {});
           }
         } else {
-          const safeErrMessage = scrubSensitiveString(
-            err instanceof Error
-              ? err.message
-              : 'Stream interrupted unexpectedly'
-          );
+          const normalizedErr = normalizeProviderError(err, {
+            provider: resolvedProvider,
+            requestId,
+            fallbackCode: 'UPSTREAM_5XX',
+          });
+          logger.warn('chat.stream_error', {
+            requestId,
+            userId: effectiveUserId,
+            provider: resolvedProvider,
+            model: resolvedModelId,
+            privacyMode: profilePrefs.privacyMode,
+            code: normalizedErr.code,
+          });
           recordModelCallTrace({
             userId: effectiveUserId,
             threadId: resolvedThreadKey,
@@ -582,26 +689,36 @@ export async function POST(req: Request) {
             inputTokens: 0,
             outputTokens: 0,
             estimatedCostUsd: 0,
+            requestId,
+            privacyMode: profilePrefs.privacyMode,
+            orchestratorSource: resolvedOrchestratorSource,
             status: 'error',
-            errorMessage: safeErrMessage,
+            errorMessage: normalizedErr.message,
           });
           emit({
             type: 'error',
-            code:
-              err instanceof MissingApiKeyError
-                ? err.code
-                : 'STREAM_ERROR',
-            message: safeErrMessage,
+            code: normalizedErr.code,
+            message: normalizedErr.message,
           });
         }
       } finally {
+        if (keepAliveTimer) {
+          clearInterval(keepAliveTimer);
+        }
         req.signal.removeEventListener('abort', onClientAbort);
+        activeChatThreadLocks.delete(threadLockKey);
+        await releaseStreamSlot(effectiveUserId, streamLeaseId);
         try {
           controller.close();
         } catch {
           // Stream already closed
         }
       }
+    },
+    async cancel() {
+      activeAbortFn?.();
+      activeChatThreadLocks.delete(threadLockKey);
+      await releaseStreamSlot(effectiveUserId, streamLeaseId);
     },
   });
 
@@ -612,6 +729,7 @@ export async function POST(req: Request) {
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
+      'x-request-id': requestId,
     },
   });
 }

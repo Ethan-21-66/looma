@@ -101,7 +101,9 @@ export function buildSandboxedSrcDoc(
             try { return JSON.stringify(a); } catch(_) { return String(a); }
           }).join(' ');
           post({ kind: 'console', level: lvl, message: args.slice(0, 600) });
-        } catch(_) {}
+        } catch (err) {
+          post({ kind: 'console', level: 'warn', message: 'Canvas log serialization warning: ' + String(err && err.message || err || 'unknown') });
+        }
         if (orig) return orig.apply(console, arguments);
       };
     });
@@ -129,7 +131,9 @@ export function buildSandboxedSrcDoc(
         post({ kind: 'element-select', snippet: snippet });
       }, true);
     }
-  } catch(_) {}
+  } catch (bridgeErr) {
+    window.parent.postMessage({ source: 'looma-canvas', kind: 'console', level: 'warn', message: 'Canvas bridge init fallback: ' + String(bridgeErr && bridgeErr.message || 'restricted') }, '*');
+  }
 })();
 </script>`;
 

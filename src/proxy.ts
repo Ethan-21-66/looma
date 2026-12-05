@@ -1,6 +1,24 @@
 import { clerkMiddleware } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
 
-export default clerkMiddleware();
+export default clerkMiddleware(async (_auth, req) => {
+  const existingRequestId = req.headers.get('x-request-id')?.trim();
+  const requestId =
+    existingRequestId && /^[A-Za-z0-9._-]{8,64}$/.test(existingRequestId)
+      ? existingRequestId
+      : crypto.randomUUID();
+
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set('x-request-id', requestId);
+
+  const response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  });
+  response.headers.set('x-request-id', requestId);
+  return response;
+});
 
 export const config = {
   matcher: [

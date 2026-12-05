@@ -22,6 +22,9 @@ describe('Orchestration Layer Model', () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.OPENAI_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.MISTRAL_API_KEY;
+    delete process.env.COHERE_API_KEY;
   });
 
   afterEach(() => {
@@ -70,16 +73,28 @@ describe('Orchestration Layer Model', () => {
     expect(result.intent).toBe('deep_coding');
     expect(result.orchestratedBy).toBe('gemini-3.5-flash-lite');
     expect(result.modelId).toBeTruthy();
+    expect(result.source).toBe('heuristic');
   });
 
-  it('enhances prompts and generates titles deterministically without live keys', async () => {
-    const enhanced = await enhancePromptWithOrchestrator({
+  it('fails honestly on enhance when unkeyed unless demoPreviewMode is enabled, and generates titles', async () => {
+    const honestErr = await enhancePromptWithOrchestrator({
       promptText: 'Compare SQLite WAL mode vs Postgres advisory locks',
       orchestratorModelId: 'gpt-6-luna',
     });
-    expect(enhanced.text).toContain('Objective:');
-    expect(enhanced.text).toContain('Requirements:');
-    expect(enhanced.text).toContain('Output Format:');
+    expect(honestErr.ok).toBe(false);
+    expect(honestErr.errorCode).toBe('KEY_MISSING');
+    expect(honestErr.text).toBe('Compare SQLite WAL mode vs Postgres advisory locks');
+
+    const preview = await enhancePromptWithOrchestrator({
+      promptText: 'Compare SQLite WAL mode vs Postgres advisory locks',
+      orchestratorModelId: 'gpt-6-luna',
+      demoPreviewMode: true,
+    });
+    expect(preview.ok).toBe(true);
+    expect(preview.source).toBe('demo_preview');
+    expect(preview.text).toContain('Objective:');
+    expect(preview.text).toContain('Requirements:');
+    expect(preview.text).toContain('Output Format:');
 
     const titled = await generateThreadTitleWithOrchestrator({
       userMessage: 'Implement distributed rate limiting with Redis Lua scripts',

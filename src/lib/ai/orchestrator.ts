@@ -15,6 +15,7 @@ import {
 } from '@/lib/ai/registry';
 import {
   buildLanguageModel,
+  inferLiveModelFromSlug,
   isUsableKey,
   resolveProviderApiKey,
 } from '@/lib/ai/router';
@@ -37,11 +38,17 @@ export interface OrchestratorResolution {
   reason?: string;
 }
 
+export const ORCHESTRATOR_ROUTING_TIMEOUT_MS = 2500;
+
 export interface OrchestratorTextResult {
+  ok: boolean;
   text: string;
   modelId: string;
   usedFallback: boolean;
   liveLlmUsed: boolean;
+  source?: 'llm' | 'demo_preview' | 'error';
+  errorCode?: 'KEY_MISSING' | 'TIMEOUT' | 'UPSTREAM_5XX';
+  errorMessage?: string;
 }
 
 export interface OrchestratorJsonResult<T> {
@@ -57,6 +64,7 @@ export interface ClassificationResult {
   reason: string;
   orchestratedBy: string;
   liveLlmUsed: boolean;
+  source: 'llm' | 'heuristic';
 }
 
 const ClassificationSchema = z.object({
@@ -113,7 +121,7 @@ async function getCandidateOrchestratorModels(params: {
 
   for (const id of candidateIds) {
     if (!id || seen.has(id)) continue;
-    const def = getModelById(id, customModels);
+    const def = getModelById(id, customModels) ?? inferLiveModelFromSlug(id);
     if (!def || def.isAutoRoute || !def.modes.includes('chat')) continue;
     seen.add(id);
     candidates.push(def);
@@ -135,15 +143,15 @@ async function getCandidateOrchestratorModels(params: {
 }
 
 /**
- * Resolves an active, runnable Orchestration Layer model and API key,
- * automatically falling back to the user's active or working configured
- * model whenever the chosen orchestrator's provider key is missing.
+ * Resolves all candidate Orchestration Layer models in priority order whose
+ * provider API keys are configured, allowing multi-provider orchestrator failover
+ * on 429/402/5xx/timeouts without waiting on AI SDK internal retries.
  */
-export async function resolveOrchestratorExecution(params: {
+export async function resolveOrchestratorCandidates(params: {
   orchestratorModelId?: string | null;
   fallbackModelId?: string | null;
   userId?: string | null;
-}): Promise<OrchestratorResolution | null> {
+}): Promise<OrchestratorResolution[]> {
   const { requestedId, candidates } =
     await getCandidateOrchestratorModels({
       requestedOrchestratorId: params.orchestratorModelId,
@@ -177,6 +185,7 @@ export async function resolveOrchestratorExecution(params: {
   );
   const keyMap = new Map(keyEntries);
 
+  const resolutions: OrchestratorResolution[] = [];
   for (const candidate of candidates) {
     const lookupKey = `${candidate.provider}:${candidate.customProviderId ?? ''}`;
     const resolved = keyMap.get(lookupKey) ?? null;
@@ -184,17 +193,33 @@ export async function resolveOrchestratorExecution(params: {
       continue;
     }
     const usedFallback = candidate.id !== requestedId;
-    return {
+    resolutions.push({
       modelDef: candidate,
       apiKey: resolved.apiKey,
       usedFallback,
       reason: usedFallback
-        ? `Orchestrator ${requestedId} has no configured API key; fell back to ${candidate.name}.`
+        ? `Orchestrator ${requestedId} fell back to ${candidate.name}.`
         : undefined,
-    };
+    });
   }
 
-  return null;
+  return resolutions;
+}
+
+export async function resolveOrchestratorExecution(params: {
+  orchestratorModelId?: string | null;
+  fallbackModelId?: string | null;
+  userId?: string | null;
+}): Promise<OrchestratorResolution | null> {
+  const candidates = await resolveOrchestratorCandidates(params);
+  return candidates[0] ?? null;
+}
+
+function isNonRetryableOrchestratorAuthError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /\b(401|403)\b|invalid.?api.?key|api_key_invalid|unauthorized/i.test(
+    msg
+  );
 }
 
 async function invokeModelText(params: {
@@ -224,12 +249,19 @@ async function invokeModelText(params: {
   }
 
   const model = buildLanguageModel(params.modelDef, params.apiKey);
+  const effectiveTemperature =
+    params.modelDef.provider === 'groq' &&
+    typeof params.temperature === 'number' &&
+    params.temperature <= 0
+      ? 0.01
+      : (params.temperature ?? 0.2);
   const result = await generateText({
     model,
     system: params.systemPrompt,
     prompt: params.prompt,
     maxOutputTokens: params.maxOutputTokens ?? 1024,
-    temperature: params.temperature ?? 0.2,
+    temperature: effectiveTemperature,
+    maxRetries: 0,
     abortSignal: params.abortSignal,
   });
   return result.text.trim();
@@ -245,35 +277,54 @@ export async function runOrchestratorText(params: {
   temperature?: number;
   abortSignal?: AbortSignal;
 }): Promise<OrchestratorTextResult | null> {
-  const resolution = await resolveOrchestratorExecution({
+  const candidates = await resolveOrchestratorCandidates({
     orchestratorModelId: params.orchestratorModelId,
     fallbackModelId: params.fallbackModelId,
     userId: params.userId,
   });
-  if (!resolution) {
+  if (candidates.length === 0) {
     return null;
   }
 
-  const text = await invokeModelText({
-    modelDef: resolution.modelDef,
-    apiKey: resolution.apiKey,
-    systemPrompt: params.systemPrompt,
-    prompt: params.prompt,
-    maxOutputTokens: params.maxOutputTokens,
-    temperature: params.temperature,
-    abortSignal: params.abortSignal,
-  });
+  let lastError: unknown = null;
+  for (let idx = 0; idx < candidates.length; idx += 1) {
+    if (params.abortSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const resolution = candidates[idx]!;
+    try {
+      const text = await invokeModelText({
+        modelDef: resolution.modelDef,
+        apiKey: resolution.apiKey,
+        systemPrompt: params.systemPrompt,
+        prompt: params.prompt,
+        maxOutputTokens: params.maxOutputTokens,
+        temperature: params.temperature,
+        abortSignal: params.abortSignal,
+      });
 
-  if (!text) {
-    return null;
+      if (text) {
+        return {
+          ok: true,
+          text,
+          modelId: resolution.modelDef.id,
+          usedFallback: resolution.usedFallback || idx > 0,
+          liveLlmUsed: true,
+          source: 'llm',
+        };
+      }
+    } catch (err) {
+      if (params.abortSignal?.aborted) {
+        throw err;
+      }
+      lastError = err;
+    }
   }
 
-  return {
-    text,
-    modelId: resolution.modelDef.id,
-    usedFallback: resolution.usedFallback,
-    liveLlmUsed: true,
-  };
+  if (lastError) {
+    throw lastError;
+  }
+  return null;
 }
 
 function extractJsonObject(raw: string): unknown {
@@ -300,45 +351,62 @@ export async function runOrchestratorJson<T>(params: {
   temperature?: number;
   abortSignal?: AbortSignal;
 }): Promise<OrchestratorJsonResult<T> | null> {
-  const resolution = await resolveOrchestratorExecution({
+  const candidates = await resolveOrchestratorCandidates({
     orchestratorModelId: params.orchestratorModelId,
     fallbackModelId: params.fallbackModelId,
     userId: params.userId,
   });
-  if (!resolution) {
+  if (candidates.length === 0) {
     return null;
   }
 
-  const text = await invokeModelText({
-    modelDef: resolution.modelDef,
-    apiKey: resolution.apiKey,
-    systemPrompt: params.systemPrompt,
-    prompt: params.prompt,
-    maxOutputTokens: params.maxOutputTokens ?? 900,
-    temperature: params.temperature ?? 0.1,
-    jsonMode: resolution.modelDef.provider === 'gemini',
-    abortSignal: params.abortSignal,
-  });
+  let lastError: unknown = null;
+  for (let idx = 0; idx < candidates.length; idx += 1) {
+    if (params.abortSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const resolution = candidates[idx]!;
+    try {
+      const text = await invokeModelText({
+        modelDef: resolution.modelDef,
+        apiKey: resolution.apiKey,
+        systemPrompt: params.systemPrompt,
+        prompt: params.prompt,
+        maxOutputTokens: params.maxOutputTokens ?? 900,
+        temperature: params.temperature ?? 0.1,
+        jsonMode: resolution.modelDef.provider === 'gemini',
+        abortSignal: params.abortSignal,
+      });
 
-  if (!text) {
-    return null;
+      if (!text) continue;
+
+      const parsedJson = extractJsonObject(text);
+      const validated = params.schema.parse(parsedJson);
+
+      return {
+        data: validated,
+        modelId: resolution.modelDef.id,
+        usedFallback: resolution.usedFallback || idx > 0,
+        liveLlmUsed: true,
+      };
+    } catch (err) {
+      if (params.abortSignal?.aborted) {
+        throw err;
+      }
+      lastError = err;
+    }
   }
 
-  const parsedJson = extractJsonObject(text);
-  const validated = params.schema.parse(parsedJson);
-
-  return {
-    data: validated,
-    modelId: resolution.modelDef.id,
-    usedFallback: resolution.usedFallback,
-    liveLlmUsed: true,
-  };
+  if (lastError) {
+    throw lastError;
+  }
+  return null;
 }
 
 /**
- * Classifies prompt complexity under a tight <280ms budget using the
- * user's Orchestration Layer Model and falls back cleanly to the
- * deterministic router when offline, unkeyed, or timed out.
+ * Classifies prompt complexity under a bounded 2500ms budget (with 1 retry on transient LLM errors)
+ * using the user's Orchestration Layer Model and falls back cleanly to the
+ * heuristic router when offline, unkeyed, or timed out while tagging `source`.
  */
 export async function classifyPromptWithOrchestrator(params: {
   promptText: string;
@@ -377,47 +445,69 @@ export async function classifyPromptWithOrchestrator(params: {
       reason: deterministic.reason,
       orchestratedBy: configuredOrchestrator,
       liveLlmUsed: false,
+      source: 'heuristic',
     };
   }
 
-  try {
-    const timeoutSignal = AbortSignal.timeout(260);
-    const combinedSignal = params.abortSignal
-      ? AbortSignal.any([params.abortSignal, timeoutSignal])
-      : timeoutSignal;
+  const candidates = await resolveOrchestratorCandidates({
+    orchestratorModelId: configuredOrchestrator,
+    userId: params.userId,
+  });
+  // Fail over across distinct orchestrator candidates, or retry once when only a single provider is configured.
+  const attemptPlan =
+    candidates.length > 1
+      ? candidates.slice(0, 4)
+      : candidates.length === 1
+        ? [candidates[0]!, candidates[0]!]
+        : [];
 
-    const llmResult = await runOrchestratorJson({
-      orchestratorModelId: configuredOrchestrator,
-      userId: params.userId,
-      systemPrompt:
-        'Classify the user prompt into one intent: "vision_multimodal", "long_doc", "web_search", "deep_coding", "research_proof", "quick_qa", or "general". Return strict JSON: {"intent":"...","reason":"short 6-word reason"}.',
-      prompt: `Prompt (${params.promptText.length} chars):\n${params.promptText.slice(0, 800)}`,
-      schema: ClassificationSchema,
-      maxOutputTokens: 96,
-      temperature: 0,
-      abortSignal: combinedSignal,
-    });
+  for (const resolution of attemptPlan) {
+    if (params.abortSignal?.aborted) break;
+    try {
+      const timeoutSignal = AbortSignal.timeout(ORCHESTRATOR_ROUTING_TIMEOUT_MS);
+      const combinedSignal = params.abortSignal
+        ? AbortSignal.any([params.abortSignal, timeoutSignal])
+        : timeoutSignal;
 
-    if (llmResult) {
-      const picked = selectModelForIntent({
-        intent: llmResult.data.intent,
-        routingPolicy: params.routingPolicy,
-        availableProviders: params.availableProviders,
-        customModels: params.customModels,
+      const text = await invokeModelText({
+        modelDef: resolution.modelDef,
+        apiKey: resolution.apiKey,
+        systemPrompt:
+          'Classify the user prompt into one intent: "vision_multimodal", "long_doc", "web_search", "deep_coding", "research_proof", "quick_qa", or "general". Return strict JSON: {"intent":"...","reason":"short 6-word reason"}.',
+        prompt: `Prompt (${params.promptText.length} chars):\n${params.promptText.slice(0, 800)}`,
+        maxOutputTokens: 96,
+        temperature: 0,
+        jsonMode: resolution.modelDef.provider === 'gemini',
+        abortSignal: combinedSignal,
       });
-      return {
-        modelId: picked.modelId,
-        intent: llmResult.data.intent,
-        reason:
-          params.routingPolicy && params.routingPolicy !== 'best_quality'
-            ? `${picked.reason} (${llmResult.data.reason})`
-            : llmResult.data.reason,
-        orchestratedBy: llmResult.modelId,
-        liveLlmUsed: true,
-      };
+
+      if (text) {
+        const parsedJson = extractJsonObject(text);
+        const llmData = ClassificationSchema.parse(parsedJson);
+        const picked = selectModelForIntent({
+          intent: llmData.intent,
+          routingPolicy: params.routingPolicy,
+          availableProviders: params.availableProviders,
+          customModels: params.customModels,
+        });
+        return {
+          modelId: picked.modelId,
+          intent: llmData.intent,
+          reason:
+            params.routingPolicy && params.routingPolicy !== 'best_quality'
+              ? `${picked.reason} (${llmData.reason})`
+              : llmData.reason,
+          orchestratedBy: resolution.modelDef.id,
+          liveLlmUsed: true,
+          source: 'llm',
+        };
+      }
+    } catch (err) {
+      if (isNonRetryableOrchestratorAuthError(err) && candidates.length === 1) {
+        break;
+      }
+      // Fail over cleanly to the next candidate on 429/402/5xx/timeout before falling back to heuristic
     }
-  } catch {
-    // Intentionally swallow latency-budget timeouts and fall back deterministically
   }
 
   return {
@@ -426,6 +516,7 @@ export async function classifyPromptWithOrchestrator(params: {
     reason: deterministic.reason,
     orchestratedBy: configuredOrchestrator,
     liveLlmUsed: false,
+    source: 'heuristic',
   };
 }
 
@@ -458,17 +549,47 @@ export async function enhancePromptWithOrchestrator(params: {
   fallbackModelId?: string | null;
   userId?: string | null;
   abortSignal?: AbortSignal;
+  demoPreviewMode?: boolean;
 }): Promise<OrchestratorTextResult> {
   const trimmed = params.promptText.trim();
   const configuredId = normalizeModelId(
     params.orchestratorModelId || DEFAULT_ORCHESTRATOR_MODEL_ID
   );
 
+  const resolution = await resolveOrchestratorExecution({
+    orchestratorModelId: configuredId,
+    fallbackModelId: params.fallbackModelId,
+    userId: params.userId,
+  });
+
+  if (!resolution) {
+    if (params.demoPreviewMode) {
+      return {
+        ok: true,
+        text: buildDeterministicEnhancedPrompt(trimmed),
+        modelId: configuredId,
+        usedFallback: true,
+        liveLlmUsed: false,
+        source: 'demo_preview',
+      };
+    }
+    return {
+      ok: false,
+      text: trimmed,
+      modelId: configuredId,
+      usedFallback: false,
+      liveLlmUsed: false,
+      source: 'error',
+      errorCode: 'KEY_MISSING',
+      errorMessage:
+        'No API key configured for Prompt Enhancer. Add a provider key in Settings or enable Demo Preview Mode.',
+    };
+  }
+
   try {
-    const res = await runOrchestratorText({
-      orchestratorModelId: configuredId,
-      fallbackModelId: params.fallbackModelId,
-      userId: params.userId,
+    const text = await invokeModelText({
+      modelDef: resolution.modelDef,
+      apiKey: resolution.apiKey,
       systemPrompt: [
         'You are Looma’s prompt optimization orchestrator.',
         'Rewrite the user’s draft prompt so it is sharper, unambiguous, structured with clear Objective, Requirements/Constraints, and Output Format.',
@@ -479,19 +600,67 @@ export async function enhancePromptWithOrchestrator(params: {
       temperature: 0.2,
       abortSignal: params.abortSignal,
     });
-    if (res?.text) {
-      return res;
+    if (text) {
+      return {
+        ok: true,
+        text,
+        modelId: resolution.modelDef.id,
+        usedFallback: resolution.usedFallback,
+        liveLlmUsed: true,
+        source: 'llm',
+      };
     }
-  } catch {
-    // Fall back deterministically below
-  }
 
-  return {
-    text: buildDeterministicEnhancedPrompt(trimmed),
-    modelId: configuredId,
-    usedFallback: true,
-    liveLlmUsed: false,
-  };
+    if (params.demoPreviewMode) {
+      return {
+        ok: true,
+        text: buildDeterministicEnhancedPrompt(trimmed),
+        modelId: resolution.modelDef.id,
+        usedFallback: true,
+        liveLlmUsed: false,
+        source: 'demo_preview',
+      };
+    }
+
+    return {
+      ok: false,
+      text: trimmed,
+      modelId: resolution.modelDef.id,
+      usedFallback: resolution.usedFallback,
+      liveLlmUsed: false,
+      source: 'error',
+      errorCode: 'UPSTREAM_5XX',
+      errorMessage: 'Prompt Enhancer returned an empty response.',
+    };
+  } catch (err) {
+    if (params.demoPreviewMode) {
+      return {
+        ok: true,
+        text: buildDeterministicEnhancedPrompt(trimmed),
+        modelId: resolution.modelDef.id,
+        usedFallback: true,
+        liveLlmUsed: false,
+        source: 'demo_preview',
+      };
+    }
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' ||
+        err.name === 'AbortError' ||
+        /timeout|timed out/i.test(err.message));
+    return {
+      ok: false,
+      text: trimmed,
+      modelId: resolution.modelDef.id,
+      usedFallback: resolution.usedFallback,
+      liveLlmUsed: false,
+      source: 'error',
+      errorCode: isTimeout ? 'TIMEOUT' : 'UPSTREAM_5XX',
+      errorMessage: isTimeout
+        ? 'Prompt Enhancer timed out. Original draft kept intact.'
+        : 'Prompt Enhancer upstream call failed. Original draft kept intact.',
+    };
+  }
 }
 
 export function buildDeterministicThreadTitle(promptText: string): string {
@@ -553,6 +722,7 @@ export async function generateThreadTitleWithOrchestrator(params: {
   }
 
   return {
+    ok: true,
     text: buildDeterministicThreadTitle(params.userMessage),
     modelId: configuredId,
     usedFallback: true,

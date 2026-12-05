@@ -1,7 +1,7 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { PatchMessageSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
   deleteThreadMessage,
   listThreadMessages,
@@ -15,25 +15,23 @@ import type {
   UnifiedMessage,
 } from '@/types/ai';
 
-const PatchMessageSchema = z.object({
-  messageId: z.string().min(1),
-  feedbackRating: z.union([z.literal(-1), z.literal(1), z.null()]).optional(),
-  feedbackReason: z.string().max(400).nullable().optional(),
-  branchIndex: z.number().int().min(0).optional(),
-});
-
 export async function GET(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
   const threadId = new URL(req.url).searchParams.get('threadId');
   if (!threadId) {
-    return NextResponse.json({ error: 'threadId is required' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'threadId is required',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  const rows = await listThreadMessages(threadId, effectiveUserId);
+  const rows = await listThreadMessages(threadId, ctx.userId);
   const messages: UnifiedMessage[] = rows.map((row) => ({
     id: row.id,
     threadId: row.thread_id,
@@ -71,54 +69,67 @@ export async function GET(req: Request) {
     createdAt: row.created_at,
   }));
 
-  return NextResponse.json({ messages });
+  return withRequestIdHeader(NextResponse.json({ messages }), ctx.requestId);
 }
 
 export async function PATCH(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const parsed = PatchMessageSchema.safeParse(rawJson.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid message patch payload', details: parsed.error.issues },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid message patch payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
   const ok = await updateMessageMetadata({
-    userId: effectiveUserId,
+    userId: ctx.userId,
     messageId: parsed.data.messageId,
     feedbackRating: parsed.data.feedbackRating,
     feedbackReason: parsed.data.feedbackReason,
     branchIndex: parsed.data.branchIndex,
   });
 
-  return NextResponse.json({ ok });
+  return withRequestIdHeader(NextResponse.json({ ok }), ctx.requestId);
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'default' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
   const id = new URL(req.url).searchParams.get('id');
   if (!id) {
-    return NextResponse.json({ error: 'Message id is required' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Message id is required',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
-  const ok = await deleteThreadMessage(effectiveUserId, id);
-  return NextResponse.json({ ok });
+  const ok = await deleteThreadMessage(ctx.userId, id);
+  return withRequestIdHeader(NextResponse.json({ ok }), ctx.requestId);
 }

@@ -39,12 +39,14 @@ function RateLimitCountdown({ seconds }: { seconds: number }) {
 export function ErrorFallbackBanner({
   fallbackInfo,
   errorMessage,
+  requestId,
   onRetry,
   onDismissFallback,
   onDismissError,
 }: {
   fallbackInfo?: ErrorFallbackInfo | null;
   errorMessage?: string | null;
+  requestId?: string | null;
   onRetry?: () => void;
   onDismissFallback?: () => void;
   onDismissError?: () => void;
@@ -52,6 +54,7 @@ export function ErrorFallbackBanner({
   if (!fallbackInfo && !errorMessage) return null;
 
   const classified = errorMessage ? classifyStreamError(errorMessage) : null;
+  const displayRequestId = requestId ?? fallbackInfo?.requestId ?? null;
   const ErrorIcon =
     classified?.kind === 'network'
       ? WifiOff
@@ -121,6 +124,11 @@ export function ErrorFallbackBanner({
             <p className="break-words text-[11px] opacity-90">
               {classified.description}
             </p>
+            {displayRequestId && (
+              <p className="font-mono text-[10px] tabular-nums opacity-75">
+                requestId: {displayRequestId}
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {onRetry && classified.suggestRetry !== false && (

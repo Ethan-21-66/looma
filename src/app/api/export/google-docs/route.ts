@@ -1,35 +1,42 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
-
-const GoogleDocsExportSchema = z.object({
-  artifactId: z.string().optional(),
-  title: z.string().min(1).max(200),
-  content: z.string().min(1),
-  artifactType: z
-    .enum(['code', 'markdown', 'html', 'diagram', 'image', 'video'])
-    .default('markdown'),
-});
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { GoogleDocsExportSchema } from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 
 export async function POST(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
+    req
+      .json()
+      .then((data: unknown) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const, data: null })),
+  ]);
+
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
-  let body;
-  try {
-    body = GoogleDocsExportSchema.parse(await req.json());
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid Google Docs export request',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
-    );
+  if (!rawJson.ok) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
+
+  const parsed = GoogleDocsExportSchema.safeParse(rawJson.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid Google Docs export request',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
+  }
+  const body = parsed.data;
 
   const accessToken = process.env.GOOGLE_DOCS_ACCESS_TOKEN;
   if (accessToken && accessToken.length > 20) {
@@ -40,6 +47,7 @@ export async function POST(req: Request) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ title: body.title }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (createRes.ok) {
@@ -62,27 +70,33 @@ export async function POST(req: Request) {
               },
             ],
           }),
+          signal: AbortSignal.timeout(8000),
         }
       );
 
       const googleDocUrl = `https://docs.google.com/document/d/${created.documentId}/edit`;
-      return NextResponse.json({
-        ok: true,
-        mode: 'live',
-        documentId: created.documentId,
-        googleDocUrl,
-      });
+      return withRequestIdHeader(
+        NextResponse.json({
+          ok: true,
+          mode: 'live',
+          documentId: created.documentId,
+          googleDocUrl,
+        }),
+        ctx.requestId
+      );
     }
   }
 
-  // Clean local fallback when Google OAuth token is not configured in web server env
   const docId = `local-doc-${crypto.randomUUID().slice(0, 8)}`;
-  return NextResponse.json({
-    ok: true,
-    mode: 'local-fallback',
-    documentId: docId,
-    googleDocUrl: `https://docs.new?title=${encodeURIComponent(body.title)}`,
-    message:
-      'Generated Google Docs export link (set GOOGLE_DOCS_ACCESS_TOKEN for automatic Drive creation).',
-  });
+  return withRequestIdHeader(
+    NextResponse.json({
+      ok: true,
+      mode: 'local-fallback',
+      documentId: docId,
+      googleDocUrl: `https://docs.new?title=${encodeURIComponent(body.title)}`,
+      message:
+        'Generated Google Docs export link (set GOOGLE_DOCS_ACCESS_TOKEN for automatic Drive creation).',
+    }),
+    ctx.requestId
+  );
 }

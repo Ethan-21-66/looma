@@ -1,32 +1,15 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import {
+  CreatePresetSchema,
+  PatchPresetSchema,
+} from '@/lib/api/contracts';
+import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
 import {
   deletePromptPreset,
   listPromptPresets,
   upsertPromptPreset,
 } from '@/lib/db/queries';
-
-const CreatePresetSchema = z.object({
-  id: z.string().optional(),
-  title: z.string().trim().min(1).max(120),
-  command: z.string().trim().min(1).max(40),
-  prompt: z.string().trim().min(1).max(8000),
-  mode: z.enum(['chat', 'compare']).default('chat'),
-  preferredModel: z.string().nullable().optional(),
-  sortOrder: z.number().int().min(0).optional(),
-});
-
-const PatchPresetSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().trim().min(1).max(120).optional(),
-  command: z.string().trim().min(1).max(40).optional(),
-  prompt: z.string().trim().min(1).max(8000).optional(),
-  mode: z.enum(['chat', 'compare']).optional(),
-  preferredModel: z.string().nullable().optional(),
-  sortOrder: z.number().int().min(0).optional(),
-});
 
 function toPresetResponse(row: {
   id: string;
@@ -47,78 +30,107 @@ function toPresetResponse(row: {
   };
 }
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const presets = await listPromptPresets(userId ?? 'local-dev-user');
-  return NextResponse.json({ ok: true, presets: presets.map(toPresetResponse) });
+  const presets = await listPromptPresets(ctx.userId);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, presets: presets.map(toPresetResponse) }),
+    ctx.requestId
+  );
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
   const parsed = CreatePresetSchema.safeParse(rawJson.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid preset payload', details: parsed.error.message },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid preset payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
   const preset = await upsertPromptPreset({
     ...parsed.data,
-    userId: userId ?? 'local-dev-user',
+    userId: ctx.userId,
   });
-  return NextResponse.json(
-    { ok: true, preset: toPresetResponse(preset) },
-    { status: 201 }
+  return withRequestIdHeader(
+    NextResponse.json(
+      { ok: true, preset: toPresetResponse(preset) },
+      { status: 201 }
+    ),
+    ctx.requestId
   );
 }
 
 export async function PATCH(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'default' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!ctx.ok) {
+    return ctx.response;
   }
   if (!rawJson.ok) {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
   const parsed = PatchPresetSchema.safeParse(rawJson.data);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid preset update', details: parsed.error.message },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid preset update',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const existing = (await listPromptPresets(effectiveUserId)).find(
+  const existing = (await listPromptPresets(ctx.userId)).find(
     (p) => p.id === parsed.data.id
   );
   if (!existing) {
-    return NextResponse.json({ error: 'Preset not found' }, { status: 404 });
+    return jsonErrorResponse({
+      code: 'NOT_FOUND',
+      message: 'Preset not found',
+      retryable: false,
+      status: 404,
+      requestId: ctx.requestId,
+    });
   }
 
   const preset = await upsertPromptPreset({
     id: existing.id,
-    userId: effectiveUserId,
+    userId: ctx.userId,
     title: parsed.data.title ?? existing.title,
     command: parsed.data.command ?? existing.slash_command,
     prompt: parsed.data.prompt ?? existing.prompt_template,
@@ -129,18 +141,30 @@ export async function PATCH(req: Request) {
         : existing.preferred_model,
     sortOrder: parsed.data.sortOrder ?? existing.sort_order,
   });
-  return NextResponse.json({ ok: true, preset: toPresetResponse(preset) });
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, preset: toPresetResponse(preset) }),
+    ctx.requestId
+  );
 }
 
 export async function DELETE(req: Request) {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const ctx = await requireApiContext(req, { bucket: 'default' });
+  if (!ctx.ok) {
+    return ctx.response;
   }
   const id = new URL(req.url).searchParams.get('id');
   if (!id) {
-    return NextResponse.json({ error: 'Preset id is required' }, { status: 400 });
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Preset id is required',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
-  await deletePromptPreset(userId ?? 'local-dev-user', id);
-  return NextResponse.json({ ok: true, id });
+  await deletePromptPreset(ctx.userId, id);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, id }),
+    ctx.requestId
+  );
 }

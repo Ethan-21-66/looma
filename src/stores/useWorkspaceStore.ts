@@ -5,6 +5,10 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
 import type {
+  ChatRequestInput,
+  CompareRequestInput,
+} from '@/lib/api/contracts';
+import type {
   KlingCameraMotion,
   KlingModelVersion,
   KlingStylePreset,
@@ -44,6 +48,7 @@ import type {
   ModelInferencePreset,
   PinnedContextItem,
   PromptPresetItem,
+  ProviderStatusSummary,
   RoutingLogEntry,
   RoutingPolicy,
   SavedCompareLineup,
@@ -54,6 +59,180 @@ import type {
   WorkspaceItem,
 } from '@/types/ai';
 import type { ArtifactType, ThreadMode } from '@/types/database';
+
+const PREFS_BROADCAST_CHANNEL_NAME = 'looma-prefs-sync';
+let prefsBroadcastChannel: BroadcastChannel | null = null;
+
+function getPrefsBroadcastChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    return null;
+  }
+  if (!prefsBroadcastChannel) {
+    prefsBroadcastChannel = new BroadcastChannel(PREFS_BROADCAST_CHANNEL_NAME);
+  }
+  return prefsBroadcastChannel;
+}
+
+function broadcastPrefsChange(patch: {
+  routingPolicy?: RoutingPolicy;
+  privacyMode?: boolean;
+  budgetCapUsd?: number | null;
+  dailyBudgetCapUsd?: number | null;
+  onboardingCompleted?: boolean;
+  ambientMotion?: boolean;
+  reducedMotionOverride?: boolean;
+  themePreference?: 'dark' | 'light' | null;
+}): void {
+  try {
+    getPrefsBroadcastChannel()?.postMessage({
+      type: 'prefs_updated',
+      patch,
+    });
+  } catch {
+    // BroadcastChannel unsupported or closed
+  }
+}
+
+function persistProfilePrefsToServer(patch: {
+  routingPolicy?: RoutingPolicy;
+  privacyMode?: boolean;
+  budgetCapUsd?: number | null;
+  dailyBudgetCapUsd?: number | null;
+  onboardingCompleted?: boolean;
+  ambientMotion?: boolean;
+  reducedMotionOverride?: boolean;
+  themePreference?: 'dark' | 'light' | null;
+}): void {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  void fetch('/api/profile', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }).catch(() => {});
+}
+
+export function syncThemePreference(theme: 'dark' | 'light'): void {
+  persistProfilePrefsToServer({ themePreference: theme });
+  broadcastPrefsChange({ themePreference: theme });
+}
+
+export interface SafeStorageLike {
+  getItem: (name: string) => string | null;
+  setItem: (name: string, value: string) => void;
+  removeItem: (name: string) => void;
+}
+
+export function createSafeLocalStorage(
+  backing?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+): SafeStorageLike {
+  const memoryFallback = new Map<string, string>();
+  const resolveStorage = () => {
+    if (backing !== undefined) return backing;
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    getItem: (name) => {
+      try {
+        const target = resolveStorage();
+        if (target) {
+          const val = target.getItem(name);
+          if (val !== null) return val;
+        }
+      } catch {
+        // Safari Private Mode / blocked storage fallback
+      }
+      return memoryFallback.get(name) ?? null;
+    },
+    setItem: (name, value) => {
+      memoryFallback.set(name, value);
+      try {
+        const target = resolveStorage();
+        target?.setItem(name, value);
+      } catch {
+        // Swallow QuotaExceededError / SecurityError so store mutations stay responsive in memory
+      }
+    },
+    removeItem: (name) => {
+      memoryFallback.delete(name);
+      try {
+        const target = resolveStorage();
+        target?.removeItem(name);
+      } catch {
+        // Ignore restricted storage removal error
+      }
+    },
+  };
+}
+
+export function migrateWorkspaceStoreState(
+  persistedState: unknown
+): Record<string, unknown> {
+  if (!persistedState || typeof persistedState !== 'object') {
+    return {};
+  }
+  const s = { ...(persistedState as Record<string, unknown>) };
+
+  if (typeof s.activeModel === 'string') {
+    s.activeModel = resolveActiveModelId(s.activeModel);
+  }
+  if (typeof s.orchestratorModel === 'string') {
+    s.orchestratorModel = resolveActiveModelId(s.orchestratorModel);
+  }
+  if (Array.isArray(s.compareModels)) {
+    const normalizedCompare = Array.from(
+      new Set(
+        s.compareModels
+          .filter((x): x is string => typeof x === 'string')
+          .map(resolveActiveModelId)
+      )
+    );
+    s.compareModels =
+      normalizedCompare.length >= 2
+        ? normalizedCompare
+        : [...DEFAULT_COMPARE_MODELS];
+  }
+  if (Array.isArray(s.favoriteModels)) {
+    s.favoriteModels = s.favoriteModels
+      .filter((x): x is string => typeof x === 'string')
+      .map(resolveActiveModelId);
+  }
+  if (Array.isArray(s.recentModels)) {
+    s.recentModels = s.recentModels
+      .filter((x): x is string => typeof x === 'string')
+      .map(resolveActiveModelId)
+      .slice(0, 6);
+  }
+  if (Array.isArray(s.threads)) {
+    s.threads = s.threads.map((t) => {
+      if (!t || typeof t !== 'object') return t;
+      const thread = t as Record<string, unknown>;
+      return {
+        ...thread,
+        activeModel:
+          typeof thread.activeModel === 'string'
+            ? resolveActiveModelId(thread.activeModel)
+            : DEFAULT_MODEL_ID,
+      };
+    });
+  }
+  if (Array.isArray(s.promptHistory)) {
+    s.promptHistory = s.promptHistory.slice(-50);
+  }
+  if (Array.isArray(s.routingLogs)) {
+    s.routingLogs = s.routingLogs.slice(0, 80);
+  }
+  if (Array.isArray(s.usageEvents)) {
+    s.usageEvents = s.usageEvents.slice(0, 200);
+  }
+
+  return s;
+}
 
 export interface WorkspaceThread {
   id: string;
@@ -175,20 +354,20 @@ export interface CanvasConsoleEntry {
 export const DEFAULT_COMPARE_LINEUPS: SavedCompareLineup[] = [
   {
     id: 'preset-coding-trio',
-    name: 'Coding Trio',
-    models: ['gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
+    name: 'Gemini Flagship vs Flash',
+    models: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
     isPreset: true,
   },
   {
     id: 'preset-cheap-fast',
     name: 'Cheap & Fast',
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gpt-6-luna'],
+    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
     isPreset: true,
   },
   {
     id: 'preset-frontier-quad',
-    name: 'Frontier Quartet',
-    models: ['gemini-4-carbon', 'claude-opus-5-5', 'gpt-6.2-astra', 'gemini-4-neon'],
+    name: 'Full Verified Trio',
+    models: ['gemini-4-hydrogen', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'],
     isPreset: true,
   },
 ];
@@ -266,6 +445,9 @@ export interface WorkspaceState {
   customProviders: CustomProviderItem[];
   customModels: CustomModelItem[];
   liveFetchedModels: LiveFetchedModel[];
+  providerStatuses: Record<string, ProviderStatusSummary>;
+  liveModelsFetchedAt: string | null;
+  liveModelsCacheHit: boolean;
 
   // Chat, Compare & Handoff state
   threads: WorkspaceThread[];
@@ -382,7 +564,7 @@ export interface WorkspaceState {
   hydrateFromServer: () => Promise<void>;
   hydrateThreadMessages: (threadId: string) => Promise<void>;
   refreshModelsAndProviders: () => Promise<void>;
-  fetchLiveModels: () => Promise<void>;
+  fetchLiveModels: (forceRefresh?: boolean) => Promise<void>;
   createWorkspace: (params: {
     name: string;
     icon?: string;
@@ -642,6 +824,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       customProviders: [],
       customModels: [],
       liveFetchedModels: [],
+      providerStatuses: {},
+      liveModelsFetchedAt: null,
+      liveModelsCacheHit: false,
 
       threads: [],
       messagesByThread: {},
@@ -649,7 +834,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       handoffByThread: {},
       pinnedContextByThread: {},
       modelParams: DEFAULT_MODEL_PARAMS,
-      favoriteModels: ['gemini-4-hydrogen', 'claude-sonnet-5-5'],
+      favoriteModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
       recentModels: [],
       rateLimitedUntilByProvider: {},
       promptHistory: [],
@@ -674,7 +859,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       compareBlindByGroup: {},
       compareJudgeByGroup: {},
 
-      setRoutingPolicy: (policy) => set({ routingPolicy: policy }),
+      setRoutingPolicy: (policy) => {
+        set({ routingPolicy: policy });
+        persistProfilePrefsToServer({ routingPolicy: policy });
+        broadcastPrefsChange({ routingPolicy: policy });
+      },
 
       clearRoutingLogs: () => set({ routingLogs: [] }),
 
@@ -727,6 +916,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               : t
           ),
         }));
+        if (
+          threadId &&
+          threadId !== 'new' &&
+          !get().privacyMode &&
+          typeof fetch === 'function'
+        ) {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: threadId,
+              systemPrompt: normalizedPrompt,
+            }),
+          }).catch(() => {});
+        }
       },
 
       addPinnedContext: (threadId, item) => {
@@ -739,48 +943,90 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           content,
           createdAt: new Date().toISOString(),
         };
+        let nextPins: PinnedContextItem[] = [];
         set((state) => {
           const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          nextPins = [...prev, entry];
           return {
             pinnedContextByThread: {
               ...(state.pinnedContextByThread ?? {}),
-              [threadId]: [...prev, entry],
+              [threadId]: nextPins,
             },
           };
         });
+        if (
+          threadId &&
+          threadId !== 'new' &&
+          !get().privacyMode &&
+          typeof fetch === 'function'
+        ) {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: threadId, pinnedContext: nextPins }),
+          }).catch(() => {});
+        }
       },
 
       updatePinnedContext: (threadId, itemId, patch) => {
+        let nextPins: PinnedContextItem[] = [];
         set((state) => {
           const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          nextPins = prev.map((item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  title: patch.title !== undefined ? patch.title : item.title,
+                  content:
+                    patch.content !== undefined ? patch.content : item.content,
+                }
+              : item
+          );
           return {
             pinnedContextByThread: {
               ...(state.pinnedContextByThread ?? {}),
-              [threadId]: prev.map((item) =>
-                item.id === itemId
-                  ? {
-                      ...item,
-                      title: patch.title !== undefined ? patch.title : item.title,
-                      content:
-                        patch.content !== undefined ? patch.content : item.content,
-                    }
-                  : item
-              ),
+              [threadId]: nextPins,
             },
           };
         });
+        if (
+          threadId &&
+          threadId !== 'new' &&
+          !get().privacyMode &&
+          typeof fetch === 'function'
+        ) {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: threadId, pinnedContext: nextPins }),
+          }).catch(() => {});
+        }
       },
 
       removePinnedContext: (threadId, itemId) => {
+        let nextPins: PinnedContextItem[] = [];
         set((state) => {
           const prev = state.pinnedContextByThread?.[threadId] ?? [];
+          nextPins = prev.filter((item) => item.id !== itemId);
           return {
             pinnedContextByThread: {
               ...(state.pinnedContextByThread ?? {}),
-              [threadId]: prev.filter((item) => item.id !== itemId),
+              [threadId]: nextPins,
             },
           };
         });
+        if (
+          threadId &&
+          threadId !== 'new' &&
+          !get().privacyMode &&
+          typeof fetch === 'function'
+        ) {
+          void fetch('/api/threads', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: threadId, pinnedContext: nextPins }),
+          }).catch(() => {});
+        }
       },
 
       setModelParams: (patch) => {
@@ -1137,21 +1383,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           sessionUsageByModel: {},
         }),
 
-      setBudgetCapUsd: (cap) =>
-        set({
-          budgetCapUsd:
-            typeof cap === 'number' && Number.isFinite(cap) && cap > 0
-              ? Number(cap.toFixed(2))
-              : null,
-        }),
+      setBudgetCapUsd: (cap) => {
+        const normalized =
+          typeof cap === 'number' && Number.isFinite(cap) && cap > 0
+            ? Number(cap.toFixed(2))
+            : null;
+        set({ budgetCapUsd: normalized });
+        persistProfilePrefsToServer({ budgetCapUsd: normalized });
+        broadcastPrefsChange({ budgetCapUsd: normalized });
+      },
 
-      setDailyBudgetCapUsd: (cap) =>
-        set({
-          dailyBudgetCapUsd:
-            typeof cap === 'number' && Number.isFinite(cap) && cap > 0
-              ? Number(cap.toFixed(2))
-              : null,
-        }),
+      setDailyBudgetCapUsd: (cap) => {
+        const normalized =
+          typeof cap === 'number' && Number.isFinite(cap) && cap > 0
+            ? Number(cap.toFixed(2))
+            : null;
+        set({ dailyBudgetCapUsd: normalized });
+        persistProfilePrefsToServer({ dailyBudgetCapUsd: normalized });
+        broadcastPrefsChange({ dailyBudgetCapUsd: normalized });
+      },
 
       setWorkspaceBudgetCapUsd: (workspaceId, cap) =>
         set((state) => {
@@ -1166,6 +1416,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setPrivacyMode: (enabled) => {
         set({ privacyMode: enabled });
+        persistProfilePrefsToServer({ privacyMode: enabled });
+        broadcastPrefsChange({ privacyMode: enabled });
         if (enabled) {
           toast.info('Privacy Mode active — new chats stay ephemeral in memory.');
         }
@@ -1173,7 +1425,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setDemoPreviewMode: (enabled) => set({ demoPreviewMode: enabled }),
 
-      setReducedMotionOverride: (enabled) => set({ reducedMotionOverride: enabled }),
+      setReducedMotionOverride: (enabled) => {
+        set({ reducedMotionOverride: enabled });
+        persistProfilePrefsToServer({ reducedMotionOverride: enabled });
+        broadcastPrefsChange({ reducedMotionOverride: enabled });
+      },
 
       setStudioMode: (studioMode) => set({ studioMode }),
 
@@ -1203,7 +1459,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           promptHistory: [],
           activeThreadId: null,
         });
-        toast.success('All local workspace data cleared.');
+        if (typeof window !== 'undefined' && typeof fetch === 'function') {
+          void fetch('/api/profile', { method: 'DELETE' }).catch(() => {});
+        }
+        toast.success('All workspace data cleared.');
       },
 
       markOnboardingCompleted: () =>
@@ -1218,12 +1477,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setTourStep: (step) => set({ tourStep: step }),
 
-      completeFeatureTour: () =>
+      completeFeatureTour: () => {
         set({
           hasCompletedOnboarding: true,
           isTourOpen: false,
           tourStep: 0,
-        }),
+        });
+        persistProfilePrefsToServer({ onboardingCompleted: true });
+        broadcastPrefsChange({ onboardingCompleted: true });
+      },
 
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
 
@@ -1237,7 +1499,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           ].slice(0, 8),
         })),
 
-      setAmbientMotion: (enabled) => set({ ambientMotion: enabled }),
+      setAmbientMotion: (enabled) => {
+        set({ ambientMotion: enabled });
+        persistProfilePrefsToServer({ ambientMotion: enabled });
+        broadcastPrefsChange({ ambientMotion: enabled });
+      },
 
       refreshModelsAndProviders: async () => {
         try {
@@ -1258,16 +1524,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
-      fetchLiveModels: async () => {
+      fetchLiveModels: async (forceRefresh = false) => {
         try {
-          const res = await fetch('/api/models/live');
+          const res = await fetch(
+            forceRefresh ? '/api/models/live?refresh=1' : '/api/models/live'
+          );
           if (!res.ok) return;
           const data = (await res.json()) as {
             models?: LiveFetchedModel[];
+            providerStatuses?: Record<string, ProviderStatusSummary>;
+            fetchedAt?: string;
+            cacheHit?: boolean;
           };
-          if (data.models) {
-            set({ liveFetchedModels: data.models });
-          }
+          set({
+            liveFetchedModels: data.models ?? [],
+            providerStatuses: data.providerStatuses ?? {},
+            liveModelsFetchedAt: data.fetchedAt ?? new Date().toISOString(),
+            liveModelsCacheHit: Boolean(data.cacheHit),
+          });
         } catch {
           // Non-fatal
         }
@@ -1298,14 +1572,44 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           if (profileRes?.ok) {
             const pData = (await profileRes.json()) as {
               orchestratorModel?: string;
+              privacyMode?: boolean;
+              routingPolicy?: RoutingPolicy;
+              budgetCapUsd?: number | null;
+              dailyBudgetCapUsd?: number | null;
+              onboardingCompleted?: boolean;
+              ambientMotion?: boolean;
+              reducedMotionOverride?: boolean;
             };
-            if (pData.orchestratorModel) {
-              set({
-                orchestratorModel: resolveActiveModelId(
-                  pData.orchestratorModel
-                ),
-              });
-            }
+            set((prev) => ({
+              orchestratorModel: pData.orchestratorModel
+                ? resolveActiveModelId(pData.orchestratorModel)
+                : prev.orchestratorModel,
+              privacyMode:
+                typeof pData.privacyMode === 'boolean'
+                  ? pData.privacyMode
+                  : prev.privacyMode,
+              routingPolicy: pData.routingPolicy ?? prev.routingPolicy,
+              budgetCapUsd:
+                pData.budgetCapUsd !== undefined
+                  ? pData.budgetCapUsd
+                  : prev.budgetCapUsd,
+              dailyBudgetCapUsd:
+                pData.dailyBudgetCapUsd !== undefined
+                  ? pData.dailyBudgetCapUsd
+                  : prev.dailyBudgetCapUsd,
+              hasCompletedOnboarding:
+                typeof pData.onboardingCompleted === 'boolean'
+                  ? pData.onboardingCompleted || prev.hasCompletedOnboarding
+                  : prev.hasCompletedOnboarding,
+              ambientMotion:
+                typeof pData.ambientMotion === 'boolean'
+                  ? pData.ambientMotion
+                  : prev.ambientMotion,
+              reducedMotionOverride:
+                typeof pData.reducedMotionOverride === 'boolean'
+                  ? pData.reducedMotionOverride
+                  : prev.reducedMotionOverride,
+            }));
           }
 
           if (wsRes?.ok) {
@@ -1454,6 +1758,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
                 progress: number;
                 result_url: string | null;
+                is_favorite?: boolean;
                 error_message: string | null;
                 created_at: string;
               }>;
@@ -1495,7 +1800,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                     source: cfg.source === 'live' ? 'live' : 'mock',
                     createdAt: job.created_at,
                     error: job.error_message ?? undefined,
-                    isFavorite: byId.get(job.id)?.isFavorite ?? false,
+                    isFavorite:
+                      byId.get(job.id)?.isFavorite ??
+                      Boolean(job.is_favorite),
                   };
                   byId.set(job.id, item);
                 }
@@ -1518,12 +1825,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return;
         }
         try {
-          const res = await fetch(
-            `/api/messages?threadId=${encodeURIComponent(threadId)}`
-          );
-          if (!res.ok) return;
+          const [msgRes, artRes] = await Promise.all([
+            fetch(`/api/messages?threadId=${encodeURIComponent(threadId)}`),
+            fetch(
+              `/api/artifacts?threadId=${encodeURIComponent(threadId)}`
+            ).catch(() => null),
+          ]);
+          if (artRes?.ok) {
+            const artData = (await artRes.json().catch(() => ({}))) as {
+              artifacts?: UnifiedArtifact[];
+            };
+            if (Array.isArray(artData.artifacts) && artData.artifacts.length > 0) {
+              set((prev) => {
+                const nextArtifacts = { ...prev.artifactsById };
+                for (const remoteArt of artData.artifacts!) {
+                  const localArt = nextArtifacts[remoteArt.id];
+                  if (
+                    !localArt ||
+                    remoteArt.currentVersion >= localArt.currentVersion
+                  ) {
+                    nextArtifacts[remoteArt.id] = remoteArt;
+                  }
+                }
+                return { artifactsById: nextArtifacts };
+              });
+            }
+          }
+          if (!msgRes.ok) return;
           if (get().streamingThreadId === threadId) return;
-          const data = (await res.json()) as { messages?: UnifiedMessage[] };
+          const data = (await msgRes.json()) as { messages?: UnifiedMessage[] };
           const remote = data.messages ?? [];
           if (remote.length === 0) return;
 
@@ -1789,6 +2119,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           },
           activeThreadId: newId,
         }));
+        if (!get().privacyMode && typeof fetch === 'function') {
+          void fetch('/api/threads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sourceThreadId: threadId,
+              newThreadId: newId,
+            }),
+          }).catch(() => {});
+        }
         toast.success(`Duplicated "${source.title}"`);
         return newId;
       },
@@ -1892,15 +2232,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       emptyTrash: () => {
-        const ids = (get().trashedThreads ?? []).map((item) => item.thread.id);
         set({ trashedThreads: [] });
-        for (const id of ids) {
-          void fetch(
-            `/api/threads?id=${encodeURIComponent(id)}&permanent=true`,
-            {
-              method: 'DELETE',
-            }
-          ).catch(() => {});
+        if (!get().privacyMode && typeof fetch === 'function') {
+          void fetch('/api/threads?emptyTrash=true', {
+            method: 'DELETE',
+          }).catch(() => {});
         }
       },
 
@@ -2063,12 +2399,37 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           isCanvasOpen: true,
         }));
 
+        if (
+          !get().privacyMode &&
+          typeof fetch === 'function' &&
+          artifact.threadId !== 'studio'
+        ) {
+          void fetch('/api/artifacts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: artifact.id,
+              threadId: artifact.threadId,
+              title: artifact.title,
+              artifactType: artifact.artifactType,
+              language: artifact.language,
+              content: artifact.content,
+              mediaUrl: artifact.mediaUrl,
+              promptNote: params.promptNote ?? 'Initial version',
+              versionNumber: 1,
+              files: artifact.files,
+              activeFilePath: artifact.activeFilePath ?? null,
+            }),
+          }).catch(() => {});
+        }
+
         return id;
       },
 
       setActiveArtifactId: (artifactId) => set({ activeArtifactId: artifactId }),
 
-      appendArtifactVersion: (artifactId, { content, promptNote }) =>
+      appendArtifactVersion: (artifactId, { content, promptNote }) => {
+        let persistedSnapshot: UnifiedArtifact | null = null;
         set((prev) => {
           const existing = prev.artifactsById[artifactId];
           if (!existing) return prev;
@@ -2091,13 +2452,40 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ],
             updatedAt: now,
           };
+          persistedSnapshot = updated;
           return {
             artifactsById: {
               ...prev.artifactsById,
               [artifactId]: updated,
             },
           };
-        }),
+        });
+        if (
+          persistedSnapshot &&
+          !get().privacyMode &&
+          typeof fetch === 'function' &&
+          (persistedSnapshot as UnifiedArtifact).threadId !== 'studio'
+        ) {
+          const snap = persistedSnapshot as UnifiedArtifact;
+          void fetch('/api/artifacts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: snap.id,
+              threadId: snap.threadId,
+              title: snap.title,
+              artifactType: snap.artifactType,
+              language: snap.language,
+              content: snap.content,
+              mediaUrl: snap.mediaUrl,
+              promptNote: promptNote ?? `Revision v${snap.currentVersion}`,
+              versionNumber: snap.currentVersion,
+              files: snap.files,
+              activeFilePath: snap.activeFilePath ?? null,
+            }),
+          }).catch(() => {});
+        }
+      },
 
       selectArtifactVersion: (artifactId, versionNumber) =>
         set((prev) => {
@@ -2168,14 +2556,23 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return { studioItems: copy };
         }),
 
-      toggleFavoriteStudioItem: (taskId) =>
+      toggleFavoriteStudioItem: (taskId) => {
+        let nextFav = false;
         set((prev) => ({
-          studioItems: prev.studioItems.map((item) =>
-            item.taskId === taskId
-              ? { ...item, isFavorite: !item.isFavorite }
-              : item
-          ),
-        })),
+          studioItems: prev.studioItems.map((item) => {
+            if (item.taskId !== taskId) return item;
+            nextFav = !item.isFavorite;
+            return { ...item, isFavorite: nextFav };
+          }),
+        }));
+        if (!get().privacyMode && typeof fetch === 'function') {
+          void fetch(`/api/studio/jobs/${encodeURIComponent(taskId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'favorite', isFavorite: nextFav }),
+          }).catch(() => {});
+        }
+      },
 
       cancelStudioJob: async (taskId) => {
         set((prev) => ({
@@ -2570,11 +2967,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         let isAutoRouted = false;
         let activeRoutingReason = '';
         let activeRoutingPolicy: RoutingPolicy = get().routingPolicy ?? 'best_quality';
+        let activeOrchestratorSource: 'llm' | 'heuristic' | undefined;
 
         const appendRoutingLog = (usage: TokenUsage) => {
           if (!isAutoRouted) return;
           const baselineCostUsd = estimateCostUsd(
-            'claude-opus-5-5',
+            'gemini-4-hydrogen',
             usage.promptTokens,
             usage.completionTokens
           );
@@ -2590,6 +2988,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             selectedModelId: resolvedModelId,
             policy: activeRoutingPolicy,
             reason: activeRoutingReason || 'Smart auto-route selection',
+            orchestratorSource: activeOrchestratorSource,
             estimatedCostUsd: actualCostUsd,
             baselineCostUsd,
             estimatedSavingsUsd,
@@ -2601,35 +3000,47 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         };
 
         try {
+          const clientMessageId = generateClientUuid();
+          const chatRequestBody: ChatRequestInput = {
+            threadId: resolvedThreadId,
+            workspaceId: get().activeWorkspaceId,
+            clientMessageId,
+            modelId: targetModelId,
+            routingPolicy: activeRoutingPolicy,
+            orchestratorModelId: get().orchestratorModel,
+            messages: payloadMessages,
+            attachments,
+            tavilyEnabled: get().tavilyEnabled,
+            handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
+            systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
+            threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
+            pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
+            modelParams: get().modelParams,
+            demoPreviewMode: get().demoPreviewMode,
+            assistantMessageId,
+          };
           const response = await fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: abortController.signal,
-            body: JSON.stringify({
-              threadId: resolvedThreadId,
-              workspaceId: get().activeWorkspaceId,
-              modelId: targetModelId,
-              routingPolicy: activeRoutingPolicy,
-              orchestratorModelId: get().orchestratorModel,
-              messages: payloadMessages,
-              attachments,
-              tavilyEnabled: get().tavilyEnabled,
-              handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
-              systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
-              threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
-              pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
-              modelParams: get().modelParams,
-              demoPreviewMode: get().demoPreviewMode,
-              assistantMessageId,
-            }),
+            body: JSON.stringify(chatRequestBody),
           });
 
           if (!response.ok || !response.body) {
             const errPayload = (await response
               .json()
-              .catch(() => ({}))) as { error?: string };
+              .catch(() => ({}))) as {
+              code?: string;
+              error?: string;
+              message?: string;
+            };
+            if (response.status === 401 || errPayload.code === 'AUTH_REQUIRED') {
+              throw new Error('AUTH_REQUIRED: Sign in to Looma to send requests.');
+            }
             throw new Error(
-              errPayload.error || `Chat request failed (${response.status})`
+              errPayload.message ||
+                errPayload.error ||
+                `Chat request failed (${response.status})`
             );
           }
 
@@ -2659,6 +3070,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               resolvedModelId = event.resolvedModel ?? event.modelId;
               isAutoRouted = Boolean(event.autoRouted);
               activeRoutingReason = event.routingReason ?? '';
+              activeOrchestratorSource = event.orchestratorSource;
               if (event.routingPolicy) {
                 activeRoutingPolicy = event.routingPolicy;
               }
@@ -3122,36 +3534,46 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
 
         try {
+          const compareRequestBody: CompareRequestInput = {
+            threadId: resolvedThreadId,
+            workspaceId: get().activeWorkspaceId,
+            compareGroupId,
+            models,
+            messages: [...priorMessages, userMsg].map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            attachments,
+            tavilyEnabled: get().tavilyEnabled,
+            handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
+            systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
+            threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
+            pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
+            modelParams: get().modelParams,
+            demoPreviewMode: get().demoPreviewMode,
+          };
           const response = await fetch('/api/compare', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: abortController.signal,
-            body: JSON.stringify({
-              threadId: resolvedThreadId,
-              workspaceId: get().activeWorkspaceId,
-              compareGroupId,
-              models,
-              messages: [...priorMessages, userMsg].map((m) => ({
-                role: m.role,
-                content: m.content,
-              })),
-              attachments,
-              tavilyEnabled: get().tavilyEnabled,
-              handoffSummary: get().handoffByThread[resolvedThreadId] ?? null,
-              systemPrompt: activeWorkspace?.systemPrompt ?? undefined,
-              threadSystemPrompt: activeThread?.systemPrompt ?? undefined,
-              pinnedContexts: get().pinnedContextByThread[resolvedThreadId] ?? [],
-              modelParams: get().modelParams,
-              demoPreviewMode: get().demoPreviewMode,
-            }),
+            body: JSON.stringify(compareRequestBody),
           });
 
           if (!response.ok || !response.body) {
             const errPayload = (await response
               .json()
-              .catch(() => ({}))) as { error?: string };
+              .catch(() => ({}))) as {
+              code?: string;
+              error?: string;
+              message?: string;
+            };
+            if (response.status === 401 || errPayload.code === 'AUTH_REQUIRED') {
+              throw new Error('AUTH_REQUIRED: Sign in to Looma to compare models.');
+            }
             throw new Error(
-              errPayload.error || `Compare request failed (${response.status})`
+              errPayload.message ||
+                errPayload.error ||
+                `Compare request failed (${response.status})`
             );
           }
 
@@ -3352,14 +3774,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 modelId: c.modelId ?? 'unknown',
                 content: c.content,
               })),
+              demoPreviewMode: get().demoPreviewMode,
             }),
           });
 
           if (!res.ok) {
-            throw new Error(`Judge evaluation failed (${res.status})`);
+            const errJson = (await res.json().catch(() => ({}))) as {
+              message?: string;
+              error?: string;
+            };
+            throw new Error(
+              errJson.message ||
+                errJson.error ||
+                `Judge evaluation failed (${res.status})`
+            );
           }
 
           const data = (await res.json()) as {
+            persistedEval?: boolean;
             judgeResult?: JudgeEvaluationResult;
           };
           if (data.judgeResult) {
@@ -3369,21 +3801,23 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 [compareGroupId]: data.judgeResult!,
               },
             }));
-            void fetch('/api/compare/eval', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                threadId,
-                compareGroupId,
-                winnerModel: data.judgeResult.winnerModelId,
-                judgeModel: data.judgeResult.evaluatedBy,
-                judgeScores: data.judgeResult.scores,
-                notes: data.judgeResult.summary,
-                models: columns
-                  .map((c) => c.modelId)
-                  .filter((id): id is string => Boolean(id)),
-              }),
-            }).catch(() => {});
+            if (!data.persistedEval) {
+              void fetch('/api/compare/eval', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  threadId,
+                  compareGroupId,
+                  winnerModel: data.judgeResult.winnerModelId,
+                  judgeModel: data.judgeResult.evaluatedBy,
+                  judgeScores: data.judgeResult.scores,
+                  notes: data.judgeResult.summary,
+                  models: columns
+                    .map((c) => c.modelId)
+                    .filter((id): id is string => Boolean(id)),
+                }),
+              }).catch(() => {});
+            }
           }
         } catch (err) {
           toast.error(
@@ -3750,7 +4184,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     }),
     {
       name: 'looma-workspace-store',
-      storage: createJSONStorage(() => localStorage),
+      version: 2,
+      migrate: migrateWorkspaceStoreState,
+      storage: createJSONStorage(() => createSafeLocalStorage()),
       onRehydrateStorage: () => (rehydrated) => {
         if (!rehydrated) return;
         const safeNum = (v: unknown) =>
@@ -3811,7 +4247,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             : DEFAULT_MODEL_PARAMS;
         rehydrated.favoriteModels = Array.isArray(rehydrated.favoriteModels)
           ? rehydrated.favoriteModels.map(resolveActiveModelId)
-          : ['gemini-4-hydrogen', 'claude-sonnet-5-5'];
+          : ['gemini-4-hydrogen', 'gemini-3.5-flash'];
         rehydrated.recentModels = Array.isArray(rehydrated.recentModels)
           ? rehydrated.recentModels.map(resolveActiveModelId)
           : [];
@@ -3951,3 +4387,50 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     }
   )
 );
+
+const crossTabChannel = getPrefsBroadcastChannel();
+if (crossTabChannel) {
+  crossTabChannel.onmessage = (event: MessageEvent) => {
+    const payload = event.data as {
+      type?: string;
+      patch?: {
+        routingPolicy?: RoutingPolicy;
+        privacyMode?: boolean;
+        budgetCapUsd?: number | null;
+        dailyBudgetCapUsd?: number | null;
+        onboardingCompleted?: boolean;
+        ambientMotion?: boolean;
+        reducedMotionOverride?: boolean;
+      };
+    } | null;
+    if (!payload || payload.type !== 'prefs_updated' || !payload.patch) return;
+    const { patch } = payload;
+    useWorkspaceStore.setState((prev) => ({
+      routingPolicy: patch.routingPolicy ?? prev.routingPolicy,
+      privacyMode:
+        typeof patch.privacyMode === 'boolean'
+          ? patch.privacyMode
+          : prev.privacyMode,
+      budgetCapUsd:
+        patch.budgetCapUsd !== undefined
+          ? patch.budgetCapUsd
+          : prev.budgetCapUsd,
+      dailyBudgetCapUsd:
+        patch.dailyBudgetCapUsd !== undefined
+          ? patch.dailyBudgetCapUsd
+          : prev.dailyBudgetCapUsd,
+      hasCompletedOnboarding:
+        typeof patch.onboardingCompleted === 'boolean'
+          ? patch.onboardingCompleted
+          : prev.hasCompletedOnboarding,
+      ambientMotion:
+        typeof patch.ambientMotion === 'boolean'
+          ? patch.ambientMotion
+          : prev.ambientMotion,
+      reducedMotionOverride:
+        typeof patch.reducedMotionOverride === 'boolean'
+          ? patch.reducedMotionOverride
+          : prev.reducedMotionOverride,
+    }));
+  };
+}

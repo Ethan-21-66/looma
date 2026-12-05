@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isPlaceholderValue } from '@/lib/env';
 import type { UploadSecurityScanReport } from '@/types/ai';
 
 const DOCX_MIME =
@@ -119,7 +120,7 @@ export async function scanUploadWithSecurityGate(params: {
   }
 
   const vtKey = process.env.VIRUSTOTAL_API_KEY?.trim();
-  if (!vtKey) {
+  if (!vtKey || isPlaceholderValue(vtKey)) {
     return {
       allowed: true,
       scanned: false,

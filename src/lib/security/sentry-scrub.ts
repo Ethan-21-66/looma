@@ -1,4 +1,5 @@
 import type { ErrorEvent } from '@sentry/nextjs';
+import { isPlaceholderValue } from '@/lib/env';
 
 const SENSITIVE_HEADER_KEYS = new Set([
   'authorization',
@@ -28,14 +29,17 @@ const SENSITIVE_FIELD_KEYS = new Set([
   'byok_encryption_secret',
 ]);
 
-export function resolveSentryDsn(): string | null {
-  const dsn =
-    process.env.NEXT_PUBLIC_SENTRY_DSN ?? process.env.SENTRY_DSN ?? '';
-  const trimmed = dsn.trim();
+export function resolveSentryDsn(options: { serverSide?: boolean } = {}): string | null {
+  const isServer = options.serverSide ?? typeof window === 'undefined';
+  const serverDsn = isServer ? process.env.SENTRY_DSN?.trim() : undefined;
+  const publicDsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
+  const candidate =
+    serverDsn && !isPlaceholderValue(serverDsn) ? serverDsn : publicDsn;
+  const trimmed = (candidate ?? '').trim();
   if (
     !trimmed ||
-    trimmed.includes('...@sentry.io/...') ||
-    trimmed.includes('placeholder')
+    isPlaceholderValue(trimmed) ||
+    trimmed.includes('...@sentry.io/...')
   ) {
     return null;
   }

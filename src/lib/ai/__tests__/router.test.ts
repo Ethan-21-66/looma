@@ -1,4 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class MockGoogleGenAI {
+    models = {
+      generateContent: async () => {
+        throw new Error('400 API key not valid (test offline)');
+      },
+    };
+  },
+}));
 import {
   resetMockDbForTests,
   setMockUserApiKeyForTests,
@@ -21,6 +31,9 @@ describe('AI Router & Automatic Fallback', () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.OPENAI_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.MISTRAL_API_KEY;
+    delete process.env.COHERE_API_KEY;
   });
 
   afterEach(() => {
@@ -59,12 +72,11 @@ describe('AI Router & Automatic Fallback', () => {
     expect(output).toContain('Explain Looma fallback');
   });
 
-  it('automatically falls back across active Gemini models and Anthropic when primary fails', async () => {
+  it('automatically falls back across active Gemini models when primary fails', async () => {
     process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-live-key-12345';
 
     const mockFactory: StreamFactory = ({ modelDef }) => {
-      if (modelDef.provider === 'gemini') {
+      if (modelDef.id === 'gemini-4-hydrogen') {
         return {
           textStream: {
             async *[Symbol.asyncIterator]() {
@@ -102,7 +114,7 @@ describe('AI Router & Automatic Fallback', () => {
 
     expect(result.fallbackUsed).toBe(true);
     expect(result.requestedModelId).toBe('gemini-4-hydrogen');
-    expect(result.modelId).toBe('claude-sonnet-5-5');
+    expect(result.modelId).toBe('gemini-3.5-flash');
     expect(result.fallbackReason).toContain('429 Too Many Requests');
 
     let fullText = '';
@@ -137,7 +149,7 @@ describe('AI Router & Automatic Fallback', () => {
     ).rejects.toThrow(/All configured AI providers failed/i);
   });
 
-  it('triggers multi-tier fallback to gemini-3.8-flash when primary emits empty stream', async () => {
+  it('triggers multi-tier fallback to gemini-3.5-flash when primary emits empty stream', async () => {
     process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
 
     const emptyPrimaryFactory: StreamFactory = ({ modelDef }) => {
@@ -159,7 +171,7 @@ describe('AI Router & Automatic Fallback', () => {
       return {
         textStream: {
           async *[Symbol.asyncIterator]() {
-            yield 'Recovered via 3.8 Flash';
+            yield 'Recovered via 3.5 Flash';
           },
         },
         getUsage: async () => ({
@@ -177,14 +189,14 @@ describe('AI Router & Automatic Fallback', () => {
     });
 
     expect(result.fallbackUsed).toBe(true);
-    expect(result.modelId).toBe('gemini-3.8-flash');
+    expect(result.modelId).toBe('gemini-3.5-flash');
     expect(result.fallbackReason).toContain('without emitting');
 
     let text = '';
     for await (const chunk of result.textStream) {
       text += chunk;
     }
-    expect(text).toBe('Recovered via 3.8 Flash');
+    expect(text).toBe('Recovered via 3.5 Flash');
   });
 
   it('remaps retired or unknown model IDs and surfaces clear fallback reason', async () => {
@@ -238,8 +250,8 @@ describe('AI Router & Automatic Fallback', () => {
       streamFactory: spyFactory,
     });
     expect(complex.autoRouted).toBe(true);
-    expect(complex.modelId).toBe('gemini-4-neon');
-    expect(seenIds[0]).toBe('gemini-4-neon');
+    expect(complex.modelId).toBe('gemini-4-hydrogen');
+    expect(seenIds[0]).toBe('gemini-4-hydrogen');
 
     const simple = await streamWithFallback({
       requestedModelId: 'auto-route',
@@ -351,6 +363,118 @@ describe('AI Router & Automatic Fallback', () => {
       streamFactory: rateLimitFactory,
     });
     expect(res.fallbackUsed).toBe(true);
-    expect(res.fallbackReason).toMatch(/Switched to Gemini 3\.8 Flash/i);
+    expect(res.fallbackReason).toMatch(/Switched to Gemini 3\.5 Flash/i);
+  });
+
+  it('fails over on 402 billing exhaustion and pre-first-token timeout before emitting stream deltas', async () => {
+    process.env.GROQ_API_KEY = 'gsk_test_groq_key_12345';
+    process.env.GEMINI_API_KEY = 'AIzaLiveGeminiKey12345';
+
+    const visited: string[] = [];
+    const mixedFailureFactory: StreamFactory = ({ modelDef, abortSignal }) => {
+      visited.push(modelDef.id);
+      if (modelDef.id === 'openai/gpt-oss-120b') {
+        return {
+          textStream: {
+            async *[Symbol.asyncIterator]() {
+              throw Object.assign(new Error('402 credit balance is too low'), {
+                status: 402,
+              });
+            },
+          },
+          getUsage: async () => ({ promptTokens: 0, completionTokens: 0, estimatedCostUsd: 0 }),
+        };
+      }
+      if (modelDef.id === 'gemini-4-hydrogen') {
+        return {
+          textStream: {
+            async *[Symbol.asyncIterator]() {
+              await new Promise((_resolve, reject) => {
+                abortSignal?.addEventListener(
+                  'abort',
+                  () => reject(abortSignal.reason ?? new DOMException('Timeout', 'TimeoutError')),
+                  { once: true }
+                );
+              });
+              yield 'Never reached';
+            },
+          },
+          getUsage: async () => ({ promptTokens: 0, completionTokens: 0, estimatedCostUsd: 0 }),
+        };
+      }
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'Cohere recovered';
+          },
+        },
+        getUsage: async () => ({ promptTokens: 8, completionTokens: 3, estimatedCostUsd: 0.0001 }),
+      };
+    };
+
+    process.env.COHERE_API_KEY = 'cohere_test_key_12345';
+    const result = await streamWithFallback({
+      requestedModelId: 'openai/gpt-oss-120b',
+      messages: [{ role: 'user', content: 'Recover cleanly' }],
+      firstTokenTimeoutMs: 40,
+      streamFactory: mixedFailureFactory,
+    });
+
+    expect(visited).toEqual(['openai/gpt-oss-120b', 'gemini-4-hydrogen', 'command-a-03-2025']);
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.modelId).toBe('command-a-03-2025');
+    expect(result.fallbackReason).toContain('HTTP 402');
+    expect(result.fallbackReason).toContain('pre-first-token timeout');
+
+    let text = '';
+    for await (const delta of result.textStream) {
+      text += delta;
+    }
+    expect(text).toBe('Cohere recovered');
+  });
+
+  it('strips tools on OpenRouter :free endpoints and reroutes when requireTools is set', async () => {
+    process.env.OPENROUTER_API_KEY = 'sk-or-test-key-12345';
+    process.env.GROQ_API_KEY = 'gsk_test_groq_key_12345';
+
+    const dummyTools = {
+      webLookup: { description: 'Lookup data' },
+    } as unknown as Parameters<StreamFactory>[0]['tools'];
+
+    const capturedToolsByModel: Array<{ id: string; hasTools: boolean }> = [];
+    const probeFactory: StreamFactory = ({ modelDef, tools }) => {
+      capturedToolsByModel.push({ id: modelDef.id, hasTools: Boolean(tools) });
+      return {
+        textStream: {
+          async *[Symbol.asyncIterator]() {
+            yield 'ok';
+          },
+        },
+        getUsage: async () => ({ promptTokens: 5, completionTokens: 1, estimatedCostUsd: 0 }),
+      };
+    };
+
+    // Optional tools: strips tools on openrouter/free rather than failing with upstream 400/404
+    const stripped = await streamWithFallback({
+      requestedModelId: 'openrouter/free',
+      messages: [{ role: 'user', content: 'Hi' }],
+      tools: dummyTools,
+      streamFactory: probeFactory,
+    });
+    expect(stripped.modelId).toBe('openrouter/free');
+    expect(capturedToolsByModel[0]).toEqual({ id: 'openrouter/free', hasTools: false });
+
+    // Strict requireTools: automatically reroutes off openrouter/free to tool-capable fallback
+    const rerouted = await streamWithFallback({
+      requestedModelId: 'openrouter/free',
+      messages: [{ role: 'user', content: 'Call a tool' }],
+      tools: dummyTools,
+      requireTools: true,
+      streamFactory: probeFactory,
+    });
+    expect(rerouted.fallbackUsed).toBe(true);
+    expect(rerouted.modelId).toBe('openai/gpt-oss-20b');
+    expect(rerouted.fallbackReason).toContain('does not support tool calling');
+    expect(capturedToolsByModel[1]).toEqual({ id: 'openai/gpt-oss-20b', hasTools: true });
   });
 });

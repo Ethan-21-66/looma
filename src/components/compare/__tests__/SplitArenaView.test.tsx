@@ -33,7 +33,7 @@ describe('SplitArenaView & SynthesisCard', () => {
       threadId: 't-1',
       role: 'assistant',
       content: 'SQLite is ideal for local embedded workflows.',
-      modelId: 'claude-sonnet-5-5',
+      modelId: 'gemini-3.5-flash',
       compareGroupId: 'grp-1',
       attachments: [],
       citations: [],
@@ -53,7 +53,7 @@ describe('SplitArenaView & SynthesisCard', () => {
     );
 
     expect(screen.getByText('Gemini 4 Hydrogen')).toBeInTheDocument();
-    expect(screen.getByText('Claude Sonnet 5.5')).toBeInTheDocument();
+    expect(screen.getByText('Gemini 3.5 Flash')).toBeInTheDocument();
     expect(screen.getByText('Supabase pgvector docs')).toBeInTheDocument();
 
     const synthBtn = screen.getByRole('button', {

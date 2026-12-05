@@ -138,6 +138,7 @@ describe('POST /api/chat', () => {
         })
       );
       expect(res.status).toBe(200);
+      await res.body?.cancel();
     }
 
     const blocked = await POST(

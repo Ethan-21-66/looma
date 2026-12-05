@@ -1,49 +1,23 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import {
   MissingKlingKeyError,
   startKlingGeneration,
 } from '@/lib/ai/kling';
-import { isSupabaseMockMode } from '@/lib/db/env';
-import { createStudioJob, listStudioJobs } from '@/lib/db/queries';
-import { checkRateLimitAsync } from '@/lib/security/rate-limit';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { StudioJobCreateSchema } from '@/lib/api/contracts';
+import {
+  jsonErrorResponse,
+  normalizeProviderError,
+  withRequestIdHeader,
+} from '@/lib/api/errors';
+import {
+  createStudioJob,
+  findStudioJobByIdempotencyKey,
+  listStudioJobs,
+} from '@/lib/db/queries';
 import type { Json } from '@/types/database';
 
-const StudioJobCreateSchema = z.object({
-  prompt: z.string().trim().min(1).max(2000),
-  mediaType: z.enum(['image', 'video']).default('image'),
-  mode: z.enum(['t2i', 'i2v', 'i2i']).optional(),
-  aspectRatio: z
-    .enum(['16:9', '9:16', '1:1', '4:3', '21:9'])
-    .default('16:9'),
-  sourceImageUrl: z
-    .string()
-    .refine(
-      (val) =>
-        val === '' ||
-        val.startsWith('https://') ||
-        val.startsWith('http://') ||
-        val.startsWith('data:image/'),
-      'Reference image must be an HTTP(S) URL or data:image URI'
-    )
-    .optional(),
-  modelVersion: z
-    .enum(['kling-v1.5', 'kling-v1.6', 'kling-v2-master'])
-    .optional(),
-  count: z.number().int().min(1).max(4).optional(),
-  negativePrompt: z.string().max(1000).optional(),
-  seed: z.number().int().min(0).max(2147483647).optional(),
-  stylePreset: z
-    .enum(['none', 'cinematic', 'photoreal', 'editorial', 'anime', '3d_render'])
-    .optional(),
-  duration: z.enum(['5', '10']).optional(),
-  resolution: z.enum(['720p', '1080p', '4k']).optional(),
-  cameraMotion: z
-    .enum(['static', 'pan_left', 'pan_right', 'tilt_up', 'zoom_in', 'orbit'])
-    .optional(),
-  demoPreviewMode: z.boolean().default(false),
-});
+export const maxDuration = 60;
 
 function resolveStudioMode(
   explicitMode: 't2i' | 'i2v' | 'i2i' | undefined,
@@ -55,64 +29,64 @@ function resolveStudioMode(
   return sourceImageUrl ? 'i2i' : 't2i';
 }
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const jobs = await listStudioJobs(effectiveUserId, 50);
-  return NextResponse.json({ ok: true, jobs });
+  const jobs = await listStudioJobs(ctx.userId, 50);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, jobs }),
+    ctx.requestId
+  );
 }
 
 export async function POST(req: Request) {
-  const [{ userId }, rawJson] = await Promise.all([
-    auth(),
+  const [ctx, rawJson] = await Promise.all([
+    requireApiContext(req, { bucket: 'studio' }),
     req
       .json()
       .then((data: unknown) => ({ ok: true as const, data }))
       .catch(() => ({ ok: false as const, data: null })),
   ]);
 
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const effectiveUserId = userId ?? 'local-dev-user';
-
-  const limit = await checkRateLimitAsync(`${effectiveUserId}:studio`, {
-    maxRequestsPerWindow: 20,
-  });
-  if (!limit.allowed) {
-    return NextResponse.json(
-      {
-        error: 'Studio generation rate limit exceeded. Please wait briefly.',
-        retryAfterSeconds: limit.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-      }
-    );
+  if (!ctx.ok) {
+    return ctx.response;
   }
 
   if (!rawJson.ok) {
-    return NextResponse.json(
-      { error: 'Invalid JSON payload' },
-      { status: 400 }
-    );
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid JSON payload',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
   }
 
-  let body: z.infer<typeof StudioJobCreateSchema>;
-  try {
-    body = StudioJobCreateSchema.parse(rawJson.data);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Invalid studio generation request',
-        details: err instanceof Error ? err.message : 'Validation failed',
-      },
-      { status: 400 }
+  const parsed = StudioJobCreateSchema.safeParse(rawJson.data);
+  if (!parsed.success) {
+    return jsonErrorResponse({
+      code: 'VALIDATION',
+      message: 'Invalid studio generation request',
+      retryable: false,
+      status: 400,
+      requestId: ctx.requestId,
+    });
+  }
+  const body = parsed.data;
+
+  if (body.idempotencyKey) {
+    const existing = await findStudioJobByIdempotencyKey(
+      ctx.userId,
+      body.idempotencyKey
     );
+    if (existing) {
+      return withRequestIdHeader(
+        NextResponse.json({ ok: true, job: existing, deduplicated: true }),
+        ctx.requestId
+      );
+    }
   }
 
   const studioMode = resolveStudioMode(
@@ -135,7 +109,7 @@ export async function POST(req: Request) {
       duration: body.duration,
       resolution: body.resolution,
       cameraMotion: body.cameraMotion,
-      userId: effectiveUserId,
+      userId: ctx.userId,
       demoPreviewMode: body.demoPreviewMode,
     });
 
@@ -154,36 +128,41 @@ export async function POST(req: Request) {
       externalTaskId: task.taskId,
       source: task.source,
       etaSeconds: task.etaSeconds ?? (body.mediaType === 'video' ? 45 : 15),
+      idempotencyKey: body.idempotencyKey ?? null,
     };
 
     const job = await createStudioJob({
-      userId: effectiveUserId,
+      userId: ctx.userId,
       provider: 'kling',
       mode: studioMode,
       prompt: body.prompt,
       settings: settingsPayload as unknown as Json,
       status: task.status === 'processing' ? 'running' : 'queued',
       progress: task.progress ?? 12,
+      idempotencyKey: body.idempotencyKey ?? null,
       costUsd: body.mediaType === 'video' ? 0.14 : 0.035,
     });
 
-    return NextResponse.json({ ok: true, job, task }, { status: 201 });
+    return withRequestIdHeader(
+      NextResponse.json({ ok: true, job, task }, { status: 201 }),
+      ctx.requestId
+    );
   } catch (err) {
     if (err instanceof MissingKlingKeyError) {
-      return NextResponse.json(
-        {
-          error: err.message,
-          code: err.code,
-        },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'KEY_MISSING',
+        provider: 'kling',
+        message: err.message,
+        retryable: false,
+        status: 400,
+        requestId: ctx.requestId,
+      });
     }
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Failed to launch studio job',
-      },
-      { status: 502 }
-    );
+    const normalized = normalizeProviderError(err, {
+      provider: 'kling',
+      requestId: ctx.requestId,
+      fallbackCode: 'UPSTREAM_5XX',
+    });
+    return jsonErrorResponse(normalized);
   }
 }

@@ -70,29 +70,66 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const raw = new URLSearchParams(window.location.search).get('sharedArtifact');
     if (!raw) return;
-    try {
-      const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
-      const pad = '='.repeat((4 - (normalized.length % 4)) % 4);
-      const bin = atob(normalized + pad);
-      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
-        title?: string;
-        artifactType?: 'html' | 'code' | 'markdown' | 'diagram';
-        language?: string | null;
-        content?: string;
-      };
-      if (parsed.content) {
-        openOrCreateArtifact({
-          title: parsed.title || 'Shared Artifact',
-          artifactType: parsed.artifactType ?? 'html',
-          language: parsed.language ?? 'html',
-          content: parsed.content,
-          promptNote: 'Loaded from share link',
-        });
+
+    let cancelled = false;
+    const loadSharedArtifact = async () => {
+      try {
+        const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
+        const pad = '='.repeat((4 - (normalized.length % 4)) % 4);
+        const bin = atob(normalized + pad);
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+          title?: string;
+          artifactType?: 'html' | 'code' | 'markdown' | 'diagram';
+          language?: string | null;
+          content?: string;
+        };
+        if (!cancelled && parsed.content) {
+          openOrCreateArtifact({
+            title: parsed.title || 'Shared Artifact',
+            artifactType: parsed.artifactType ?? 'html',
+            language: parsed.language ?? 'html',
+            content: parsed.content,
+            promptNote: 'Loaded from share link',
+          });
+          return;
+        }
+      } catch {
+        // Not a base64 JSON payload — resolve as server-backed share token
       }
-    } catch {
-      // Ignore malformed sharedArtifact query param
-    }
+
+      if (typeof fetch !== 'function') return;
+      try {
+        const res = await fetch(
+          `/api/artifacts?shareToken=${encodeURIComponent(raw)}`
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          artifact?: {
+            title?: string;
+            artifactType?: 'html' | 'code' | 'markdown' | 'diagram';
+            language?: string | null;
+            content?: string | null;
+          };
+        };
+        if (!cancelled && data.artifact?.content) {
+          openOrCreateArtifact({
+            title: data.artifact.title || 'Shared Artifact',
+            artifactType: data.artifact.artifactType ?? 'html',
+            language: data.artifact.language ?? 'html',
+            content: data.artifact.content,
+            promptNote: 'Loaded from shared artifact link',
+          });
+        }
+      } catch {
+        // Ignore unavailable server share token
+      }
+    };
+
+    void loadSharedArtifact();
+    return () => {
+      cancelled = true;
+    };
   }, [openOrCreateArtifact]);
 
   useEffect(() => {

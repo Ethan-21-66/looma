@@ -1,14 +1,16 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { isSupabaseMockMode } from '@/lib/db/env';
+import { requireApiContext } from '@/lib/api/auth-guard';
+import { withRequestIdHeader } from '@/lib/api/errors';
 import { getUserUsageAnalytics } from '@/lib/db/queries';
 
-export async function GET() {
-  const { userId } = await auth();
-  if (!userId && !isSupabaseMockMode()) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export async function GET(req?: Request) {
+  const ctx = await requireApiContext(req);
+  if (!ctx.ok) {
+    return ctx.response;
   }
-  const effectiveUserId = userId ?? 'local-dev-user';
-  const summary = await getUserUsageAnalytics(effectiveUserId);
-  return NextResponse.json({ ok: true, ...summary });
+  const summary = await getUserUsageAnalytics(ctx.userId);
+  return withRequestIdHeader(
+    NextResponse.json({ ok: true, ...summary }),
+    ctx.requestId
+  );
 }

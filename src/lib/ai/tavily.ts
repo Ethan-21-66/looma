@@ -4,10 +4,13 @@ import type { CitationRef } from '@/types/ai';
 import { isUsableKey } from './router';
 
 export interface TavilySearchOutput {
+  ok: boolean;
   query: string;
   citations: CitationRef[];
-  source: 'live' | 'mock';
+  source: 'live' | 'demo_preview' | 'error';
   answer?: string;
+  errorCode?: 'KEY_MISSING' | 'TIMEOUT' | 'UPSTREAM_5XX' | 'VALIDATION';
+  errorMessage?: string;
 }
 
 export async function resolveTavilyApiKey(
@@ -59,18 +62,38 @@ export async function searchWebWithTavily(params: {
   query: string;
   userId?: string | null;
   maxResults?: number;
+  demoPreviewMode?: boolean;
 }): Promise<TavilySearchOutput> {
   const trimmed = params.query.trim();
   if (!trimmed) {
-    return { query: '', citations: [], source: 'mock' };
+    return {
+      ok: false,
+      query: '',
+      citations: [],
+      source: 'error',
+      errorCode: 'VALIDATION',
+      errorMessage: 'Search query cannot be empty.',
+    };
   }
 
   const apiKey = await resolveTavilyApiKey(params.userId);
   if (!apiKey) {
+    if (params.demoPreviewMode) {
+      return {
+        ok: true,
+        query: trimmed,
+        citations: buildMockCitations(trimmed),
+        source: 'demo_preview',
+      };
+    }
     return {
+      ok: false,
       query: trimmed,
-      citations: buildMockCitations(trimmed),
-      source: 'mock',
+      citations: [],
+      source: 'error',
+      errorCode: 'KEY_MISSING',
+      errorMessage:
+        'No Tavily API key configured. Add TAVILY_API_KEY or your BYOK Tavily key in Settings.',
     };
   }
 
@@ -89,17 +112,35 @@ export async function searchWebWithTavily(params: {
     }));
 
     return {
+      ok: true,
       query: trimmed,
       citations,
       source: 'live',
       answer: response.answer,
     };
   } catch (err) {
-    console.warn('Tavily search failed, returning fallback notice:', err);
+    if (params.demoPreviewMode) {
+      return {
+        ok: true,
+        query: trimmed,
+        citations: buildMockCitations(trimmed),
+        source: 'demo_preview',
+      };
+    }
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' ||
+        err.name === 'AbortError' ||
+        /timeout|timed out/i.test(err.message));
     return {
+      ok: false,
       query: trimmed,
-      citations: buildMockCitations(trimmed),
-      source: 'mock',
+      citations: [],
+      source: 'error',
+      errorCode: isTimeout ? 'TIMEOUT' : 'UPSTREAM_5XX',
+      errorMessage: isTimeout
+        ? 'Tavily web search timed out. Try again shortly.'
+        : 'Tavily web search upstream call failed.',
     };
   }
 }
