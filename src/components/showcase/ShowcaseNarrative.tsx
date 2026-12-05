@@ -15,6 +15,10 @@ import {
   Video,
 } from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
 import { StudioStoryboardThumb } from './StudioStoryboardThumb';
 
 const ROUTING_POLICIES = [
@@ -111,28 +115,27 @@ export function ShowcaseNarrative() {
       ref={containerRef}
       className="relative z-10 mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8"
     >
-      {/* 02 · ROUTE (Text Left, Card Right) */}
+      {/* 02 · ROUTE (Text Left, Card Right — Base 128px rhythm after Hero) */}
+      <LoomDivider />
       <section
         id="route"
         aria-labelledby="section-route-heading"
-        className="scroll-mt-20 border-t border-[var(--border-hairline)] py-12 lg:py-[88px]"
+        className="loom-rhythm-base scroll-mt-20"
       >
         <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-12">
-          <div data-readable="true" className="loom-scroll-reveal">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              />
-              <span>02 · ROUTE</span>
-            </div>
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal"
+          >
+            <IndexLabelDecode text="02 · ROUTE" />
             <h2
               id="section-route-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
               One prompt. Right model.
             </h2>
-            <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+            <p className="mt-3.5 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
               Looma&apos;s orchestrator classifies intent with a 2.5s timeout
               and heuristic fallback, applying your Balanced, Fastest, Cheapest,
               or Privacy-First policy with automatic pre-first-token failover.
@@ -141,7 +144,10 @@ export function ShowcaseNarrative() {
 
           <div
             data-weave-anchor="route"
-            className="loom-scroll-reveal rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
@@ -206,28 +212,27 @@ export function ShowcaseNarrative() {
         </div>
       </section>
 
-      {/* 03 · COMPARE (Text First on Mobile, Card Left / Text Right on Desktop) */}
+      {/* 03 · COMPARE (Tight 96px rhythm inside core workflow) */}
+      <LoomDivider />
       <section
         id="compare"
         aria-labelledby="section-compare-heading"
-        className="scroll-mt-20 border-t border-[var(--border-hairline)] py-12 lg:py-[88px]"
+        className="loom-rhythm-tight scroll-mt-20"
       >
         <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12">
-          <div data-readable="true" className="loom-scroll-reveal lg:order-2">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              />
-              <span>03 · COMPARE</span>
-            </div>
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal lg:order-2"
+          >
+            <IndexLabelDecode text="03 · COMPARE" />
             <h2
               id="section-compare-heading"
-              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
               Side-by-side truth, minus the bias.
             </h2>
-            <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+            <p className="mt-3.5 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
               Stream up to four models in parallel inside Split Arena, mask
               identities for Blind A/B/C/D voting, inspect line-by-line diffs,
               and score outputs with an AI Judge.
@@ -236,7 +241,10 @@ export function ShowcaseNarrative() {
 
           <div
             data-weave-anchor="compare"
-            className="loom-scroll-reveal rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:order-1"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:order-1"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
@@ -305,28 +313,27 @@ export function ShowcaseNarrative() {
         </div>
       </section>
 
-      {/* 04 · CANVAS (Text Left, Card Right) */}
+      {/* 04 · CANVAS (Tight 96px rhythm inside core workflow) */}
+      <LoomDivider />
       <section
         id="canvas"
         aria-labelledby="section-canvas-heading"
-        className="scroll-mt-20 border-t border-[var(--border-hairline)] py-12 lg:py-[88px]"
+        className="loom-rhythm-tight scroll-mt-20"
       >
         <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-12">
-          <div data-readable="true" className="loom-scroll-reveal">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              />
-              <span>04 · CANVAS</span>
-            </div>
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal"
+          >
+            <IndexLabelDecode text="04 · CANVAS" />
             <h2
               id="section-canvas-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
               Shape live artifacts in isolation.
             </h2>
-            <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+            <p className="mt-3.5 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
               Open the Living Canvas drawer alongside any thread to preview
               HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
               with versioned snapshots, export, and share links.
@@ -335,7 +342,10 @@ export function ShowcaseNarrative() {
 
           <div
             data-weave-anchor="canvas"
-            className="loom-scroll-reveal rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
@@ -403,28 +413,27 @@ export function ShowcaseNarrative() {
         </div>
       </section>
 
-      {/* 05 · STUDIO (Text First on Mobile, Card Left / Text Right on Desktop) */}
+      {/* 05 · STUDIO (Tight 96px rhythm inside core workflow) */}
+      <LoomDivider />
       <section
         id="studio"
         aria-labelledby="section-studio-heading"
-        className="scroll-mt-20 border-t border-[var(--border-hairline)] py-12 lg:py-[88px]"
+        className="loom-rhythm-tight scroll-mt-20"
       >
         <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-12">
-          <div data-readable="true" className="loom-scroll-reveal lg:order-2">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              />
-              <span>05 · STUDIO</span>
-            </div>
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal lg:order-2"
+          >
+            <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
-              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
               Async media generation, wired to chat.
             </h2>
-            <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+            <p className="mt-3.5 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
               Queue Text-to-Image and Image-to-Video jobs through Kling AI
               Studio with idempotent submissions, reusable settings, favorites,
               and one-click handoff back into Chat or Canvas.
@@ -433,7 +442,10 @@ export function ShowcaseNarrative() {
 
           <div
             data-weave-anchor="studio"
-            className="loom-scroll-reveal rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:order-1"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:order-1"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
@@ -503,30 +515,29 @@ export function ShowcaseNarrative() {
         </div>
       </section>
 
-      {/* 06 · CONTROL (Text Left, Card Right) */}
+      {/* 06 · CONTROL (Base 128px rhythm — architectural pause for trust & control) */}
+      <LoomDivider />
       <section
         id="control"
         aria-labelledby="section-control-heading"
-        className="scroll-mt-20 border-t border-[var(--border-hairline)] py-12 lg:py-[88px]"
+        className="loom-rhythm-base scroll-mt-20"
       >
         <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-12">
-          <div data-readable="true" className="loom-scroll-reveal">
-            <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-              />
-              <span>06 · CONTROL</span>
-            </div>
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal"
+          >
+            <IndexLabelDecode text="06 · CONTROL" />
             <h2
               id="section-control-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
               Your keys.
               <br className="hidden lg:inline" /> Your budget.
               <br className="hidden lg:inline" /> Your history.
             </h2>
-            <p className="mt-3.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+            <p className="mt-3.5 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
               Encrypt BYOK provider keys server-side with AES-256-GCM, enforce
               daily and monthly USD spend caps, enable zero-history Privacy
               Mode, and inspect per-token and cached usage under strict RLS.
@@ -535,7 +546,10 @@ export function ShowcaseNarrative() {
 
           <div
             data-weave-anchor="control"
-            className="loom-scroll-reveal rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">

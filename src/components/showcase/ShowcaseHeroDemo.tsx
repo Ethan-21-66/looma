@@ -232,7 +232,8 @@ export function ShowcaseHeroDemo() {
     >
       <div
         data-theme-surface
-        className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_14px_40px_-16px_rgba(0,0,0,0.28)]"
+        data-rim-card="true"
+        className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
       >
         {/* Console Header Bar — ONE SIMULATED DEMO badge */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2">
@@ -276,7 +277,7 @@ export function ShowcaseHeroDemo() {
             />
             <button
               type="submit"
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-fill-strong)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-fill-strong-hover)]"
+              className="loom-btn inline-flex h-10 shrink-0 items-center justify-center gap-1.5 bg-[var(--accent-fill-strong)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
             >
               <span>Preview Route</span>
               <CornerDownLeft className="size-3.5" />

@@ -7,6 +7,10 @@ import { LiveConsolePreview } from '@/components/showcase/LiveConsolePreview';
 import { ShowcaseHeader } from '@/components/showcase/ShowcaseHeader';
 import { ShowcaseHeroDemo } from '@/components/showcase/ShowcaseHeroDemo';
 import { ShowcaseNarrative } from '@/components/showcase/ShowcaseNarrative';
+import {
+  IndexLabelDecode,
+  ShowcaseInteractionRuntime,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
 
 export const metadata: Metadata = {
@@ -51,6 +55,9 @@ export default function ShowcasePage() {
       {/* Single Fixed Full-Viewport WebGL2 Instanced Weave Layer */}
       <WeaveCanvas />
 
+      {/* Single Shared-rAF Runtime for Once-Only Reveals & Fine-Pointer Primitives */}
+      <ShowcaseInteractionRuntime />
+
       {/* Sticky Near-Opaque Showcase Header */}
       <ShowcaseHeader />
 
@@ -69,17 +76,16 @@ export default function ShowcasePage() {
             data-readable="true"
             className="flex w-full max-w-4xl flex-col items-center"
           >
-            {/* Eyebrow */}
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[9.5px] font-medium tracking-[0.1em] uppercase text-[var(--text-secondary)] sm:px-3.5 sm:text-[11px] sm:tracking-[0.14em]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]"
+            {/* Eyebrow (no static orange dot — mono index-label decode on first entry) */}
+            <div className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 sm:px-3.5">
+              <IndexLabelDecode
+                text="LOOMA · MULTI-MODEL AI WORKSPACE & CONSOLE"
+                className="text-[9.5px] tracking-[0.1em] text-[var(--text-secondary)] sm:text-[11px] sm:tracking-[0.14em]"
               />
-              <span>LOOMA · MULTI-MODEL AI WORKSPACE &amp; CONSOLE</span>
             </div>
 
             {/* Server-Rendered Display Headline with Line-Masked Reveal */}
-            <h1 className="mt-6 max-w-4xl text-[42px] font-semibold tracking-[-0.035em] leading-[1.03] text-[var(--text-primary)] sm:text-[64px] lg:text-[76px]">
+            <h1 className="mt-6 max-w-4xl text-[42px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[64px] lg:text-[76px]">
               <span className="loom-line-mask">
                 <span className="loom-line-reveal">Every model.</span>
               </span>
@@ -90,27 +96,28 @@ export default function ShowcasePage() {
               </span>
             </h1>
 
-            {/* Concise Balanced Tagline (matched mobile gutter to preview card, max 2 lines at 1440px) */}
-            <p className="mt-5 w-full max-w-3xl text-balance text-[15px] leading-relaxed text-[var(--text-secondary)] sm:max-w-[74ch] sm:text-[16.5px]">
+            {/* Concise Balanced Tagline (62ch measure, 1.58 line-height) */}
+            <p className="mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[16.5px]">
               Route prompts across live frontier models, compare answers side by
               side, iterate in a sandboxed Living Canvas, and generate media in
               Studio, with your own keys and per-token telemetry.
             </p>
           </div>
 
-          {/* Primary CTA, Secondary CTA (equal width & 48px min-height on mobile) & Hero Jump to Console anchor */}
+          {/* Primary CTA (magnetic <= 6px), Secondary CTA & Hero Preview anchor */}
           <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row sm:flex-wrap">
             <Link
               href="/workspace"
-              className="inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 rounded-lg bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto sm:max-w-none"
+              data-magnetic="true"
+              className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto sm:max-w-none"
             >
               <span>Launch Live Workspace</span>
-              <ArrowRight className="size-4" />
+              <ArrowRight className="loom-btn-arrow size-4" />
             </Link>
 
             <Link
               href="/workspace?tour=1"
-              className="inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] sm:w-auto sm:max-w-none"
+              className="loom-btn loom-btn-secondary inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-primary)] sm:w-auto sm:max-w-none"
             >
               <Compass className="size-4 text-[var(--accent-primary)]" />
               <span>5-Step Feature Tour</span>
@@ -119,7 +126,7 @@ export default function ShowcasePage() {
             <a
               href="#live-console-preview"
               data-testid="hero-jump-to-console"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 font-mono text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              className="loom-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 py-2 font-mono text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <span>Preview Console</span>
               <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
@@ -146,11 +153,16 @@ export default function ShowcasePage() {
           aria-label="Launch workspace"
           className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8 lg:pb-24"
         >
-          <div className="flex flex-col items-center justify-between gap-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-6 text-center sm:flex-row sm:px-6 sm:text-left">
+          <div
+            data-rim-card="true"
+            data-loom-reveal="true"
+            className="loom-card-rim loom-reveal flex flex-col items-center justify-between gap-4 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-6 text-center sm:flex-row sm:px-6 sm:text-left"
+          >
             <div>
-              <div className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
-                READY WHEN YOU ARE
-              </div>
+              <IndexLabelDecode
+                text="READY WHEN YOU ARE"
+                className="text-[10.5px]"
+              />
               <p className="mt-1 text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 Open the full three-zone console.
               </p>
@@ -158,14 +170,14 @@ export default function ShowcasePage() {
             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
               <Link
                 href="/workspace"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[var(--accent-fill-strong)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-fill-strong-hover)]"
+                className="loom-btn inline-flex min-h-[44px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
               >
                 <span>Launch Live Workspace</span>
-                <ArrowRight className="size-3.5" />
+                <ArrowRight className="loom-btn-arrow size-3.5" />
               </Link>
               <Link
                 href="/workspace?tour=1"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[44px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
               >
                 <Compass className="size-3.5 text-[var(--accent-primary)]" />
                 <span>5-Step Feature Tour</span>

@@ -25,6 +25,10 @@ import {
   Video,
 } from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
 import { StudioStoryboardThumb } from '@/components/showcase/StudioStoryboardThumb';
 import { TokenizedStreamView } from '@/components/showcase/TokenizedStreamView';
 import { Badge } from '@/components/ui/badge';
@@ -186,7 +190,8 @@ function StaticScene01Poster() {
     <div
       data-testid="live-console-poster"
       data-theme-surface
-      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.34)]"
+      data-rim-card="true"
+      className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
       {/* Top Control Strip */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
@@ -701,6 +706,7 @@ function StageViewportContent() {
   return (
     <div
       data-theme-surface
+      data-rim-card="true"
       onMouseEnter={() => setHoverFocusPause(true)}
       onMouseLeave={() => setHoverFocusPause(false)}
       onFocusCapture={() => setHoverFocusPause(true)}
@@ -709,7 +715,7 @@ function StageViewportContent() {
           setHoverFocusPause(false);
         }
       }}
-      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.34)]"
+      className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
       {/* Top Control Strip: Single-Row Scroll-Snap Tabs on 390px + Compact Utility Row (NO duplicate theme toggle) */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
@@ -1458,11 +1464,11 @@ function StageViewportContent() {
                 href={launchUrl}
                 onClick={(e) => e.stopPropagation()}
                 data-testid="open-in-live-console-link"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               >
                 <Terminal className="size-3.5 text-[var(--accent-text)]" />
                 <span>Open in Live Console</span>
-                <ArrowRight className="size-3.5 text-[var(--accent-text)]" />
+                <ArrowRight className="loom-btn-arrow size-3.5 text-[var(--accent-text)]" />
               </Link>
             </div>
           </div>
@@ -1515,45 +1521,43 @@ export function LiveConsolePreview() {
   }, []);
 
   return (
-    <section
-      ref={sectionRef}
-      id="live-console-preview"
-      aria-labelledby="section-console-preview-heading"
-      className="relative z-10 mx-auto w-full max-w-[1160px] scroll-mt-20 border-t border-[var(--border-hairline)] px-4 py-12 sm:px-6 lg:px-8 lg:py-[88px]"
-    >
-      <div
-        data-readable="true"
-        className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
+    <div className="relative z-10 mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8">
+      <LoomDivider />
+      <section
+        ref={sectionRef}
+        id="live-console-preview"
+        aria-labelledby="section-console-preview-heading"
+        className="loom-rhythm-wide scroll-mt-20"
       >
-        <div>
-          <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--text-muted)]">
-            <span
-              aria-hidden="true"
-              className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-            />
-            <span>07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH</span>
+        <div
+          data-readable="true"
+          data-loom-reveal="true"
+          className="loom-reveal mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
+        >
+          <div>
+            <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
+            <h2
+              id="section-console-preview-heading"
+              className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            >
+              Test the console before signing in.
+            </h2>
+            <p className="mt-3 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
+              Cycle through Auto-Route, Parallel Compare, Living Canvas, and Media
+              Studio — or click anywhere inside to take over, type your own prompt,
+              and carry it directly into the live console.
+            </p>
           </div>
-          <h2
-            id="section-console-preview-heading"
-            className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
-          >
-            Test the console before signing in.
-          </h2>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-            Cycle through Auto-Route, Parallel Compare, Living Canvas, and Media
-            Studio — or click anywhere inside to take over, type your own prompt,
-            and carry it directly into the live console.
-          </p>
         </div>
-      </div>
 
-      {nearViewport ? (
-        <DemoProvider active={nearViewport}>
-          <StageViewportContent />
-        </DemoProvider>
-      ) : (
-        <StaticScene01Poster />
-      )}
-    </section>
+        {nearViewport ? (
+          <DemoProvider active={nearViewport}>
+            <StageViewportContent />
+          </DemoProvider>
+        ) : (
+          <StaticScene01Poster />
+        )}
+      </section>
+    </div>
   );
 }

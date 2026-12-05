@@ -358,11 +358,11 @@ export function ShowcaseHeader() {
           <Link
             href="/workspace"
             data-testid="header-open-console"
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-text)] sm:px-3"
+            className="loom-btn loom-btn-secondary inline-flex h-8 items-center gap-1 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)] sm:px-3"
           >
             <span className="hidden sm:inline">Open Console</span>
             <span className="sm:hidden">Console</span>
-            <ArrowUpRight className="size-3.5 shrink-0" />
+            <ArrowUpRight className="loom-btn-arrow size-3.5 shrink-0" />
           </Link>
 
           <button
