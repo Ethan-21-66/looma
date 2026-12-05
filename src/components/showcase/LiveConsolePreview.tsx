@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -24,53 +24,139 @@ import {
   Terminal,
   Video,
 } from 'lucide-react';
-import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { LoomaMark } from '@/components/shell/LoomaMark';
-import { SegmentedThemeControl } from '@/components/showcase/ShowcaseHeader';
 import { StudioStoryboardThumb } from '@/components/showcase/StudioStoryboardThumb';
+import { TokenizedStreamView } from '@/components/showcase/TokenizedStreamView';
 import { Badge } from '@/components/ui/badge';
 import {
   buildWorkspaceLaunchUrl,
   MAX_SHOWCASE_PROMPT_LENGTH,
 } from '@/lib/showcase/launch-intent';
-import { cn } from '@/lib/utils';
 import {
-  DEMO_SCENES,
-  DemoProvider,
-  useDemoStage,
-} from './DemoProvider';
+  countBlocksChars,
+  sliceStreamBlocks,
+  type StreamBlock,
+} from '@/lib/showcase/stream-tokens';
+import { cn } from '@/lib/utils';
+import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-function buildCustomRouteMarkdown(prompt: string): string {
-  const snippet = prompt.length > 96 ? `${prompt.slice(0, 96)}…` : prompt;
-  return `### Orchestrated Route Plan *(Simulated)*
+const STAGE_HEIGHT_CLASS = 'h-[492px] sm:h-[468px] lg:h-[448px]';
 
-1. **Intent classified:** Routed *"${snippet}"* via \`gemini-3.5-flash-lite\` under **Balanced** policy (\`gemini-4-hydrogen\`).
-2. **Pre-stream guard:** Verified per-tenant concurrency lease and daily/monthly USD spend caps before opening the stream.
-3. **Failover ready:** Armed pre-first-token \`12s\` failover chain across fallback models on HTTP \`429\`, \`402\`, or \`5xx\`.`;
+function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
+  const snippet = prompt.length > 88 ? `${prompt.slice(0, 88)}…` : prompt;
+  return [
+    {
+      type: 'heading',
+      segments: [{ text: 'Orchestrated Route Plan', style: 'plain' }],
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        [
+          { text: 'Intent classified:', style: 'bold' },
+          { text: ` Routed "${snippet}" via `, style: 'plain' },
+          { text: 'gemini-3.5-flash-lite', style: 'code' },
+          { text: ' under ', style: 'plain' },
+          { text: 'Balanced', style: 'bold' },
+          { text: ' policy (', style: 'plain' },
+          { text: 'gemini-4-hydrogen', style: 'code' },
+          { text: ').', style: 'plain' },
+        ],
+        [
+          { text: 'Pre-stream guard:', style: 'bold' },
+          {
+            text: ' Verified per-tenant concurrency lease and daily/monthly USD spend caps before opening the stream.',
+            style: 'plain',
+          },
+        ],
+        [
+          { text: 'Failover ready:', style: 'bold' },
+          { text: ' Armed pre-first-token ', style: 'plain' },
+          { text: '12s', style: 'code' },
+          { text: ' failover chain on HTTP ', style: 'plain' },
+          { text: '429', style: 'code' },
+          { text: ', ', style: 'plain' },
+          { text: '402', style: 'code' },
+          { text: ', or ', style: 'plain' },
+          { text: '5xx', style: 'code' },
+          { text: '.', style: 'plain' },
+        ],
+      ],
+    },
+  ];
 }
 
-function buildCustomCompareLanes(prompt: string): {
-  laneA: string;
-  laneB: string;
+function buildCustomCompareBlocks(prompt: string): {
+  laneA: StreamBlock[];
+  laneB: StreamBlock[];
 } {
-  const topic = prompt.length > 72 ? `${prompt.slice(0, 72)}…` : prompt;
+  const topic = prompt.length > 68 ? `${prompt.slice(0, 68)}…` : prompt;
   return {
-    laneA: `**Approach A · Structured Architecture**
-- Breaks down *"${topic}"* into deterministic, low-latency stages.
-- Prioritizes strict concurrency bounds and predictable rollback semantics.
-- Ideal when tail latency and failure isolation matter most.`,
-    laneB: `**Approach B · Adaptive Throughput**
-- Evaluates *"${topic}"* with burst-tolerant buffering and phased cutover.
-- Emphasizes zero-downtime observability and incremental verification gates.
-- Complements Lane A when balancing peak bursts with safety.`,
+    laneA: [
+      {
+        type: 'paragraph',
+        segments: [
+          { text: 'Approach A · Structured Architecture', style: 'bold' },
+        ],
+      },
+      {
+        type: 'bullet-list',
+        items: [
+          [
+            {
+              text: `Breaks down "${topic}" into deterministic, low-latency stages.`,
+              style: 'plain',
+            },
+          ],
+          [
+            {
+              text: 'Prioritizes strict concurrency bounds and predictable rollback semantics.',
+              style: 'plain',
+            },
+          ],
+          [
+            {
+              text: 'Ideal when tail latency and failure isolation matter most.',
+              style: 'plain',
+            },
+          ],
+        ],
+      },
+    ],
+    laneB: [
+      {
+        type: 'paragraph',
+        segments: [{ text: 'Approach B · Adaptive Throughput', style: 'bold' }],
+      },
+      {
+        type: 'bullet-list',
+        items: [
+          [
+            {
+              text: `Evaluates "${topic}" with burst-tolerant buffering and phased cutover.`,
+              style: 'plain',
+            },
+          ],
+          [
+            {
+              text: 'Emphasizes zero-downtime observability and incremental verification gates.',
+              style: 'plain',
+            },
+          ],
+          [
+            {
+              text: 'Complements Lane A when balancing peak bursts with safety.',
+              style: 'plain',
+            },
+          ],
+        ],
+      },
+    ],
   };
 }
 
 function buildCustomCanvasCode(prompt: string): string {
-  const safeTitle = prompt
-    .replace(/[<>]/g, '')
-    .slice(0, 34)
-    .toUpperCase();
+  const safeTitle = prompt.replace(/[<>]/g, '').slice(0, 34).toUpperCase();
   return `<section class="looma-artifact">
   <header>
     <span>${safeTitle || 'CUSTOM ARTIFACT'}</span>
@@ -78,16 +164,15 @@ function buildCustomCanvasCode(prompt: string): string {
   </header>
   <dl class="metrics">
     <div><dt>Mode</dt><dd>Interactive</dd></div>
-    <div><dt>Status</dt><dd>Simulated</dd></div>
+    <div><dt>Status</dt><dd>Ready</dd></div>
     <div><dt>Billed</dt><dd>$0.0000</dd></div>
   </dl>
 </section>`;
 }
 
 /**
- * Static poster of Scene 01 rendered while Section 07 is >800px offscreen.
- * Ensures fast scrolls and full-page captures never display a blank lazy-load rectangle,
- * while keeping zero timers/rAF loops running offscreen.
+ * Immediate static shell of Scene 01 rendered before Section 07 enters the 800px hydration margin.
+ * Matches the live stage height pixel-for-pixel so hydration produces CLS = 0.
  */
 function StaticScene01Poster() {
   const scene01 = DEMO_SCENES[0];
@@ -100,16 +185,17 @@ function StaticScene01Poster() {
   return (
     <div
       data-testid="live-console-poster"
-      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.45)]"
+      data-theme-surface
+      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.34)]"
     >
       {/* Top Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
+        <div className="scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto snap-x snap-mandatory">
           {DEMO_SCENES.map((scene, idx) => (
             <span
               key={scene.id}
               className={cn(
-                'inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium',
+                'inline-flex min-h-[32px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium',
                 idx === 0
                   ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                   : 'border-transparent text-[var(--text-secondary)]'
@@ -123,7 +209,11 @@ function StaticScene01Poster() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)]">
+            <Pause className="size-3 text-[var(--accent-primary)]" />
+            <span>Pause</span>
+          </span>
           <Badge
             variant="outline"
             className="border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] font-mono text-[10px] font-semibold tracking-wider uppercase text-[var(--accent-text)]"
@@ -151,8 +241,27 @@ function StaticScene01Poster() {
         ))}
       </div>
 
-      <div className="grid min-h-[380px] bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]">
-        <aside className="hidden flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 lg:flex">
+      {/* Matching Mobile Thread Switcher Bar (guarantees 0 CLS on <lg hydration) */}
+      <div
+        aria-hidden="true"
+        className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden"
+      >
+        <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+          Thread
+        </span>
+        <div className="flex h-7 min-w-0 flex-1 items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)]">
+          01 · {scene01.sidebarLabel}
+        </div>
+      </div>
+
+      {/* Fixed-Height Stage Body */}
+      <div
+        className={cn(
+          'grid bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]',
+          STAGE_HEIGHT_CLASS
+        )}
+      >
+        <aside className="hidden h-full flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 lg:flex">
           <div className="space-y-3">
             <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] pb-2.5">
               <div className="flex size-7 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
@@ -165,7 +274,7 @@ function StaticScene01Poster() {
 
             <div className="space-y-1">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                Simulated Threads
+                Threads
               </div>
               {DEMO_SCENES.map((scene, idx) => (
                 <div
@@ -184,8 +293,9 @@ function StaticScene01Poster() {
           </div>
 
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10px] text-[var(--text-secondary)]">
-            <div className="font-semibold text-[var(--text-primary)]">
-              LOCAL SANDBOX
+            <div className="flex items-center justify-between text-[var(--text-primary)]">
+              <span className="font-semibold">LOCAL SANDBOX</span>
+              <ShieldCheck className="size-3 text-[var(--status-live)]" />
             </div>
             <div className="mt-1 text-[var(--text-muted)]">
               Zero network · Prefill only
@@ -193,21 +303,23 @@ function StaticScene01Poster() {
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
-            <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
-              <Route className="size-3.5 text-[var(--accent-primary)]" />
-              <span className="font-semibold text-[var(--text-primary)]">
+        <div className="flex h-full min-h-0 min-w-0 flex-col p-3.5 sm:p-5">
+          {/* Subheader */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 md:flex-nowrap">
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-[11px] text-[var(--text-secondary)]">
+              <Route className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+              <span className="truncate font-semibold text-[var(--text-primary)]">
                 {scene01.tabLabel}
               </span>
             </div>
-            <div className="font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
+            <div className="shrink-0 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
               sim · {scene01.simLatencyMs}ms · ~{scene01.simTokens} tok · $0.0000
             </div>
           </div>
 
-          <div className="my-3.5 space-y-2.5">
-            <div className="ml-auto max-w-[92%] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] sm:max-w-[82%]">
+          {/* Internally scrollable transcript */}
+          <div className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+            <div className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]">
               <div className="mb-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                 You
               </div>
@@ -219,29 +331,44 @@ function StaticScene01Poster() {
               <span>{scene01.policyLabel}</span>
             </div>
 
-            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-xs">
-              <MarkdownRenderer content={scene01.streamMarkdown} />
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+              <TokenizedStreamView blocks={scene01.streamBlocks} />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-            <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
-              Scroll into view to interact with the live preview.
-            </span>
-            <Link
-              href={launchHref}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
-            >
-              <Terminal className="size-3.5 text-[var(--accent-text)]" />
-              <span>Open in Live Console</span>
-              <ArrowRight className="size-3.5 text-[var(--accent-text)]" />
-            </Link>
+          {/* Pinned Bottom Composer Dock */}
+          <div className="shrink-0 space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex h-10 w-full min-w-0 items-center truncate rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] sm:flex-1">
+                <span className="truncate">{scene01.defaultPrompt}</span>
+              </div>
+              <span className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)]">
+                <span>Simulate</span>
+                <CornerDownLeft className="size-3.5 text-[var(--accent-primary)]" />
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                Local preview — launch prefills the live console without sending.
+              </span>
+              <Link
+                href={launchHref}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                <Terminal className="size-3.5 text-[var(--accent-text)]" />
+                <span>Open in Live Console</span>
+                <ArrowRight className="size-3.5 text-[var(--accent-text)]" />
+              </Link>
+            </div>
           </div>
         </div>
       </div>
     </div>
   );
 }
+
+type GhostTargetId = 'simulate' | 'vote-a' | 'reveal' | 'canvas-v3' | null;
 
 function StageViewportContent() {
   const {
@@ -257,6 +384,7 @@ function StageViewportContent() {
     submittedCustomPrompt,
     blindVote,
     modelsRevealed,
+    canvasVersion,
     selectScene,
     togglePaused,
     resumeAutoTour,
@@ -266,26 +394,54 @@ function StageViewportContent() {
     runTakeoverPrompt,
     castBlindVote,
     toggleModelsRevealed,
+    setCanvasVersion,
     launchUrl,
   } = useDemoStage();
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const simulateBtnRef = useRef<HTMLButtonElement | null>(null);
+  const voteABtnRef = useRef<HTMLButtonElement | null>(null);
+  const revealBtnRef = useRef<HTMLButtonElement | null>(null);
+  const canvasV3BtnRef = useRef<HTMLButtonElement | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const autoActionFiredRef = useRef<string>('');
+
+  const [isDesktopPointer, setIsDesktopPointer] = useState(false);
+  const [ghostCoords, setGhostCoords] = useState<{
+    x: number;
+    y: number;
+    visible: boolean;
+    pressed: boolean;
+  }>({ x: 0, y: 0, visible: false, pressed: false });
+
+  useEffect(() => {
+    const check = () => {
+      if (typeof window === 'undefined') return;
+      const finePointer =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+      setIsDesktopPointer(finePointer && window.innerWidth >= 1024);
+    };
+    check();
+    window.addEventListener('resize', check, { passive: true });
+    return () => window.removeEventListener('resize', check);
+  }, []);
 
   // Strict chronological animation timeline (never stream before typing completes):
-  //   0.00 -> 0.06 : Ghost cursor glides to input & focuses composer
-  //   0.06 -> 0.34 : Prompt types from 0% -> 100% (output NOT streaming yet)
-  //   0.34 -> 0.42 : Cursor triggers Simulate -> user prompt bubble + routing chip tick
-  //   0.42 -> 0.94 : Assistant streams reply + telemetry increments
+  //   0.00 -> 0.06 : Quiet standby + active composer caret
+  //   0.06 -> 0.33 : Prompt types cleanly from 0% -> 100% (output strictly standby)
+  //   0.33 -> 0.41 : Ghost cursor clicks measured Simulate -> user prompt bubble + routing tick
+  //   0.41 -> 0.94 : Assistant streams pre-tokenized segments + telemetry increments
   //   0.94 -> 1.00 : Complete hold beat before advancing scene
   const instantFull = takeoverActive || reducedMotion;
   const phase: 'focus' | 'typing' | 'routing' | 'streaming' = instantFull
     ? 'streaming'
     : progress < 0.06
       ? 'focus'
-      : progress < 0.34
+      : progress < 0.33
         ? 'typing'
-        : progress < 0.42
+        : progress < 0.41
           ? 'routing'
           : 'streaming';
 
@@ -293,19 +449,127 @@ function StageViewportContent() {
     ? 1
     : progress <= 0.06
       ? 0
-      : Math.min(1, (progress - 0.06) / 0.28);
+      : Math.min(1, (progress - 0.06) / 0.27);
 
   const streamRatio = instantFull
     ? 1
-    : progress < 0.42
+    : progress < 0.41
       ? 0
-      : Math.min(1, (progress - 0.42) / 0.52);
+      : Math.min(1, (progress - 0.41) / 0.51);
 
-  // Distinct stream speeds for Scene 02 Compare lanes
   const laneARatio = instantFull ? 1 : Math.min(1, streamRatio * 1.18);
   const laneBRatio = instantFull
     ? 1
     : Math.min(1, Math.max(0, (streamRatio - 0.08) * 1.08));
+
+  // Determine if the ghost cursor should briefly target a REAL measured control
+  const allowGhost =
+    isDesktopPointer &&
+    !takeoverActive &&
+    !isPaused &&
+    !isHoveredOrFocused &&
+    !reducedMotion;
+
+  let ghostTarget: GhostTargetId = null;
+  let ghostPressed = false;
+  if (allowGhost) {
+    if (progress >= 0.32 && progress < 0.4) {
+      ghostTarget = 'simulate';
+      ghostPressed = progress >= 0.35 && progress < 0.39;
+    } else if (activeScene.id === 'compare') {
+      if (progress >= 0.74 && progress < 0.81) {
+        ghostTarget = 'vote-a';
+        ghostPressed = progress >= 0.77 && progress < 0.8;
+      } else if (progress >= 0.83 && progress < 0.9) {
+        ghostTarget = 'reveal';
+        ghostPressed = progress >= 0.86 && progress < 0.89;
+      }
+    } else if (activeScene.id === 'canvas') {
+      if (progress >= 0.72 && progress < 0.8) {
+        ghostTarget = 'canvas-v3';
+        ghostPressed = progress >= 0.75 && progress < 0.79;
+      }
+    }
+  }
+
+  // Trigger real UI state changes exactly when ghost cursor presses a real control during autoplay
+  useEffect(() => {
+    if (takeoverActive || reducedMotion) {
+      autoActionFiredRef.current = '';
+      return;
+    }
+    if (progress < 0.1) {
+      autoActionFiredRef.current = '';
+      return;
+    }
+    if (
+      activeScene.id === 'compare' &&
+      progress >= 0.77 &&
+      !autoActionFiredRef.current.includes('vote-a')
+    ) {
+      autoActionFiredRef.current += '|vote-a';
+      const id = window.setTimeout(() => castBlindVote('A', true), 0);
+      return () => window.clearTimeout(id);
+    }
+    if (
+      activeScene.id === 'compare' &&
+      progress >= 0.86 &&
+      !autoActionFiredRef.current.includes('reveal')
+    ) {
+      autoActionFiredRef.current += '|reveal';
+      const id = window.setTimeout(() => toggleModelsRevealed(true, true), 0);
+      return () => window.clearTimeout(id);
+    }
+    if (
+      activeScene.id === 'canvas' &&
+      progress >= 0.75 &&
+      !autoActionFiredRef.current.includes('canvas-v3')
+    ) {
+      autoActionFiredRef.current += '|canvas-v3';
+      const id = window.setTimeout(() => setCanvasVersion('v3', true), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [
+    activeScene.id,
+    castBlindVote,
+    progress,
+    reducedMotion,
+    setCanvasVersion,
+    takeoverActive,
+    toggleModelsRevealed,
+  ]);
+
+  // Measure target button bounds relative to stage container whenever ghostTarget changes
+  useEffect(() => {
+    if (!ghostTarget || !stageRef.current) {
+      const id = window.setTimeout(
+        () => setGhostCoords((prev) => (prev.visible ? { ...prev, visible: false, pressed: false } : prev)),
+        0
+      );
+      return () => window.clearTimeout(id);
+    }
+
+    const targetEl =
+      ghostTarget === 'simulate'
+        ? simulateBtnRef.current
+        : ghostTarget === 'vote-a'
+          ? voteABtnRef.current
+          : ghostTarget === 'reveal'
+            ? revealBtnRef.current
+            : canvasV3BtnRef.current;
+
+    if (!targetEl) return;
+
+    const stageRect = stageRef.current.getBoundingClientRect();
+    const btnRect = targetEl.getBoundingClientRect();
+    const x = Math.round(btnRect.left - stageRect.left + btnRect.width * 0.62);
+    const y = Math.round(btnRect.top - stageRect.top + btnRect.height * 0.58);
+
+    const id = window.setTimeout(() => {
+      setGhostCoords({ x, y, visible: true, pressed: ghostPressed });
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [ghostTarget, ghostPressed]);
 
   const activeThreadPrompt = submittedCustomPrompt ?? activeScene.defaultPrompt;
 
@@ -316,32 +580,69 @@ function StageViewportContent() {
       : phase === 'typing'
         ? activeScene.defaultPrompt.slice(
             0,
-            Math.max(1, Math.round(activeScene.defaultPrompt.length * typingRatio))
+            Math.max(
+              1,
+              Math.round(activeScene.defaultPrompt.length * typingRatio)
+            )
           )
         : activeScene.defaultPrompt;
 
-  const routeMarkdownFull = submittedCustomPrompt
-    ? buildCustomRouteMarkdown(submittedCustomPrompt)
-    : activeScene.streamMarkdown;
+  // Pre-tokenized blocks (guaranteed zero raw **, *, or ` mid-stream!)
+  const routeBlocksFull = useMemo(
+    () =>
+      submittedCustomPrompt
+        ? buildCustomRouteBlocks(submittedCustomPrompt)
+        : activeScene.streamBlocks,
+    [activeScene.streamBlocks, submittedCustomPrompt]
+  );
 
-  const displayedRouteMarkdown =
-    streamRatio <= 0
-      ? ''
-      : routeMarkdownFull.slice(
-          0,
-          Math.max(12, Math.round(routeMarkdownFull.length * streamRatio))
-        );
+  const visibleRouteBlocks = useMemo(() => {
+    if (streamRatio <= 0) return [];
+    const total = countBlocksChars(routeBlocksFull);
+    return sliceStreamBlocks(
+      routeBlocksFull,
+      Math.max(12, Math.round(total * streamRatio))
+    );
+  }, [routeBlocksFull, streamRatio]);
 
-  const compareContent = submittedCustomPrompt
-    ? buildCustomCompareLanes(submittedCustomPrompt)
-    : {
-        laneA: activeScene.compareLaneA?.content ?? '',
-        laneB: activeScene.compareLaneB?.content ?? '',
-      };
+  const compareBlocksFull = useMemo(
+    () =>
+      submittedCustomPrompt
+        ? buildCustomCompareBlocks(submittedCustomPrompt)
+        : {
+            laneA: activeScene.compareLaneA?.blocks ?? [],
+            laneB: activeScene.compareLaneB?.blocks ?? [],
+          },
+    [
+      activeScene.compareLaneA?.blocks,
+      activeScene.compareLaneB?.blocks,
+      submittedCustomPrompt,
+    ]
+  );
+
+  const visibleLaneABlocks = useMemo(() => {
+    if (laneARatio <= 0) return [];
+    const total = countBlocksChars(compareBlocksFull.laneA);
+    return sliceStreamBlocks(
+      compareBlocksFull.laneA,
+      Math.max(10, Math.round(total * laneARatio))
+    );
+  }, [compareBlocksFull.laneA, laneARatio]);
+
+  const visibleLaneBBlocks = useMemo(() => {
+    if (laneBRatio <= 0) return [];
+    const total = countBlocksChars(compareBlocksFull.laneB);
+    return sliceStreamBlocks(
+      compareBlocksFull.laneB,
+      Math.max(10, Math.round(total * laneBRatio))
+    );
+  }, [compareBlocksFull.laneB, laneBRatio]);
 
   const canvasCodeFull = submittedCustomPrompt
     ? buildCustomCanvasCode(submittedCustomPrompt)
-    : (activeScene.canvasCode ?? '');
+    : canvasVersion === 'v2'
+      ? (activeScene.canvasCodeV2 ?? '')
+      : (activeScene.canvasCodeV3 ?? '');
 
   const simLatencyNow =
     streamRatio <= 0
@@ -349,18 +650,6 @@ function StageViewportContent() {
       : Math.round(activeScene.simLatencyMs * Math.min(1, streamRatio * 1.35));
   const simTokensNow =
     streamRatio <= 0 ? 0 : Math.round(activeScene.simTokens * streamRatio);
-
-  // Deterministic ghost cursor path strictly synchronized with phases
-  const showGhostCursor =
-    !takeoverActive && !isPaused && !isHoveredOrFocused && !reducedMotion;
-  const cursorPos =
-    phase === 'focus'
-      ? { left: 32, top: 82 }
-      : phase === 'typing'
-        ? { left: 34 + typingRatio * 34, top: 82 }
-        : phase === 'routing'
-          ? { left: 86, top: 82 }
-          : { left: 58, top: 52 };
 
   const handleStageTakeover = () => {
     if (!takeoverActive) {
@@ -395,9 +684,19 @@ function StageViewportContent() {
   };
 
   const showPromptBubble = phase === 'routing' || phase === 'streaming';
+  const isCompareBlind = activeScene.id === 'compare' && !modelsRevealed;
+
+  // Subheader title + models: strictly masked while Compare Blind Mode is active
+  const subheaderTitle = isCompareBlind
+    ? 'Blind Arena · 2 Masked Lanes'
+    : activeScene.tabLabel;
+  const subheaderModels = isCompareBlind
+    ? null
+    : activeScene.illustrativeModels.join(' × ');
 
   return (
     <div
+      data-theme-surface
       onMouseEnter={() => setHoverFocusPause(true)}
       onMouseLeave={() => setHoverFocusPause(false)}
       onFocusCapture={() => setHoverFocusPause(true)}
@@ -406,14 +705,15 @@ function StageViewportContent() {
           setHoverFocusPause(false);
         }
       }}
-      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.45)]"
+      className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.34)]"
     >
-      {/* Top Control Strip: Scene Tabs + Pause/Play + Resume Auto-Tour + Theme Toggle + SIMULATED DEMO */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4">
+      {/* Top Control Strip: Single-Row Scroll-Snap Tabs on 390px + Compact Utility Row (NO duplicate theme toggle) */}
+      <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
         <div
           role="tablist"
           aria-label="Live Console Preview scenes"
-          className="flex flex-wrap items-center gap-1"
+          data-testid="demo-scene-tablist"
+          className="scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto snap-x snap-mandatory"
         >
           {scenes.map((scene, idx) => {
             const selected = idx === activeSceneIndex;
@@ -433,7 +733,7 @@ function StageViewportContent() {
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 data-testid={`demo-scene-tab-${scene.id}`}
                 className={cn(
-                  'inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+                  'inline-flex min-h-[32px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
                   selected
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                     : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
@@ -448,7 +748,8 @@ function StageViewportContent() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Compact Utility Row: Pause/Resume + ONE SIMULATED DEMO badge */}
+        <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
           {takeoverActive ? (
             <button
               type="button"
@@ -464,7 +765,9 @@ function StageViewportContent() {
               type="button"
               onClick={togglePaused}
               aria-pressed={isPaused}
-              aria-label={isPaused ? 'Play scene autoplay' : 'Pause scene autoplay'}
+              aria-label={
+                isPaused ? 'Play scene autoplay' : 'Pause scene autoplay'
+              }
               data-testid="demo-autoplay-toggle"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
             >
@@ -482,8 +785,6 @@ function StageViewportContent() {
             </button>
           )}
 
-          <SegmentedThemeControl compact />
-
           <Badge
             variant="outline"
             data-testid="stage-c-simulated-badge"
@@ -494,7 +795,7 @@ function StageViewportContent() {
         </div>
       </div>
 
-      {/* Segmented 4-Scene Progress Rail (high-contrast track in both themes) */}
+      {/* Segmented 4-Scene Progress Rail */}
       <div
         aria-hidden="true"
         className="grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
@@ -520,8 +821,32 @@ function StageViewportContent() {
         })}
       </div>
 
-      {/* Interactive 3-Zone Console Chrome (Left Sidebar hidden cleanly below lg / on 390px) */}
+      {/* Compact Mobile / Tablet Scene-Thread Switcher (visible when desktop sidebar is hidden below lg) */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden">
+        <label
+          htmlFor="stage-mobile-thread-select"
+          className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
+        >
+          Thread
+        </label>
+        <select
+          id="stage-mobile-thread-select"
+          data-testid="mobile-thread-switcher"
+          value={activeSceneIndex}
+          onChange={(e) => selectScene(Number(e.target.value), true)}
+          className="h-7 min-w-0 flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+        >
+          {scenes.map((scene, idx) => (
+            <option key={scene.id} value={idx}>
+              0{idx + 1} · {scene.sidebarLabel}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Fixed-Height Interactive 3-Zone Console Chrome (CLS = 0 across all 4 scenes) */}
       <div
+        ref={stageRef}
         role="tabpanel"
         id={`demo-panel-${activeScene.id}`}
         aria-labelledby={`demo-tab-${activeScene.id}`}
@@ -534,12 +859,15 @@ function StageViewportContent() {
             triggerTakeover();
           }
         }}
-        className="relative grid min-h-[380px] bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]"
+        className={cn(
+          'relative grid bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]',
+          STAGE_HEIGHT_CLASS
+        )}
       >
-        {/* Left Mini Rail (hidden on mobile/tablet, exact Looma header brand mark, short non-truncating thread names, zero duplicate telemetry) */}
+        {/* Left Mini Rail (Desktop >= lg) */}
         <aside
-          aria-label="Simulated workspace rail"
-          className="hidden flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 lg:flex"
+          aria-label="Workspace thread rail"
+          className="hidden h-full flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 lg:flex"
         >
           <div className="space-y-3">
             <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] pb-2.5">
@@ -553,7 +881,7 @@ function StageViewportContent() {
 
             <div className="space-y-1">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                Simulated Threads
+                Threads
               </div>
               {scenes.map((scene, idx) => (
                 <button
@@ -590,11 +918,14 @@ function StageViewportContent() {
           </div>
         </aside>
 
-        {/* Center Stage + Composer Dock */}
-        <div className="flex min-w-0 flex-col justify-between p-4 sm:p-5">
-          {/* Scene Subheader + Single Non-Duplicated Live Telemetry */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
-            <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
+        {/* Center Stage (Internally Scrollable) + Pinned Bottom Composer Dock */}
+        <div className="flex h-full min-h-0 min-w-0 flex-col p-3.5 sm:p-5">
+          {/* Scene Subheader: Single-Row at 1024px+ (md:flex-nowrap) + Blind Mode Masked Header */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 md:flex-nowrap">
+            <div
+              data-testid="stage-c-subheader-title"
+              className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-[11px] text-[var(--text-secondary)]"
+            >
               {activeScene.id === 'route' && (
                 <Route className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
               )}
@@ -607,17 +938,19 @@ function StageViewportContent() {
               {activeScene.id === 'studio' && (
                 <Video className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
               )}
-              <span className="font-semibold text-[var(--text-primary)]">
-                {activeScene.tabLabel}
+              <span className="truncate font-semibold text-[var(--text-primary)]">
+                {subheaderTitle}
               </span>
-              <span className="hidden text-[var(--text-muted)] md:inline">
-                · {activeScene.illustrativeModels.join(' × ')}
-              </span>
+              {subheaderModels && (
+                <span className="hidden truncate text-[var(--text-muted)] lg:inline">
+                  · {subheaderModels}
+                </span>
+              )}
             </div>
 
             <div
               data-testid="stage-c-telemetry"
-              className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]"
             >
               <span>sim · {simLatencyNow}ms</span>
               <span aria-hidden="true">·</span>
@@ -627,7 +960,7 @@ function StageViewportContent() {
               {takeoverActive && (
                 <span
                   data-testid="takeover-active-pill"
-                  className="rounded border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]"
+                  className="ml-0.5 rounded border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]"
                 >
                   Interactive
                 </span>
@@ -638,14 +971,17 @@ function StageViewportContent() {
           {/* Screen-reader static text alternative for current scene */}
           <p className="sr-only">{activeScene.srSummary}</p>
 
-          {/* Scene Body: User Prompt Bubble + Routing Chip + Scene-Native Looma View (aria-live="off") */}
-          <div aria-live="off" className="my-3.5 flex-1 space-y-2.5">
+          {/* Internally Scrollable Transcript / Preview Body */}
+          <div
+            aria-live="off"
+            className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5"
+          >
             {showPromptBubble ? (
               <>
-                {/* User Prompt Bubble */}
+                {/* User Prompt Bubble — full-width on 390px (zero left indent), right-aligned on sm+ */}
                 <div
                   data-testid="stage-c-user-bubble"
-                  className="ml-auto max-w-[95%] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] sm:max-w-[84%]"
+                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]"
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                     <span>You</span>
@@ -677,32 +1013,27 @@ function StageViewportContent() {
                 </div>
               </>
             ) : (
-              /* Typing / Focus waiting state — output strictly has NOT started streaming yet */
+              /* Quiet Architectural Standby State (1px loom standby line, zero meta-debug copy) */
               <div
-                data-testid="stage-c-awaiting-submit"
-                className="flex min-h-[168px] flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 p-4 text-center"
+                data-testid="stage-c-standby"
+                className="flex h-full min-h-[168px] flex-col items-center justify-center px-6"
               >
-                <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[var(--text-secondary)]">
-                  <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
-                  <span>
-                    {phase === 'focus'
-                      ? 'Focusing composer…'
-                      : 'Drafting prompt in composer…'}
-                  </span>
+                <div className="relative flex w-full max-w-md items-center">
+                  <div className="h-px w-full bg-[var(--border-hairline)]" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-1/2 h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-[var(--accent-primary)]"
+                  />
                 </div>
-                <p className="mt-1.5 max-w-md font-mono text-[11px] text-[var(--text-muted)]">
-                  Auto-routing and token streaming begin only after prompt
-                  submission.
-                </p>
               </div>
             )}
 
-            {/* Scene Output — rendered ONLY once streaming phase starts (streamRatio > 0) */}
+            {/* Scene Output — rendered ONLY once streaming phase starts */}
             {phase === 'streaming' && (
               <>
                 {activeScene.id === 'route' && (
-                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-xs">
-                    <MarkdownRenderer content={displayedRouteMarkdown} />
+                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+                    <TokenizedStreamView blocks={visibleRouteBlocks} />
                   </div>
                 )}
 
@@ -712,7 +1043,7 @@ function StageViewportContent() {
                       {/* Lane 1 */}
                       <div
                         className={cn(
-                          'rounded-lg border bg-[var(--bg-surface)] p-3 text-xs transition-colors',
+                          'rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
                           blindVote === 'A'
                             ? 'border-[var(--accent-primary)]'
                             : 'border-[var(--border-hairline)]'
@@ -729,23 +1060,13 @@ function StageViewportContent() {
                             {activeScene.compareLaneA?.speedLabel}
                           </span>
                         </div>
-                        <MarkdownRenderer
-                          content={compareContent.laneA.slice(
-                            0,
-                            Math.max(
-                              16,
-                              Math.round(
-                                compareContent.laneA.length * laneARatio
-                              )
-                            )
-                          )}
-                        />
+                        <TokenizedStreamView blocks={visibleLaneABlocks} />
                       </div>
 
                       {/* Lane 2 */}
                       <div
                         className={cn(
-                          'rounded-lg border bg-[var(--bg-surface)] p-3 text-xs transition-colors',
+                          'rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
                           blindVote === 'B'
                             ? 'border-[var(--accent-primary)]'
                             : 'border-[var(--border-hairline)]'
@@ -762,17 +1083,7 @@ function StageViewportContent() {
                             {activeScene.compareLaneB?.speedLabel}
                           </span>
                         </div>
-                        <MarkdownRenderer
-                          content={compareContent.laneB.slice(
-                            0,
-                            Math.max(
-                              12,
-                              Math.round(
-                                compareContent.laneB.length * laneBRatio
-                              )
-                            )
-                          )}
-                        />
+                        <TokenizedStreamView blocks={visibleLaneBBlocks} />
                       </div>
                     </div>
 
@@ -783,13 +1094,20 @@ function StageViewportContent() {
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
+                          ref={voteABtnRef}
                           type="button"
                           onClick={() => castBlindVote('A')}
                           aria-pressed={blindVote === 'A'}
                           data-testid="compare-vote-a"
+                          data-ghost-pressed={
+                            ghostTarget === 'vote-a' && ghostPressed
+                              ? 'true'
+                              : undefined
+                          }
                           className={cn(
                             'inline-flex h-7 items-center gap-1 rounded border px-2 font-medium transition-colors',
-                            blindVote === 'A'
+                            blindVote === 'A' ||
+                              (ghostTarget === 'vote-a' && ghostPressed)
                               ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                               : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                           )}
@@ -823,10 +1141,21 @@ function StageViewportContent() {
                       </div>
 
                       <button
+                        ref={revealBtnRef}
                         type="button"
-                        onClick={toggleModelsRevealed}
+                        onClick={() => toggleModelsRevealed()}
                         data-testid="compare-reveal-models"
-                        className="inline-flex h-7 items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]"
+                        data-ghost-pressed={
+                          ghostTarget === 'reveal' && ghostPressed
+                            ? 'true'
+                            : undefined
+                        }
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1.5 rounded border px-2.5 font-medium text-[var(--text-primary)] transition-colors',
+                          ghostTarget === 'reveal' && ghostPressed
+                            ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                            : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]'
+                        )}
                       >
                         {modelsRevealed ? (
                           <>
@@ -847,11 +1176,45 @@ function StageViewportContent() {
                 {activeScene.id === 'canvas' && (
                   <div className="grid gap-2.5 md:grid-cols-2">
                     <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
-                      <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
-                        <span className="flex items-center gap-1.5 text-[var(--text-primary)]">
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]"
+                      >
+                        <div className="flex items-center gap-1">
                           <GitBranch className="size-3 text-[var(--accent-primary)]" />
-                          v3 · Active
-                        </span>
+                          <button
+                            type="button"
+                            onClick={() => setCanvasVersion('v2')}
+                            className={cn(
+                              'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
+                              canvasVersion === 'v2'
+                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            )}
+                          >
+                            v2
+                          </button>
+                          <button
+                            ref={canvasV3BtnRef}
+                            type="button"
+                            onClick={() => setCanvasVersion('v3')}
+                            data-testid="canvas-version-v3"
+                            data-ghost-pressed={
+                              ghostTarget === 'canvas-v3' && ghostPressed
+                                ? 'true'
+                                : undefined
+                            }
+                            className={cn(
+                              'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
+                              canvasVersion === 'v3' ||
+                                (ghostTarget === 'canvas-v3' && ghostPressed)
+                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                            )}
+                          >
+                            v3
+                          </button>
+                        </div>
                         <span className="flex items-center gap-1 text-[var(--status-live)]">
                           <Lock className="size-3" />
                           CSP Sandbox
@@ -871,7 +1234,7 @@ function StageViewportContent() {
                     </div>
                     <div className="flex flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
                       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-                        <span>Usage Ledger · Simulated</span>
+                        <span>Usage Ledger</span>
                         <span>AES-256-GCM Vault</span>
                       </div>
                       <div className="my-3 grid grid-cols-3 gap-2 text-center font-mono">
@@ -880,7 +1243,10 @@ function StageViewportContent() {
                             Input
                           </div>
                           <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                            {Math.round(1240 * streamRatio).toLocaleString()}
+                            {Math.round(
+                              (canvasVersion === 'v2' ? 1040 : 1240) *
+                                streamRatio
+                            ).toLocaleString()}
                           </div>
                         </div>
                         <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
@@ -888,7 +1254,9 @@ function StageViewportContent() {
                             Cached
                           </div>
                           <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                            {Math.round(820 * streamRatio).toLocaleString()}
+                            {Math.round(
+                              (canvasVersion === 'v2' ? 0 : 820) * streamRatio
+                            ).toLocaleString()}
                           </div>
                         </div>
                         <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
@@ -909,7 +1277,6 @@ function StageViewportContent() {
 
                 {activeScene.id === 'studio' && (
                   <div className="grid gap-2.5 md:grid-cols-2">
-                    {/* Kling Studio Storyboard Frames */}
                     <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
                       <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
                         <span className="font-semibold text-[var(--text-primary)]">
@@ -921,8 +1288,16 @@ function StageViewportContent() {
                       </div>
                       <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
                         {[
-                          { label: 'Frame 01 · T2I', variant: 0 as const, readyAt: 0.25 },
-                          { label: 'Frame 02 · I2V', variant: 1 as const, readyAt: 0.65 },
+                          {
+                            label: 'Frame 01 · T2I',
+                            variant: 0 as const,
+                            readyAt: 0.25,
+                          },
+                          {
+                            label: 'Frame 02 · I2V',
+                            variant: 1 as const,
+                            readyAt: 0.65,
+                          },
                         ].map((item) => {
                           const ready = streamRatio >= item.readyAt;
                           return (
@@ -954,7 +1329,6 @@ function StageViewportContent() {
                       </div>
                     </div>
 
-                    {/* BYOK Vault: Masked Key, Tested Badge, Daily USD Spend Cap Bar */}
                     <div className="flex flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
                         <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
@@ -981,7 +1355,7 @@ function StageViewportContent() {
                         <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2">
                           <div className="flex items-center justify-between gap-2 text-[10px]">
                             <span className="text-[var(--text-secondary)]">
-                              Daily USD Cap (Illustrative)
+                              Daily USD Cap
                             </span>
                             <span className="tabular-nums font-semibold text-[var(--text-primary)]">
                               $1.42 / $10.00
@@ -1004,8 +1378,8 @@ function StageViewportContent() {
             )}
           </div>
 
-          {/* Interactive Composer Dock + Secondary-Styled Open in Live Console Launch Contract */}
-          <div className="space-y-2.5 border-t border-[var(--border-hairline)] pt-3">
+          {/* Pinned Bottom Composer Dock */}
+          <div className="shrink-0 space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1014,36 +1388,52 @@ function StageViewportContent() {
               className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
               <label htmlFor="stage-c-composer" className="sr-only">
-                Try your own prompt in the simulated console
+                Try your own prompt in the console preview
               </label>
-              <input
-                ref={inputRef}
-                id="stage-c-composer"
-                type="text"
-                maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
-                value={displayedInputValue}
-                onFocus={() => {
-                  if (!takeoverActive) triggerTakeover();
-                }}
-                onChange={(e) => {
-                  if (!takeoverActive) triggerTakeover();
-                  setCustomPrompt(e.target.value);
-                }}
-                placeholder="Click or type to take over the simulated console..."
-                data-testid="stage-c-composer-input"
-                className={cn(
-                  'h-10 w-full min-w-0 overflow-hidden text-ellipsis rounded-lg border bg-[var(--bg-surface)] pr-3.5 pl-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none sm:flex-1',
-                  phase === 'focus' || phase === 'typing'
-                    ? 'border-[var(--accent-primary)]'
-                    : 'border-[var(--border-hairline)]'
-                )}
-              />
+              <div className="relative flex w-full min-w-0 items-center sm:flex-1">
+                <input
+                  ref={inputRef}
+                  id="stage-c-composer"
+                  type="text"
+                  maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
+                  value={displayedInputValue}
+                  onFocus={() => {
+                    if (!takeoverActive) triggerTakeover();
+                  }}
+                  onChange={(e) => {
+                    if (!takeoverActive) triggerTakeover();
+                    setCustomPrompt(e.target.value);
+                  }}
+                  placeholder="Click or type to take over the console..."
+                  data-testid="stage-c-composer-input"
+                  className={cn(
+                    'h-10 w-full min-w-0 overflow-hidden text-ellipsis rounded-lg border bg-[var(--bg-surface)] pr-7 pl-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none',
+                    phase === 'focus' || phase === 'typing'
+                      ? 'border-[var(--accent-primary)]'
+                      : 'border-[var(--border-hairline)]'
+                  )}
+                />
+                {(phase === 'focus' || phase === 'typing') &&
+                  !takeoverActive &&
+                  !reducedMotion && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="composer-active-caret"
+                      className="loom-caret pointer-events-none absolute right-2.5 h-4 w-[2px] rounded-full bg-[var(--accent-primary)]"
+                    />
+                  )}
+              </div>
               <button
+                ref={simulateBtnRef}
                 type="submit"
                 data-testid="stage-c-run-demo"
+                data-ghost-pressed={
+                  ghostTarget === 'simulate' && ghostPressed ? 'true' : undefined
+                }
                 className={cn(
                   'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors',
-                  phase === 'routing'
+                  phase === 'routing' ||
+                    (ghostTarget === 'simulate' && ghostPressed)
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
                 )}
@@ -1053,17 +1443,16 @@ function StageViewportContent() {
               </button>
             </form>
 
+            {/* One Quiet Footer Note + Secondary-Accent Launch Contract */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10.5px] text-[var(--text-secondary)]">
-                {takeoverActive
-                  ? 'Interactive simulation active — launch carries your prompt without sending.'
-                  : 'Click or press any key inside the stage to take over.'}
+              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                Local preview — launch prefills the live console without sending.
               </span>
               <Link
                 href={launchUrl}
                 onClick={(e) => e.stopPropagation()}
                 data-testid="open-in-live-console-link"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
               >
                 <Terminal className="size-3.5 text-[var(--accent-text)]" />
                 <span>Open in Live Console</span>
@@ -1073,15 +1462,17 @@ function StageViewportContent() {
           </div>
         </div>
 
-        {/* Deterministic Ghost Cursor during Autoplay */}
-        {showGhostCursor && (
+        {/* Desktop Non-Touch Measured-Control Ghost Cursor (fades immediately to opacity 0 after pressing real control) */}
+        {isDesktopPointer && !reducedMotion && (
           <div
             aria-hidden="true"
             data-testid="demo-ghost-cursor"
-            className="pointer-events-none absolute z-10 hidden transition-all duration-300 lg:block"
+            className="pointer-events-none absolute top-0 left-0 z-10 transition-opacity duration-150"
             style={{
-              left: `${cursorPos.left}%`,
-              top: `${cursorPos.top}%`,
+              opacity: ghostCoords.visible ? 1 : 0,
+              transform: `translate3d(${ghostCoords.x}px, ${ghostCoords.y}px, 0) scale(${ghostCoords.pressed ? 0.88 : 1})`,
+              transition:
+                'transform var(--dur-base) var(--ease-enter), opacity var(--dur-fast) var(--ease-exit)',
             }}
           >
             <MousePointer2

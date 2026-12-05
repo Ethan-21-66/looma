@@ -15,7 +15,13 @@ import {
   buildWorkspaceLaunchUrl,
   MAX_SHOWCASE_PROMPT_LENGTH,
 } from '@/lib/showcase/launch-intent';
+import {
+  countSegmentsChars,
+  sliceStreamSegments,
+  type StreamSegment,
+} from '@/lib/showcase/stream-tokens';
 import { cn } from '@/lib/utils';
+import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 2500;
 
@@ -28,7 +34,7 @@ interface SimulatedRouteResult {
   openCanvas: boolean;
   simLatencyMs: number;
   simTokens: number;
-  previewText: string;
+  previewSegments: StreamSegment[];
 }
 
 const SUGGESTION_CHIPS = [
@@ -60,28 +66,55 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
       intent: 'MULTI-MODEL COMPARISON',
       surface: 'Split Arena',
       targetModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
-      fallbackChain: 'gemini-3.5-flash -> command-a-03-2025',
+      fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
       modeParam: 'compare',
       openCanvas: false,
       simLatencyMs: 38,
       simTokens: 54,
-      previewText:
-        'Parallel streams armed across 2 panes. Lane A (gemini-4-hydrogen) structures bounded channel backpressure with per-tenant leases; Lane B (openai/gpt-oss-120b) contrasts token-bucket admission with SSE heartbeat pings. Blind voting and AI Judge scoring unlock once both streams finish.',
+      previewSegments: [
+        { text: 'Parallel streams armed across 2 panes. ', style: 'plain' },
+        { text: 'Lane A', style: 'bold' },
+        { text: ' (', style: 'plain' },
+        { text: 'gemini-4-hydrogen', style: 'code' },
+        {
+          text: ') structures bounded channel backpressure with per-tenant leases; ',
+          style: 'plain',
+        },
+        { text: 'Lane B', style: 'bold' },
+        { text: ' (', style: 'plain' },
+        { text: 'openai/gpt-oss-120b', style: 'code' },
+        {
+          text: ') contrasts token-bucket admission with SSE heartbeat pings. Blind voting and AI Judge scoring unlock once both streams finish.',
+          style: 'plain',
+        },
+      ],
     };
   }
 
-  if (/\b(canvas|widget|dashboard|html|react|ui|chart|diagram|prototype)\b/.test(lower)) {
+  if (
+    /\b(canvas|widget|dashboard|html|react|ui|chart|diagram|prototype)\b/.test(
+      lower
+    )
+  ) {
     return {
       intent: 'INTERACTIVE ARTIFACT',
       surface: 'Living Canvas',
       targetModels: ['gemini-4-hydrogen'],
-      fallbackChain: 'gemini-3.5-flash -> qwen/qwen3.8-27b',
+      fallbackChain: 'gemini-3.5-flash → qwen/qwen3.8-27b',
       modeParam: 'chat',
       openCanvas: true,
       simLatencyMs: 44,
       simTokens: 41,
-      previewText:
-        'Routing to gemini-4-hydrogen with Living Canvas drawer open. Generating a self-contained HTML/CSS telemetry card inside sandboxed iframe CSP isolation with versioned snapshots and one-click export.',
+      previewSegments: [
+        { text: 'Routing to ', style: 'plain' },
+        { text: 'gemini-4-hydrogen', style: 'code' },
+        { text: ' with ', style: 'plain' },
+        { text: 'Living Canvas', style: 'bold' },
+        {
+          text: ' drawer open. Generating a self-contained HTML/CSS telemetry card inside sandboxed iframe CSP isolation with versioned snapshots and one-click export.',
+          style: 'plain',
+        },
+      ],
     };
   }
 
@@ -89,13 +122,23 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
     intent: 'FAST TECHNICAL SYNTHESIS',
     surface: 'Auto-Route Console',
     targetModels: ['gemini-3.5-flash'],
-    fallbackChain: 'gemini-4-hydrogen -> openai/gpt-oss-20b',
+    fallbackChain: 'gemini-4-hydrogen → openai/gpt-oss-20b',
     modeParam: 'chat',
     openCanvas: false,
     simLatencyMs: 29,
     simTokens: 36,
-    previewText:
-      '1. Enforce TO authenticated policies on every user table using requesting_user_id().\n2. Revoke anon EXECUTE on security-definer RPCs.\n3. Verify cross-tenant isolation with a negative User-B read/update/delete probe before deploy.',
+    previewSegments: [
+      { text: '1. Enforce ', style: 'plain' },
+      { text: 'TO authenticated', style: 'code' },
+      { text: ' policies on every user table using ', style: 'plain' },
+      { text: 'requesting_user_id()', style: 'code' },
+      { text: '.  2. Revoke ', style: 'plain' },
+      { text: 'anon EXECUTE', style: 'code' },
+      {
+        text: ' on security-definer RPCs.  3. Verify cross-tenant isolation with a negative User-B read/update/delete probe before deploy.',
+        style: 'plain',
+      },
+    ],
   };
 }
 
@@ -119,8 +162,14 @@ export function ShowcaseHeroDemo() {
       ((typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
         document.documentElement.dataset.reducedMotion === 'true');
+    const saveData =
+      typeof navigator !== 'undefined' &&
+      Boolean(
+        (navigator as Navigator & { connection?: { saveData?: boolean } })
+          .connection?.saveData
+      );
 
-    if (reduced) {
+    if (reduced || saveData) {
       const id = window.setTimeout(() => setProgress(1), 0);
       return () => window.clearTimeout(id);
     }
@@ -161,14 +210,24 @@ export function ShowcaseHeroDemo() {
   };
 
   const isComplete = progress >= 1;
-  const visibleChars = Math.round(routeResult.previewText.length * progress);
-  // Ticking simulated telemetry in tabular-nums (0 -> target during the 2.5s run)
+  const totalChars = countSegmentsChars(routeResult.previewSegments);
+  const visibleChars = Math.round(totalChars * progress);
+  const visibleSegments = useMemo(
+    () => sliceStreamSegments(routeResult.previewSegments, visibleChars),
+    [routeResult.previewSegments, visibleChars]
+  );
+  const fullPlainText = useMemo(
+    () => routeResult.previewSegments.map((s) => s.text).join(''),
+    [routeResult.previewSegments]
+  );
+
+  // Ticking telemetry in tabular-nums (0 -> target during the 2.5s run)
   const simLatencyNow = Math.round(
     routeResult.simLatencyMs * Math.min(1, progress * 2.2)
   );
   const simTokensNow = Math.round(routeResult.simTokens * progress);
 
-  // Always prefills only (never auto-sends) and opens Compare/Canvas via validated launch contract
+  // Always prefills only (never auto-sends) via validated launch contract
   const workspaceHref = buildWorkspaceLaunchUrl({
     mode: routeResult.openCanvas ? 'canvas' : routeResult.modeParam,
     prompt: activePrompt,
@@ -179,11 +238,14 @@ export function ShowcaseHeroDemo() {
 
   return (
     <section
-      aria-label="Interactive prompt-to-route simulated preview"
+      aria-label="Interactive prompt-to-route preview"
       className="mx-auto mt-10 w-full max-w-3xl text-left"
     >
-      <div className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_14px_40px_-16px_rgba(0,0,0,0.35)]">
-        {/* Console Header Bar */}
+      <div
+        data-theme-surface
+        className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_14px_40px_-16px_rgba(0,0,0,0.28)]"
+      >
+        {/* Console Header Bar — ONE SIMULATED DEMO badge */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2">
           <div className="flex items-center gap-2 font-mono text-[10.5px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
             <Cpu className="size-3.5 text-[var(--accent-primary)]" />
@@ -259,7 +321,7 @@ export function ShowcaseHeroDemo() {
           </div>
         </form>
 
-        {/* Simulated Route Decision & Stream Preview */}
+        {/* Route Decision & Pre-Tokenized Stream Preview */}
         <div className="space-y-3 bg-[var(--bg-surface)] p-3.5 sm:p-4">
           <div className="grid items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.55fr)_minmax(0,1fr)]">
             <div className="flex h-full flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
@@ -283,8 +345,7 @@ export function ShowcaseHeroDemo() {
 
             <div className="flex h-full flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                2 · Target Model{routeResult.targetModels.length > 1 ? 's' : ''}{' '}
-                (Illustrative)
+                2 · Target Model{routeResult.targetModels.length > 1 ? 's' : ''}
               </div>
               <div
                 title={modelsLabel}
@@ -308,15 +369,13 @@ export function ShowcaseHeroDemo() {
                 data-testid="simulated-telemetry-latency"
                 className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]"
               >
-                sim · {simLatencyNow}ms
+                {simLatencyNow}ms
               </div>
               <div
                 data-testid="simulated-telemetry-tokens"
                 className="mt-1 flex flex-wrap items-center gap-x-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]"
               >
                 <span className="whitespace-nowrap">~{simTokensNow} tok</span>
-                <span aria-hidden="true">·</span>
-                <span className="whitespace-nowrap">simulated</span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">0 billed</span>
               </div>
@@ -326,7 +385,7 @@ export function ShowcaseHeroDemo() {
           {/* Stream Output Box */}
           <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
             <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-              <span>STREAM PREVIEW · SIMULATED DEMO</span>
+              <span>STREAM PREVIEW</span>
               <span
                 data-testid="simulated-stream-status"
                 className="tabular-nums"
@@ -335,19 +394,19 @@ export function ShowcaseHeroDemo() {
               </span>
             </div>
 
-            {/* Static screen-reader text alternative for the ambient simulated stream */}
+            {/* Static screen-reader text alternative */}
             <p className="sr-only">
-              Simulated route preview for {routeResult.surface} using{' '}
-              {modelsLabel}: {routeResult.previewText}
+              Route preview for {routeResult.surface} using {modelsLabel}:{' '}
+              {fullPlainText}
             </p>
 
             <p
               aria-live="off"
               aria-hidden="true"
               data-testid="simulated-stream-output"
-              className="min-h-[64px] whitespace-pre-line text-xs leading-relaxed text-[var(--text-secondary)] sm:text-[13px]"
+              className="min-h-[64px] text-xs leading-relaxed text-[var(--text-secondary)] sm:text-[13px]"
             >
-              {routeResult.previewText.slice(0, visibleChars)}
+              <TokenizedSegments segments={visibleSegments} />
               {!isComplete && (
                 <span
                   aria-hidden="true"
@@ -357,10 +416,10 @@ export function ShowcaseHeroDemo() {
             </p>
           </div>
 
-          {/* Handoff Footer (Prefills only, never auto-sends) */}
+          {/* One Quiet Footer Note + Launch Link */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-              Illustrative client simulation — prefills the live console without sending.
+              Local client preview — prefills the live console without sending.
             </span>
             <Link
               href={workspaceHref}

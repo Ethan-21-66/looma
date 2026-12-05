@@ -19,8 +19,17 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
       'SIMULATED DEMO'
     );
 
-    // Switch to Parallel Model Compare scene tab
+    // Verify ONLY ONE theme toggle exists on the page (top nav only)
+    await expect(page.getByTestId('showcase-theme-toggle')).toHaveCount(1);
+
+    // Switch to Parallel Model Compare scene tab -> Blind Mode MUST mask subheader model IDs
     await page.getByTestId('demo-scene-tab-compare').click();
+    await expect(page.getByTestId('stage-c-subheader-title')).toContainText(
+      'Blind Arena · 2 Masked Lanes'
+    );
+    await expect(page.getByTestId('stage-c-subheader-title')).not.toContainText(
+      'gemini-4-hydrogen'
+    );
 
     // Trigger takeover by clicking/typing in the composer input inside the stage
     const stageInput = page.getByTestId('stage-c-composer-input');
@@ -42,13 +51,19 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     await expect(page.getByTestId('compare-reveal-models')).toBeVisible();
     await expect(page.getByText(/SIMULATED DEMO TAKEOVER/i)).toHaveCount(0);
 
-    // Test Blind Vote and Reveal Models interactively
+    // Test Blind Vote and Reveal Models interactively -> reveals subheader + both lane cards together
     await page.getByTestId('compare-vote-a').click();
     await expect(page.getByTestId('compare-vote-a')).toHaveAttribute(
       'aria-pressed',
       'true'
     );
     await page.getByTestId('compare-reveal-models').click();
+    await expect(page.getByTestId('stage-c-subheader-title')).toContainText(
+      'gemini-4-hydrogen'
+    );
+    await expect(page.getByTestId('stage-c-subheader-title')).toContainText(
+      'openai/gpt-oss-120b'
+    );
     await expect(stage).toContainText('gemini-4-hydrogen');
     await expect(stage).toContainText('openai/gpt-oss-120b');
 

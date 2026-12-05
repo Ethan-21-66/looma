@@ -78,10 +78,11 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(headerConsoleLink).toHaveAttribute('href', '/workspace');
     expect(headerConsoleLink).toHaveTextContent(/Open Console/i);
 
-    // Header navigation includes Preview anchor targeting Section 07
+    // Header navigation includes Preview anchor targeting Section 07 & only ONE theme toggle exists
     expect(
       screen.getByRole('link', { name: 'Preview' })
     ).toHaveAttribute('href', '#live-console-preview');
+    expect(screen.getAllByTestId('showcase-theme-toggle')).toHaveLength(1);
 
     // Short/default thread title ("Hi") falls back to "Continue: your last thread"
     const continueLink = screen.getByTestId('continue-where-left-off');

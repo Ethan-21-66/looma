@@ -15,8 +15,9 @@ import {
   sanitizeShowcasePrompt,
   type ShowcaseLaunchMode,
 } from '@/lib/showcase/launch-intent';
+import type { StreamBlock } from '@/lib/showcase/stream-tokens';
 
-export const SCENE_DURATION_MS = 6600;
+export const SCENE_DURATION_MS = 6800;
 
 export interface DemoSceneDefinition {
   id: 'route' | 'compare' | 'canvas' | 'studio';
@@ -29,20 +30,21 @@ export interface DemoSceneDefinition {
   illustrativeModels: string[];
   simLatencyMs: number;
   simTokens: number;
-  streamMarkdown: string;
+  streamBlocks: StreamBlock[];
   compareLaneA?: {
     revealedModel: string;
     latencyLabel: string;
     speedLabel: string;
-    content: string;
+    blocks: StreamBlock[];
   };
   compareLaneB?: {
     revealedModel: string;
     latencyLabel: string;
     speedLabel: string;
-    content: string;
+    blocks: StreamBlock[];
   };
-  canvasCode?: string;
+  canvasCodeV2?: string;
+  canvasCodeV3?: string;
   srSummary: string;
 }
 
@@ -59,13 +61,52 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
     illustrativeModels: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
     simLatencyMs: 36,
     simTokens: 84,
-    streamMarkdown: `### Orchestrated Route Plan *(Illustrative)*
-
-1. **Pre-stream admission:** Acquire a per-tenant lease (\`MAX_CONCURRENT_STREAMS = 2\`) and verify daily/monthly USD spend caps before opening the upstream provider stream.
-2. **Pre-first-token failover:** Prime the first token inside a \`12s\` timeout; fail over down \`MODEL_FALLBACK_CHAINS\` on HTTP \`429\`, \`402\`, or \`5xx\`.
-3. **Keep-alive cadence:** Emit \`: ping\\n\\n\` heartbeats every \`15s\` and release leases inside \`cancel()\`.`,
+    streamBlocks: [
+      {
+        type: 'heading',
+        segments: [{ text: 'Orchestrated Route Plan', style: 'plain' }],
+      },
+      {
+        type: 'ordered-list',
+        items: [
+          [
+            { text: 'Pre-stream admission:', style: 'bold' },
+            { text: ' Acquire a per-tenant lease (', style: 'plain' },
+            { text: 'MAX_CONCURRENT_STREAMS = 2', style: 'code' },
+            {
+              text: ') and verify daily/monthly USD spend caps before opening the upstream provider stream.',
+              style: 'plain',
+            },
+          ],
+          [
+            { text: 'Pre-first-token failover:', style: 'bold' },
+            { text: ' Prime the first token inside a ', style: 'plain' },
+            { text: '12s', style: 'code' },
+            { text: ' timeout; fail over down ', style: 'plain' },
+            { text: 'MODEL_FALLBACK_CHAINS', style: 'code' },
+            { text: ' on HTTP ', style: 'plain' },
+            { text: '429', style: 'code' },
+            { text: ', ', style: 'plain' },
+            { text: '402', style: 'code' },
+            { text: ', or ', style: 'plain' },
+            { text: '5xx', style: 'code' },
+            { text: '.', style: 'plain' },
+          ],
+          [
+            { text: 'Keep-alive cadence:', style: 'bold' },
+            { text: ' Emit ', style: 'plain' },
+            { text: ': ping\\n\\n', style: 'code' },
+            { text: ' heartbeats every ', style: 'plain' },
+            { text: '15s', style: 'code' },
+            { text: ' and release leases inside ', style: 'plain' },
+            { text: 'cancel()', style: 'code' },
+            { text: '.', style: 'plain' },
+          ],
+        ],
+      },
+    ],
     srSummary:
-      'Simulated Smart Auto-Route and Streaming scene showing illustrative classification via gemini-3.5-flash-lite and streamed architecture guidance from gemini-4-hydrogen.',
+      'Smart Auto-Route and Streaming preview showing classification via gemini-3.5-flash-lite and streamed architecture guidance from gemini-4-hydrogen.',
   },
   {
     id: 'compare',
@@ -79,46 +120,104 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
     illustrativeModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
     simLatencyMs: 42,
     simTokens: 112,
-    streamMarkdown:
-      'Parallel Blind Mode streams armed across Split Arena lanes with line-by-line diff and AI Judge synthesis.',
+    streamBlocks: [],
     compareLaneA: {
       revealedModel: 'gemini-4-hydrogen',
       latencyLabel: '1.1s',
       speedLabel: '94 tok/s',
-      content: `**Bounded Channel Backpressure**
-- Enforces strict in-flight memory caps per tenant stream.
-- Propagates consumer slowness directly to upstream reader pulls.
-- Pairs cleanly with \`cancel()\` lease release on disconnect.`,
+      blocks: [
+        {
+          type: 'paragraph',
+          segments: [{ text: 'Bounded Channel Backpressure', style: 'bold' }],
+        },
+        {
+          type: 'bullet-list',
+          items: [
+            [
+              {
+                text: 'Enforces strict in-flight memory caps per tenant stream.',
+                style: 'plain',
+              },
+            ],
+            [
+              {
+                text: 'Propagates consumer slowness directly to upstream reader pulls.',
+                style: 'plain',
+              },
+            ],
+            [
+              { text: 'Pairs cleanly with ', style: 'plain' },
+              { text: 'cancel()', style: 'code' },
+              { text: ' lease release on disconnect.', style: 'plain' },
+            ],
+          ],
+        },
+      ],
     },
     compareLaneB: {
       revealedModel: 'openai/gpt-oss-120b',
       latencyLabel: '1.6s',
       speedLabel: '68 tok/s',
-      content: `**Token-Bucket Admission**
-- Absorbs short request bursts while smoothing sustained RPS.
-- Returns deterministic \`429\` + \`Retry-After\` before allocating streams.
-- Complements concurrent lease guards at the edge proxy.`,
+      blocks: [
+        {
+          type: 'paragraph',
+          segments: [{ text: 'Token-Bucket Admission', style: 'bold' }],
+        },
+        {
+          type: 'bullet-list',
+          items: [
+            [
+              {
+                text: 'Absorbs short request bursts while smoothing sustained RPS.',
+                style: 'plain',
+              },
+            ],
+            [
+              { text: 'Returns deterministic ', style: 'plain' },
+              { text: '429', style: 'code' },
+              { text: ' + ', style: 'plain' },
+              { text: 'Retry-After', style: 'code' },
+              { text: ' before allocating streams.', style: 'plain' },
+            ],
+            [
+              {
+                text: 'Complements concurrent lease guards at the edge proxy.',
+                style: 'plain',
+              },
+            ],
+          ],
+        },
+      ],
     },
     srSummary:
-      'Simulated Parallel Model Compare scene demonstrating Blind Split Arena streaming across two masked lanes with per-lane latency, token speed, Blind Vote, and Reveal controls.',
+      'Parallel Model Compare preview demonstrating Blind Split Arena streaming across two masked lanes with per-lane latency, token speed, Blind Vote, and Reveal controls.',
   },
   {
     id: 'canvas',
     tabLabel: 'Living Canvas Live Artifact',
     sidebarLabel: 'Living Canvas',
     shortLabel: 'Canvas',
-    policyLabel: 'Living Canvas · CSP Sandbox · v3 Active',
+    policyLabel: 'Living Canvas · CSP Sandbox · Versioned',
     mode: 'canvas',
     defaultPrompt:
       'Prototype a compact usage telemetry card in Living Canvas with tabular-nums counters and hairline borders.',
     illustrativeModels: ['gemini-4-hydrogen'],
     simLatencyMs: 48,
     simTokens: 96,
-    streamMarkdown:
-      'Opened **Living Canvas** in sandboxed CSP isolation (`v3 · Active`) with live HTML preview, version snapshots, and shareable export.',
-    canvasCode: `<section class="looma-card">
+    streamBlocks: [],
+    canvasCodeV2: `<section class="looma-card">
   <header>
-    <span>USAGE LEDGER · SIMULATED</span>
+    <span>USAGE LEDGER</span>
+    <span>DRAFT · v2</span>
+  </header>
+  <dl class="metrics">
+    <div><dt>Input</dt><dd>1,040 tok</dd></div>
+    <div><dt>Spend</dt><dd>$0.0000</dd></div>
+  </dl>
+</section>`,
+    canvasCodeV3: `<section class="looma-card">
+  <header>
+    <span>USAGE LEDGER</span>
     <span>AES-256-GCM VAULT</span>
   </header>
   <dl class="metrics">
@@ -128,7 +227,7 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
   </dl>
 </section>`,
     srSummary:
-      'Simulated Living Canvas Live Artifact scene displaying a sandboxed HTML telemetry card preview with versioned v1 to v3 history and CSP isolation.',
+      'Living Canvas Live Artifact preview displaying a sandboxed HTML telemetry card preview with versioned v2 to v3 history and CSP isolation.',
   },
   {
     id: 'studio',
@@ -142,10 +241,9 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
     illustrativeModels: ['kling-v1.6'],
     simLatencyMs: 31,
     simTokens: 64,
-    streamMarkdown:
-      'Queued idempotent **Kling AI Studio** (`kling-v1.6`) job with AES-256-GCM server-only BYOK protection and zero-history Privacy Mode controls.',
+    streamBlocks: [],
     srSummary:
-      'Simulated Media Studio and BYOK Telemetry scene displaying Kling Studio storyboard frames alongside AES-256-GCM server-side encrypted key vault and daily USD spend cap bar.',
+      'Media Studio and BYOK Telemetry preview displaying Kling Studio storyboard frames alongside AES-256-GCM server-side encrypted key vault and daily USD spend cap bar.',
   },
 ] as const;
 
@@ -162,6 +260,7 @@ interface DemoContextValue {
   submittedCustomPrompt: string | null;
   blindVote: 'A' | 'B' | null;
   modelsRevealed: boolean;
+  canvasVersion: 'v2' | 'v3';
   selectScene: (index: number, fromUser?: boolean) => void;
   togglePaused: () => void;
   resumeAutoTour: () => void;
@@ -169,8 +268,9 @@ interface DemoContextValue {
   triggerTakeover: () => void;
   setCustomPrompt: (value: string) => void;
   runTakeoverPrompt: (promptOverride?: string) => void;
-  castBlindVote: (lane: 'A' | 'B') => void;
-  toggleModelsRevealed: () => void;
+  castBlindVote: (lane: 'A' | 'B', fromAuto?: boolean) => void;
+  toggleModelsRevealed: (force?: boolean, fromAuto?: boolean) => void;
+  setCanvasVersion: (version: 'v2' | 'v3', fromAuto?: boolean) => void;
   launchUrl: string;
 }
 
@@ -197,6 +297,7 @@ export function DemoProvider({
   >(null);
   const [blindVote, setBlindVote] = useState<'A' | 'B' | null>(null);
   const [modelsRevealed, setModelsRevealed] = useState(false);
+  const [canvasVersion, setCanvasVersionState] = useState<'v2' | 'v3'>('v3');
 
   const progressRef = useRef(0);
 
@@ -206,12 +307,21 @@ export function DemoProvider({
       ((typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
         document.documentElement.dataset.reducedMotion === 'true');
+    const isSaveData =
+      typeof navigator !== 'undefined' &&
+      Boolean(
+        (navigator as Navigator & { connection?: { saveData?: boolean } })
+          .connection?.saveData
+      );
+    const staticMode = isReduced || isSaveData;
+
     const id = window.setTimeout(() => {
-      setReducedMotion(isReduced);
-      if (isReduced) {
+      setReducedMotion(staticMode);
+      if (staticMode) {
         setIsPaused(true);
         setProgress(1);
         progressRef.current = 1;
+        setCanvasVersionState('v3');
       }
     }, 0);
     return () => window.clearTimeout(id);
@@ -220,7 +330,13 @@ export function DemoProvider({
   const activeScene = DEMO_SCENES[activeSceneIndex] ?? DEMO_SCENES[0];
 
   useEffect(() => {
-    if (!active || reducedMotion || isPaused || isHoveredOrFocused || takeoverActive) {
+    if (
+      !active ||
+      reducedMotion ||
+      isPaused ||
+      isHoveredOrFocused ||
+      takeoverActive
+    ) {
       return;
     }
 
@@ -239,6 +355,9 @@ export function DemoProvider({
         setActiveSceneIndex((prev) => {
           const nextIdx = (prev + 1) % DEMO_SCENES.length;
           setCustomPromptState(DEMO_SCENES[nextIdx].defaultPrompt);
+          setCanvasVersionState(
+            DEMO_SCENES[nextIdx].id === 'canvas' ? 'v2' : 'v3'
+          );
           return nextIdx;
         });
       } else {
@@ -261,7 +380,11 @@ export function DemoProvider({
       setSubmittedCustomPrompt(null);
       setBlindVote(null);
       setModelsRevealed(false);
-      if (reducedMotion || (fromUser && takeoverActive)) {
+      const isStatic = reducedMotion || (fromUser && takeoverActive);
+      setCanvasVersionState(
+        !isStatic && DEMO_SCENES[bounded].id === 'canvas' ? 'v2' : 'v3'
+      );
+      if (isStatic) {
         progressRef.current = 1;
         setProgress(1);
       } else {
@@ -277,11 +400,12 @@ export function DemoProvider({
     setSubmittedCustomPrompt(null);
     setBlindVote(null);
     setModelsRevealed(false);
+    setCanvasVersionState(activeScene.id === 'canvas' ? 'v2' : 'v3');
     setCustomPromptState(activeScene.defaultPrompt);
     setIsPaused(false);
     progressRef.current = 0;
     setProgress(0);
-  }, [activeScene.defaultPrompt]);
+  }, [activeScene.defaultPrompt, activeScene.id]);
 
   const togglePaused = useCallback(() => {
     setIsPaused((prev) => {
@@ -303,6 +427,7 @@ export function DemoProvider({
     setIsPaused(true);
     progressRef.current = 1;
     setProgress(1);
+    setCanvasVersionState('v3');
   }, []);
 
   const setCustomPrompt = useCallback((value: string) => {
@@ -317,27 +442,48 @@ export function DemoProvider({
       setIsPaused(true);
       progressRef.current = 1;
       setProgress(1);
+      setCanvasVersionState('v3');
       setCustomPromptState(nextPrompt);
       setSubmittedCustomPrompt(nextPrompt);
     },
     [customPrompt]
   );
 
-  const castBlindVote = useCallback((lane: 'A' | 'B') => {
-    setTakeoverActive(true);
-    setIsPaused(true);
-    progressRef.current = 1;
-    setProgress(1);
+  const castBlindVote = useCallback((lane: 'A' | 'B', fromAuto = false) => {
+    if (!fromAuto) {
+      setTakeoverActive(true);
+      setIsPaused(true);
+      progressRef.current = 1;
+      setProgress(1);
+    }
     setBlindVote(lane);
   }, []);
 
-  const toggleModelsRevealed = useCallback(() => {
-    setTakeoverActive(true);
-    setIsPaused(true);
-    progressRef.current = 1;
-    setProgress(1);
-    setModelsRevealed((prev) => !prev);
-  }, []);
+  const toggleModelsRevealed = useCallback(
+    (force?: boolean, fromAuto = false) => {
+      if (!fromAuto) {
+        setTakeoverActive(true);
+        setIsPaused(true);
+        progressRef.current = 1;
+        setProgress(1);
+      }
+      setModelsRevealed((prev) => (typeof force === 'boolean' ? force : !prev));
+    },
+    []
+  );
+
+  const setCanvasVersion = useCallback(
+    (version: 'v2' | 'v3', fromAuto = false) => {
+      if (!fromAuto) {
+        setTakeoverActive(true);
+        setIsPaused(true);
+        progressRef.current = 1;
+        setProgress(1);
+      }
+      setCanvasVersionState(version);
+    },
+    []
+  );
 
   const launchUrl = useMemo(() => {
     const promptForLaunch = takeoverActive
@@ -364,6 +510,7 @@ export function DemoProvider({
       submittedCustomPrompt,
       blindVote,
       modelsRevealed,
+      canvasVersion,
       selectScene,
       togglePaused,
       resumeAutoTour,
@@ -373,12 +520,14 @@ export function DemoProvider({
       runTakeoverPrompt,
       castBlindVote,
       toggleModelsRevealed,
+      setCanvasVersion,
       launchUrl,
     }),
     [
       activeScene,
       activeSceneIndex,
       blindVote,
+      canvasVersion,
       castBlindVote,
       customPrompt,
       isHoveredOrFocused,
@@ -390,6 +539,7 @@ export function DemoProvider({
       resumeAutoTour,
       runTakeoverPrompt,
       selectScene,
+      setCanvasVersion,
       setCustomPrompt,
       submittedCustomPrompt,
       takeoverActive,
