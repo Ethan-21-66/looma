@@ -255,7 +255,7 @@ export function RouteSection() {
           {/* Horizontal Pipeline Rail: Prompt -> Classifier -> Policy Gate -> Active Model + Failover */}
           <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
             {/* Node 1: Prompt */}
-            <div className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>01 · Prompt</span>
                 <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
@@ -337,7 +337,7 @@ export function RouteSection() {
             </div>
 
             {/* Node 4: Active Model + Automatic Failover Stack */}
-            <div className="space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="min-w-0 space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>04 · Execution Target</span>
                 <Route className="size-3.5 text-[var(--accent-primary)]" />

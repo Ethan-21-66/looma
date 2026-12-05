@@ -324,6 +324,7 @@ function StaticScene01Poster() {
 
           {/* Internally scrollable transcript */}
           <div
+            role="region"
             tabIndex={0}
             aria-label="Console preview output"
             className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 focus-visible:rounded-md"
@@ -983,6 +984,7 @@ function StageViewportContent() {
 
           {/* Internally Scrollable Transcript / Preview Body */}
           <div
+            role="region"
             aria-live="off"
             tabIndex={0}
             aria-label="Console preview output"

@@ -142,6 +142,7 @@ export function VerifiedProviderStrip() {
 
   return (
     <div
+      role="region"
       data-testid="verified-provider-strip"
       data-readable="true"
       aria-label="Verified live model providers"

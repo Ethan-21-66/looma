@@ -24,7 +24,7 @@ export function StudioStoryboardThumb({
       fill="none"
       aria-hidden="true"
       className={className}
-      preserveAspectRatio="xMidYMid slice"
+      preserveAspectRatio="xMidYMid meet"
     >
       {/* Blueprint paper / obsidian drafting plate */}
       <rect

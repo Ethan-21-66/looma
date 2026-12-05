@@ -286,7 +286,7 @@ export function CompareSection() {
             {/* Lane A */}
             <div
               className={cn(
-                'flex flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'A'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -347,7 +347,7 @@ export function CompareSection() {
             {/* Lane B */}
             <div
               className={cn(
-                'flex flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'B'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'

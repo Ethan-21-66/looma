@@ -175,7 +175,7 @@ export function ControlSection() {
         >
           <div className="grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
             {/* Column 1: AES-256-GCM Vault */}
-            <div className="flex flex-col justify-between p-5">
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -240,7 +240,7 @@ export function ControlSection() {
             </div>
 
             {/* Column 2: Daily & Monthly Spend Caps */}
-            <div className="flex flex-col justify-between p-5">
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -326,7 +326,7 @@ export function ControlSection() {
             </div>
 
             {/* Column 3: Privacy Mode Tactile Toggle */}
-            <div className="flex flex-col justify-between p-5">
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">

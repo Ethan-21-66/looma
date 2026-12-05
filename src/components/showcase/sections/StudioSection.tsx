@@ -241,7 +241,7 @@ export function StudioSection() {
                   key={item.id}
                   data-testid={`studio-${item.id}`}
                   data-status={status.toLowerCase()}
-                  className="flex flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                  className="flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="font-semibold text-[var(--text-primary)]">
@@ -263,7 +263,7 @@ export function StudioSection() {
 
                   <StudioStoryboardThumb
                     variant={item.variant}
-                    className="h-28 w-full"
+                    className="aspect-[2/1] w-full"
                     showTimecode
                   />
 

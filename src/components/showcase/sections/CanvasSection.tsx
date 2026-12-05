@@ -135,11 +135,19 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         indent: 2,
         tokens: [
           { text: '<header ', kind: 'tag' },
-          { text: 'data-vault="aes-256-gcm"', kind: 'attr' },
+          { text: 'data-vault="aes-256"', kind: 'attr' },
           { text: '>', kind: 'tag' },
-          { text: 'Usage Ledger', kind: 'ink' },
-          { text: '</header>', kind: 'tag' },
         ],
+      },
+      {
+        indent: 4,
+        tokens: [
+          { text: 'Usage Ledger', kind: 'ink' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [{ text: '</header>', kind: 'tag' }],
       },
       {
         indent: 2,
@@ -153,14 +161,14 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         indent: 4,
         tokens: [
           { text: '<dd>', kind: 'tag' },
-          { text: '1,240 in · 820 cached · $0.0000', kind: 'ink' },
+          { text: '1,240 in · 820 cache', kind: 'ink' },
           { text: '</dd>', kind: 'tag' },
         ],
       },
       { indent: 2, tokens: [{ text: '</dl>', kind: 'tag' }] },
       { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
     ],
-    rawText: `<section class="looma-card">\n  <header data-vault="aes-256-gcm">Usage Ledger</header>\n  <dl class="tabular-nums">\n    <dd>1,240 in · 820 cached · $0.0000</dd>\n  </dl>\n</section>`,
+    rawText: `<section class="looma-card">\n  <header data-vault="aes-256">\n    Usage Ledger\n  </header>\n  <dl class="tabular-nums">\n    <dd>1,240 in · 820 cache</dd>\n  </dl>\n</section>`,
   },
 ] as const;
 
@@ -299,7 +307,7 @@ export function CanvasSection() {
           <div
             data-readable="true"
             data-loom-reveal="true"
-            className="loom-reveal lg:col-span-5"
+            className="loom-reveal min-w-0 lg:col-span-5"
           >
             <IndexLabelDecode text="04 · CANVAS" />
             <h2
@@ -321,7 +329,7 @@ export function CanvasSection() {
             data-rim-card="true"
             data-loom-reveal="true"
             style={{ ['--reveal-delay' as string]: '56ms' }}
-            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
+            className="loom-card-rim loom-reveal min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
           >
             {/* Top Toolbar: Version Tabs + Copy + CSP Sandbox Badge (pulses once on entry) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
@@ -406,13 +414,16 @@ export function CanvasSection() {
               style={{ opacity: fading ? 0.15 : 1 }}
             >
               {/* Token-Only Syntax Tinted Code Pane */}
-              <div className="flex min-h-[196px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-                <div>
+              <div className="flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div className="min-w-0">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
-                    <span>{snapshot.filename}</span>
-                    <span>{snapshot.id}</span>
+                    <span className="truncate">{snapshot.filename}</span>
+                    <span className="shrink-0">{snapshot.id}</span>
                   </div>
-                  <pre className="overflow-x-auto font-mono text-xs leading-relaxed">
+                  <pre
+                    tabIndex={0}
+                    className="overflow-x-auto font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
+                  >
                     <code>
                       {snapshot.lines
                         .slice(0, visibleLineCount)
@@ -449,7 +460,7 @@ export function CanvasSection() {
               </div>
 
               {/* Live Sandboxed Preview Synced to Stream & Version */}
-              <div className="flex min-h-[196px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Usage Ledger
