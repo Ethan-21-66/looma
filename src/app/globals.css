@@ -290,12 +290,29 @@
 
 .loom-line-reveal {
   display: block;
-  animation: loom-line-reveal var(--dur-hero) var(--ease-enter) both;
+  animation: loom-line-reveal 700ms var(--ease-enter) both;
   will-change: transform, opacity;
 }
 
 .loom-line-reveal-delay {
-  animation-delay: 96ms;
+  animation-delay: 110ms;
+}
+
+/* Mobile Full-Height Sheet Staggered Link Reveal (transform + opacity only) */
+@keyframes loom-sheet-item {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.loom-sheet-item {
+  animation: loom-sheet-item var(--dur-base) var(--ease-enter) both;
+  animation-delay: var(--sheet-delay, 0ms);
 }
 
 /* 1px Divider Draw-In (scaleX 0 -> 1 over --dur-slow) */
@@ -493,15 +510,21 @@ html.theme-crossfade [data-theme-surface] {
   display: none;
 }
 
+/* Sticky solid header surface — opacity increases on scroll (no animated blur) */
 .showcase-header-surface {
   background-color: var(--bg-canvas);
+  transition:
+    background-color var(--dur-base) var(--ease-enter),
+    border-color var(--dur-base) var(--ease-enter);
 }
 
 @supports (background-color: color-mix(in srgb, black 90%, transparent)) {
   .showcase-header-surface {
-    background-color: color-mix(in srgb, var(--bg-canvas) 91%, transparent);
-    -webkit-backdrop-filter: blur(11px);
-    backdrop-filter: blur(11px);
+    background-color: color-mix(in srgb, var(--bg-canvas) 84%, transparent);
+  }
+
+  .showcase-header-surface[data-scrolled="true"] {
+    background-color: var(--bg-canvas);
   }
 }
 

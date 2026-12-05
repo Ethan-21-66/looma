@@ -1,6 +1,13 @@
 'use client';
 
-import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import { Show, SignInButton, useClerk, useUser } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
@@ -122,7 +129,7 @@ export function SegmentedThemeControl({
       aria-label="Color theme"
       data-testid="showcase-theme-toggle"
       className={cn(
-        'inline-flex h-8 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5',
+        'inline-flex h-11 items-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1',
         className
       )}
     >
@@ -134,7 +141,7 @@ export function SegmentedThemeControl({
         title="Obsidian (Dark)"
         data-testid="theme-option-dark"
         className={cn(
-          'inline-flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-2 font-mono text-[11px] font-medium transition-colors',
+          'inline-flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors',
           activeTheme === 'dark'
             ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
             : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -160,7 +167,7 @@ export function SegmentedThemeControl({
         title="Warm Paper (Light)"
         data-testid="theme-option-light"
         className={cn(
-          'inline-flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-2 font-mono text-[11px] font-medium transition-colors',
+          'inline-flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors',
           activeTheme === 'light'
             ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
             : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -188,7 +195,7 @@ function HeaderAuthSlot() {
     return (
       <Link
         href="/sign-in"
-        className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        className="inline-flex h-11 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
       >
         Sign in
       </Link>
@@ -197,7 +204,7 @@ function HeaderAuthSlot() {
 
   if (isSignedIn) {
     return (
-      <div className="flex h-8 w-[72px] shrink-0 items-center justify-end">
+      <div className="flex h-11 w-[72px] shrink-0 items-center justify-end">
         <ShowcaseAccountMenu />
       </div>
     );
@@ -207,7 +214,7 @@ function HeaderAuthSlot() {
     <SignInButton mode="modal">
       <button
         type="button"
-        className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        className="inline-flex h-11 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
       >
         Sign in
       </button>
@@ -224,7 +231,7 @@ function MobileMenuSignOutButton({ onDone }: { onDone: () => void }) {
         onDone();
         void signOut({ redirectUrl: '/' });
       }}
-      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
     >
       <LogOut className="size-3.5" />
       <span>Sign out</span>
@@ -235,15 +242,65 @@ function MobileMenuSignOutButton({ onDone }: { onDone: () => void }) {
 export function ShowcaseHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('');
+  const [scrolled, setScrolled] = useState(false);
+
+  const navRef = useRef<HTMLElement | null>(null);
+  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [indicator, setIndicator] = useState<{
+    x: number;
+    w: number;
+    visible: boolean;
+  }>({ x: 0, w: 0, visible: false });
+
+  const updateIndicator = useCallback((sectionId: string) => {
+    const navEl = navRef.current;
+    const linkEl = sectionId ? linkRefs.current[sectionId] : null;
+    if (!navEl || !linkEl) {
+      setIndicator((prev) =>
+        prev.visible ? { ...prev, visible: false } : prev
+      );
+      return;
+    }
+    setIndicator({
+      x: linkEl.offsetLeft + 10,
+      w: Math.max(0, linkEl.offsetWidth - 20),
+      visible: true,
+    });
+  }, []);
 
   useEffect(() => {
-    if (typeof IntersectionObserver !== 'function') return;
+    const id = window.setTimeout(() => updateIndicator(activeSection), 0);
+    return () => window.clearTimeout(id);
+  }, [activeSection, updateIndicator]);
+
+  useEffect(() => {
+    const onResize = () => updateIndicator(activeSection);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, [activeSection, updateIndicator]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 24);
+      if (y < 240) {
+        setActiveSection('');
+      }
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    if (typeof IntersectionObserver !== 'function') {
+      return () => window.removeEventListener('scroll', handleScroll);
+    }
 
     const elements = SECTION_ANCHORS.map((s) =>
       document.getElementById(s.id)
     ).filter((el): el is HTMLElement => Boolean(el));
 
-    if (elements.length === 0) return;
+    if (elements.length === 0) {
+      return () => window.removeEventListener('scroll', handleScroll);
+    }
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -264,28 +321,44 @@ export function ShowcaseHeader() {
       observer.observe(el);
     }
 
-    const handleScrollTop = () => {
-      if (window.scrollY < 260) {
-        setActiveSection('');
-      }
-    };
-    window.addEventListener('scroll', handleScrollTop, { passive: true });
-
     return () => {
       observer.disconnect();
-      window.removeEventListener('scroll', handleScrollTop);
+      window.removeEventListener('scroll', handleScroll);
     };
   }, []);
 
+  // Lock body scroll & support Escape when full-height mobile sheet is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
   return (
-    <header className="showcase-header-surface sticky top-0 z-20 border-b border-[var(--border-hairline)]">
-      <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header
+      data-scrolled={scrolled ? 'true' : 'false'}
+      className={cn(
+        'showcase-header-surface sticky top-0 z-20 border-b',
+        scrolled
+          ? 'border-[var(--border-strong)]'
+          : 'border-[var(--border-hairline)]'
+      )}
+    >
+      <div className="mx-auto flex h-16 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link
           href="/"
-          className="group flex shrink-0 items-center gap-2.5 rounded-md"
+          className="group flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-[var(--radius-control)]"
         >
-          <div className="flex size-7 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
+          <div className="flex size-7 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
             <LoomaMark className="size-4" />
           </div>
           <span className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -296,48 +369,59 @@ export function ShowcaseHeader() {
           </span>
         </Link>
 
-        {/* Primary In-Page Narrative Navigation (Desktop >= 1120px so 1024px never crowds) */}
+        {/* Primary In-Page Navigation with Transform-Only Sliding Vermilion Underline (Desktop >= 1120px) */}
         <nav
+          ref={navRef}
           aria-label="Primary navigation"
-          className="hidden items-center gap-5 text-xs font-medium text-[var(--text-secondary)] min-[1120px]:flex"
+          className="relative hidden items-center gap-1 text-xs font-medium text-[var(--text-secondary)] min-[1120px]:flex"
         >
           {SECTION_ANCHORS.map((item) => {
             const isActive = activeSection === item.id;
             return (
               <a
                 key={item.id}
+                ref={(el) => {
+                  linkRefs.current[item.id] = el;
+                }}
                 href={item.href}
                 aria-current={isActive ? 'location' : undefined}
                 className={cn(
-                  'relative rounded-sm py-1 transition-colors hover:text-[var(--text-primary)]',
-                  isActive && 'font-semibold text-[var(--text-primary)]'
+                  'inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] px-2.5 transition-colors hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]',
+                  isActive && 'text-[var(--text-primary)]'
                 )}
               >
-                <span>{item.label}</span>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-0 -bottom-1 left-0 h-[1.5px] bg-[var(--accent-primary)]"
-                  />
-                )}
+                {item.label}
               </a>
             );
           })}
+
+          {/* Sliding Vermilion Underline — GPU transform only (translate3d + scaleX) */}
+          <span
+            aria-hidden="true"
+            data-testid="nav-active-indicator"
+            className="pointer-events-none absolute bottom-1.5 left-0 h-[1.5px] w-px origin-left bg-[var(--accent-primary)]"
+            style={{
+              opacity: indicator.visible ? 1 : 0,
+              transform: `translate3d(${indicator.x}px, 0, 0) scaleX(${indicator.w})`,
+              transition:
+                'transform var(--dur-base) var(--ease-enter), opacity var(--dur-fast) var(--ease-enter)',
+            }}
+          />
         </nav>
 
-        {/* Right Controls: Segmented Theme Toggle + Reserved Auth Slot (0 CLS / no hydration gap) + Open Console + Menu (<1120px) */}
+        {/* Right Controls: Single Theme Toggle + Reserved Auth Slot + Open Console + Menu (<1120px) */}
         <div className="flex shrink-0 items-center gap-2">
           <SegmentedThemeControl />
 
           <div
             data-testid="header-auth-slot"
-            className="hidden h-8 w-[72px] shrink-0 items-center justify-end min-[1120px]:flex"
+            className="hidden h-11 w-[72px] shrink-0 items-center justify-end min-[1120px]:flex"
           >
             <Suspense
               fallback={
                 <Link
                   href="/sign-in"
-                  className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)]"
+                  className="inline-flex h-11 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-[var(--radius-control)] text-xs font-medium text-[var(--text-secondary)]"
                 >
                   Sign in
                 </Link>
@@ -347,7 +431,7 @@ export function ShowcaseHeader() {
             </Suspense>
           </div>
 
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center min-[1120px]:hidden">
+          <div className="flex h-11 w-9 shrink-0 items-center justify-center min-[1120px]:hidden">
             <Suspense fallback={<div aria-hidden="true" className="size-8" />}>
               <Show when="signed-in">
                 <ShowcaseAccountMenu />
@@ -358,7 +442,7 @@ export function ShowcaseHeader() {
           <Link
             href="/workspace"
             data-testid="header-open-console"
-            className="loom-btn loom-btn-secondary inline-flex h-8 items-center gap-1 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)] sm:px-3"
+            className="loom-btn loom-btn-secondary inline-flex h-11 items-center gap-1 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)]"
           >
             <span className="hidden sm:inline">Open Console</span>
             <span className="sm:hidden">Console</span>
@@ -376,7 +460,7 @@ export function ShowcaseHeader() {
                 : 'Open navigation menu'
             }
             data-testid="showcase-mobile-menu-toggle"
-            className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] min-[1120px]:hidden"
+            className="inline-flex size-11 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] min-[1120px]:hidden"
           >
             {mobileMenuOpen ? (
               <X className="size-4" strokeWidth={1.75} />
@@ -387,15 +471,15 @@ export function ShowcaseHeader() {
         </div>
       </div>
 
-      {/* Compact Responsive Navigation Drawer (< 1120px) */}
+      {/* Full-Height Mobile Navigation Sheet (< 1120px) with Staggered Link Reveal */}
       {mobileMenuOpen && (
         <div
           id="showcase-mobile-nav"
           data-testid="showcase-mobile-nav"
-          className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 opacity-100 min-[1120px]:hidden"
+          className="fixed inset-x-0 top-16 z-30 flex h-[calc(100dvh-4rem)] flex-col justify-between overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-5 py-6 min-[1120px]:hidden"
         >
-          <nav aria-label="Mobile navigation" className="grid gap-1 sm:grid-cols-2">
-            {SECTION_ANCHORS.map((item) => {
+          <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
+            {SECTION_ANCHORS.map((item, idx) => {
               const isActive = activeSection === item.id;
               return (
                 <a
@@ -403,66 +487,72 @@ export function ShowcaseHeader() {
                   href={item.href}
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => setMobileMenuOpen(false)}
+                  style={{ ['--sheet-delay' as string]: `${idx * 48}ms` }}
                   className={cn(
-                    'flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium transition-colors hover:bg-[var(--bg-subtle)]',
+                    'loom-sheet-item flex min-h-[48px] items-center justify-between rounded-[var(--radius-control)] border-b border-[var(--border-hairline)] px-2 text-base font-medium transition-colors hover:bg-[var(--bg-subtle)]',
                     isActive
-                      ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                      ? 'text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)]'
                   )}
                 >
                   <span>{item.label}</span>
-                  <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                    #{item.id}
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    0{idx + 2}
                   </span>
                 </a>
               );
             })}
-            <Link
-              href="/studio"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <span>Kling Studio</span>
-              <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
-            </Link>
-            <Link
-              href="/settings"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <span>Settings &amp; BYOK</span>
-              <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
-            </Link>
           </nav>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-            <Suspense fallback={null}>
-              <Show when="signed-out">
-                <SignInButton mode="modal">
-                  <button
-                    type="button"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex min-h-[38px] items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]"
-                  >
-                    Sign in
-                  </button>
-                </SignInButton>
-              </Show>
-              <Show when="signed-in">
-                <MobileMenuSignOutButton
-                  onDone={() => setMobileMenuOpen(false)}
-                />
-              </Show>
-            </Suspense>
+          <div className="mt-8 space-y-3 border-t border-[var(--border-hairline)] pt-5">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/studio"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <span>Kling Studio</span>
+                <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
+              </Link>
+              <Link
+                href="/settings"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <span>Settings</span>
+                <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
+              </Link>
+            </div>
 
-            <Link
-              href="/workspace"
-              onClick={() => setMobileMenuOpen(false)}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-[var(--accent-fill-strong)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-fill-strong-hover)]"
-            >
-              <span>Launch Workspace</span>
-              <ArrowUpRight className="size-3.5" />
-            </Link>
+            <div className="flex items-center justify-between gap-3">
+              <Suspense fallback={null}>
+                <Show when="signed-out">
+                  <SignInButton mode="modal">
+                    <button
+                      type="button"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]"
+                    >
+                      Sign in
+                    </button>
+                  </SignInButton>
+                </Show>
+                <Show when="signed-in">
+                  <MobileMenuSignOutButton
+                    onDone={() => setMobileMenuOpen(false)}
+                  />
+                </Show>
+              </Suspense>
+
+              <Link
+                href="/workspace"
+                onClick={() => setMobileMenuOpen(false)}
+                className="loom-btn inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 bg-[var(--accent-fill-strong)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
+              >
+                <span>Launch Live Workspace</span>
+                <ArrowUpRight className="loom-btn-arrow size-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       )}
