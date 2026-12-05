@@ -10,8 +10,8 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
-    // Click Hero "Preview Console" anchor to scroll into Stage C section
-    await page.getByTestId('hero-jump-to-console').click();
+    // Click top-nav "Preview" anchor to scroll into Section 07
+    await page.getByRole('link', { name: 'Preview' }).click();
 
     const stage = page.getByTestId('live-console-stage');
     await expect(stage).toBeVisible({ timeout: 10_000 });

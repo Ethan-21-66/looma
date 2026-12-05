@@ -9,11 +9,11 @@ import {
 
 const TRAIL_CAPACITY = 24;
 const ANCHOR_COUNT = 5; // route, compare, canvas, studio, control
-const READABLE_CAPACITY = 4;
+const READABLE_CAPACITY = 8;
 const WEFT_FADE_MS = 1200;
 const SPRING_BACK_MS = 480; // Strictly < 600ms
 const DISTURBANCE_RADIUS_CSS_PX = 180; // 160-200px physical CSS radius
-const CORE_DISPLACEMENT_CSS_PX = 48; // Visible ~48-60px bowing
+const MAX_POINTER_BEND_CSS_PX = 6; // Damped <= 6px bend toward pointer
 const CARD_LIVE_BUFFER_CSS_PX = 24; // No live vermilion thread within 24px of any card/container edge
 const READABLE_PAD_CSS_PX = 28; // Clear outer margin around [data-readable] text columns
 const MAX_DPR = 1.75;
@@ -221,10 +221,11 @@ void main() {
     livePulse = exp(-(distToPulse * distToPulse) / 0.015) * (1.0 - wControl * 0.85);
   }
 
-  // Pointer / touch disturbance (~180px CSS radius, ~48-60px visible bowing, <600ms spring-back)
+  // Pointer / touch attraction: Hero threads bend gently TOWARD pointer by <= 6px (damped)
   float heat = 0.0;
-  float dispX = 0.0;
+  float dispPx = 0.0;
   float radiusPx = ${DISTURBANCE_RADIUS_CSS_PX}.0 * uDpr;
+  float maxBendPx = ${MAX_POINTER_BEND_CSS_PX}.0 * uDpr;
   vec2 basePx = baseUv * uResolution;
 
   for (int i = 0; i < ${TRAIL_CAPACITY}; i++) {
@@ -238,17 +239,20 @@ void main() {
     float radial = exp(-(distPx * distPx) / (radiusPx * radiusPx * 0.54));
 
     float colorDecay = 1.0 - tp.z;
-    heat += radial * colorDecay * colorDecay * (0.6 + tp.w * 0.6);
+    heat += radial * colorDecay * colorDecay * (0.65 + tp.w * 0.55);
 
     float sAge = uSpringAge[i];
     if (sAge < 0.999) {
       float sDecay = 1.0 - sAge;
-      float elastic = sDecay * sDecay * cos(sAge * 3.8);
-      float depthResponse = mix(0.6, 1.2, depth);
-      float pushPx = radial * elastic * (${CORE_DISPLACEMENT_CSS_PX}.0 + tp.w * 12.0) * depthResponse * uDpr * sign(deltaPx.x + 0.001);
-      dispX += pushPx / max(uResolution.x, 1.0);
+      float damped = sDecay * sDecay;
+      float depthResponse = mix(0.55, 1.0, depth);
+      // Pull thread smoothly toward pointer (negative deltaPx.x direction)
+      float pullDir = clamp(-deltaPx.x / max(radiusPx * 0.45, 1.0), -1.0, 1.0);
+      dispPx += radial * damped * maxBendPx * depthResponse * pullDir;
     }
   }
+
+  float dispX = clamp(dispPx, -maxBendPx, maxBendPx) / max(uResolution.x, 1.0);
 
   heat = clamp(heat, 0.0, 1.25);
 
@@ -795,16 +799,16 @@ export function WeaveCanvas() {
       if (isDarkRef.current) {
         gl.uniform3f(pipeline.uBaseColor, 0.953, 0.949, 0.933);
         gl.uniform3f(pipeline.uAccentColor, 1.0, 0.337, 0.188);
-        gl.uniform1f(pipeline.uBaseAlpha, 0.17);
-        gl.uniform1f(pipeline.uAccentAlpha, 0.72);
-        gl.uniform1f(pipeline.uWeftAlpha, 0.76);
+        gl.uniform1f(pipeline.uBaseAlpha, 0.24);
+        gl.uniform1f(pipeline.uAccentAlpha, 0.78);
+        gl.uniform1f(pipeline.uWeftAlpha, 0.74);
       } else {
-        // Warm Paper tuning: archival warm-graphite ink threads + restrained Signal Vermilion
-        gl.uniform3f(pipeline.uBaseColor, 0.115, 0.11, 0.102);
+        // Warm Paper tuning: archival warm-graphite ink threads + crisp Signal Vermilion
+        gl.uniform3f(pipeline.uBaseColor, 0.11, 0.105, 0.098);
         gl.uniform3f(pipeline.uAccentColor, 0.878, 0.267, 0.133);
-        gl.uniform1f(pipeline.uBaseAlpha, 0.25);
-        gl.uniform1f(pipeline.uAccentAlpha, 0.54);
-        gl.uniform1f(pipeline.uWeftAlpha, 0.58);
+        gl.uniform1f(pipeline.uBaseAlpha, 0.3);
+        gl.uniform1f(pipeline.uAccentAlpha, 0.64);
+        gl.uniform1f(pipeline.uWeftAlpha, 0.62);
       }
 
       for (let i = 0; i < TRAIL_CAPACITY; i++) {
@@ -913,6 +917,40 @@ export function WeaveCanvas() {
 
     const handleScroll = () => {
       rectsDirty = true;
+    };
+
+    const pulseTimers: number[] = [];
+    const handleWeavePulse = (event: Event) => {
+      if (!isOnscreen || isContextLost) return;
+      const custom = event as CustomEvent<{
+        fromX?: number;
+        fromY?: number;
+        toX?: number;
+        toY?: number;
+      }>;
+      const fromX = custom.detail?.fromX ?? 0.5;
+      const fromY = custom.detail?.fromY ?? 0.6;
+      const toX = custom.detail?.toX ?? 0.5;
+      const toY = custom.detail?.toY ?? 0.78;
+      const steps = 6;
+      for (let i = 0; i < steps; i++) {
+        const t = i / (steps - 1);
+        const timerId = window.setTimeout(() => {
+          if (!isOnscreen || isContextLost) return;
+          const x = fromX + (toX - fromX) * t;
+          const y = fromY + (toY - fromY) * t;
+          trail.unshift({
+            x,
+            y,
+            time: performance.now(),
+            velocity: 1.25,
+          });
+          if (trail.length > TRAIL_CAPACITY) {
+            trail.length = TRAIL_CAPACITY;
+          }
+        }, i * 38);
+        pulseTimers.push(timerId);
+      }
     };
 
     const stopLoop = () => {
@@ -1041,6 +1079,7 @@ export function WeaveCanvas() {
     window.addEventListener('touchmove', handleTouchMove, { passive: true });
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('looma:weave-pulse', handleWeavePulse);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
@@ -1049,12 +1088,16 @@ export function WeaveCanvas() {
 
     return () => {
       stopLoop();
+      for (const id of pulseTimers) {
+        window.clearTimeout(id);
+      }
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('looma:weave-pulse', handleWeavePulse);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);

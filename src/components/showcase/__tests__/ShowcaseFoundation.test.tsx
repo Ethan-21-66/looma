@@ -69,10 +69,8 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
       'Every model.One loom.'
     );
 
-    // Differentiated CTAs: Hero "Preview Console" -> #live-console-preview; Header "Open Console" -> /workspace
-    const heroPreviewLink = screen.getByTestId('hero-jump-to-console');
-    expect(heroPreviewLink).toHaveAttribute('href', '#live-console-preview');
-    expect(heroPreviewLink).toHaveTextContent(/Preview Console/i);
+    // Header Open Console -> /workspace; third Hero link ("Preview Console") removed in Stage 3
+    expect(screen.queryByTestId('hero-jump-to-console')).not.toBeInTheDocument();
 
     const headerConsoleLink = screen.getByTestId('header-open-console');
     expect(headerConsoleLink).toHaveAttribute('href', '/workspace');
@@ -83,6 +81,17 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
       screen.getByRole('link', { name: 'Preview' })
     ).toHaveAttribute('href', '#live-console-preview');
     expect(screen.getAllByTestId('showcase-theme-toggle')).toHaveLength(1);
+
+    // Verified Provider Strip derives count directly from MODEL_CATALOG (17 live models)
+    const providerStrip = screen.getByTestId('verified-provider-strip');
+    expect(providerStrip).toHaveTextContent(/Google Gemini/i);
+    expect(providerStrip).toHaveTextContent(/Groq/i);
+    expect(providerStrip).toHaveTextContent(/Cohere/i);
+    expect(providerStrip).toHaveTextContent(/OpenRouter/i);
+    expect(providerStrip).toHaveTextContent(/Kling/i);
+    expect(screen.getByTestId('verified-model-count')).toHaveTextContent(
+      '17 live models'
+    );
 
     // Short/default thread title ("Hi") falls back to "Continue: your last thread"
     const continueLink = screen.getByTestId('continue-where-left-off');
