@@ -1,0 +1,510 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, GitBranch, Lock, PanelRight } from 'lucide-react';
+import { LoomaMark } from '@/components/shell/LoomaMark';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
+import { cn } from '@/lib/utils';
+
+type CodeTokenKind = 'tag' | 'attr' | 'ink';
+
+interface CodeLine {
+  indent: number;
+  tokens: Array<{ text: string; kind: CodeTokenKind }>;
+}
+
+interface CanvasSnapshot {
+  id: 'v1' | 'v2' | 'v3';
+  filename: string;
+  inputTokens: number;
+  cachedTokens: number;
+  summary: string;
+  statusTag: string;
+  lines: CodeLine[];
+  rawText: string;
+}
+
+const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
+  {
+    id: 'v1',
+    filename: 'telemetry-v1.html',
+    inputTokens: 640,
+    cachedTokens: 0,
+    summary: 'Initial draft · base token counter',
+    statusTag: 'DRAFT',
+    lines: [
+      {
+        indent: 0,
+        tokens: [
+          { text: '<section ', kind: 'tag' },
+          { text: 'class="looma-card"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<header>', kind: 'tag' },
+          { text: 'Usage Ledger', kind: 'ink' },
+          { text: '</header>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<p ', kind: 'tag' },
+          { text: 'class="mono"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+          { text: '640 tok', kind: 'ink' },
+          { text: '</p>', kind: 'tag' },
+        ],
+      },
+      { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
+    ],
+    rawText: `<section class="looma-card">\n  <header>Usage Ledger</header>\n  <p class="mono">640 tok</p>\n</section>`,
+  },
+  {
+    id: 'v2',
+    filename: 'telemetry-v2.html',
+    inputTokens: 1040,
+    cachedTokens: 480,
+    summary: 'Added cached-token row + tabular alignment',
+    statusTag: 'CACHED',
+    lines: [
+      {
+        indent: 0,
+        tokens: [
+          { text: '<section ', kind: 'tag' },
+          { text: 'class="looma-card"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<header>', kind: 'tag' },
+          { text: 'Usage Ledger · Cached', kind: 'ink' },
+          { text: '</header>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<dl ', kind: 'tag' },
+          { text: 'class="tabular-nums"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 4,
+        tokens: [
+          { text: '<dd>', kind: 'tag' },
+          { text: '1,040 in · 480 cached', kind: 'ink' },
+          { text: '</dd>', kind: 'tag' },
+        ],
+      },
+      { indent: 2, tokens: [{ text: '</dl>', kind: 'tag' }] },
+      { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
+    ],
+    rawText: `<section class="looma-card">\n  <header>Usage Ledger · Cached</header>\n  <dl class="tabular-nums">\n    <dd>1,040 in · 480 cached</dd>\n  </dl>\n</section>`,
+  },
+  {
+    id: 'v3',
+    filename: 'telemetry-card.html',
+    inputTokens: 1240,
+    cachedTokens: 820,
+    summary: 'Sealed CSP card · export & share ready',
+    statusTag: 'ACTIVE',
+    lines: [
+      {
+        indent: 0,
+        tokens: [
+          { text: '<section ', kind: 'tag' },
+          { text: 'class="looma-card"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<header ', kind: 'tag' },
+          { text: 'data-vault="aes-256-gcm"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+          { text: 'Usage Ledger', kind: 'ink' },
+          { text: '</header>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 2,
+        tokens: [
+          { text: '<dl ', kind: 'tag' },
+          { text: 'class="tabular-nums"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+        ],
+      },
+      {
+        indent: 4,
+        tokens: [
+          { text: '<dd>', kind: 'tag' },
+          { text: '1,240 in · 820 cached · $0.0000', kind: 'ink' },
+          { text: '</dd>', kind: 'tag' },
+        ],
+      },
+      { indent: 2, tokens: [{ text: '</dl>', kind: 'tag' }] },
+      { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
+    ],
+    rawText: `<section class="looma-card">\n  <header data-vault="aes-256-gcm">Usage Ledger</header>\n  <dl class="tabular-nums">\n    <dd>1,240 in · 820 cached · $0.0000</dd>\n  </dl>\n</section>`,
+  },
+] as const;
+
+export function CanvasSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [versionIdx, setVersionIdx] = useState(2); // v3 default
+  const [hasEntered, setHasEntered] = useState(false);
+  const [streamProgress, setStreamProgress] = useState(1);
+  const [fading, setFading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const snapshot = CANVAS_SNAPSHOTS[versionIdx] ?? CANVAS_SNAPSHOTS[2];
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') {
+      const id = window.setTimeout(() => setHasEntered(true), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!hasEntered) return;
+    if (isStaticMotionPreferred()) {
+      const id = window.setTimeout(() => setStreamProgress(1), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    let cancelled = false;
+    const start = performance.now();
+    const initId = window.setTimeout(() => {
+      if (!cancelled) setStreamProgress(0);
+    }, 0);
+
+    let unsub: (() => void) | null = null;
+    unsub = subscribeRaf((now) => {
+      if (cancelled) return;
+      const next = Math.min(1, (now - start) / 1400);
+      setStreamProgress(next);
+      if (next >= 1) {
+        unsub?.();
+        unsub = null;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initId);
+      unsub?.();
+    };
+  }, [hasEntered, versionIdx]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (fadeTimerRef.current !== null) window.clearTimeout(fadeTimerRef.current);
+    };
+  }, []);
+
+  const selectVersion = (idx: number) => {
+    if (idx === versionIdx) return;
+    if (isStaticMotionPreferred()) {
+      setVersionIdx(idx);
+      return;
+    }
+    if (fadeTimerRef.current !== null) window.clearTimeout(fadeTimerRef.current);
+    setFading(true);
+    fadeTimerRef.current = window.setTimeout(() => {
+      setVersionIdx(idx);
+      setFading(false);
+      fadeTimerRef.current = null;
+    }, 125);
+  };
+
+  const handleCopy = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(snapshot.rawText).catch(() => {});
+    }
+    setCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1200);
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = (idx + 1) % CANVAS_SNAPSHOTS.length;
+      selectVersion(next);
+      tabRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev =
+        (idx - 1 + CANVAS_SNAPSHOTS.length) % CANVAS_SNAPSHOTS.length;
+      selectVersion(prev);
+      tabRefs.current[prev]?.focus();
+    }
+  };
+
+  const visibleLineCount = Math.max(
+    1,
+    Math.ceil(snapshot.lines.length * streamProgress)
+  );
+  const syncedInput = Math.round(snapshot.inputTokens * streamProgress);
+  const syncedCached = Math.round(snapshot.cachedTokens * streamProgress);
+
+  return (
+    <>
+      <LoomDivider />
+      <section
+        ref={sectionRef}
+        id="canvas"
+        aria-labelledby="section-canvas-heading"
+        className="loom-rhythm-tight scroll-mt-20"
+      >
+        {/* Asymmetric 5 / 7 Split */}
+        <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
+          {/* Left 5 Columns: Tight Copy */}
+          <div
+            data-readable="true"
+            data-loom-reveal="true"
+            className="loom-reveal lg:col-span-5"
+          >
+            <IndexLabelDecode text="04 · CANVAS" />
+            <h2
+              id="section-canvas-heading"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            >
+              Build live artifacts inside a sealed sandbox.
+            </h2>
+            <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+              Open the Living Canvas drawer alongside any thread to preview
+              HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
+              with versioned snapshots, one-click export, and share links.
+            </p>
+          </div>
+
+          {/* Right 7 Columns: Living Canvas Code + Sandboxed Preview */}
+          <div
+            data-weave-anchor="canvas"
+            data-rim-card="true"
+            data-loom-reveal="true"
+            style={{ ['--reveal-delay' as string]: '56ms' }}
+            className="loom-card-rim loom-reveal border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
+          >
+            {/* Top Toolbar: Version Tabs + Copy + CSP Sandbox Badge (pulses once on entry) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                  <PanelRight className="size-3.5 text-[var(--accent-primary)]" />
+                  <span>Canvas</span>
+                </span>
+
+                <div
+                  role="tablist"
+                  aria-label="Canvas artifact versions"
+                  className="inline-flex items-center gap-1"
+                >
+                  <GitBranch className="mr-0.5 size-3.5 text-[var(--text-muted)]" />
+                  {CANVAS_SNAPSHOTS.map((ver, idx) => {
+                    const selected = idx === versionIdx;
+                    return (
+                      <button
+                        key={ver.id}
+                        ref={(el) => {
+                          tabRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => selectVersion(idx)}
+                        onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                        data-testid={`canvas-version-${ver.id}`}
+                        className={cn(
+                          'inline-flex min-h-[32px] items-center rounded border px-2.5 font-mono text-xs font-medium transition-colors',
+                          selected
+                            ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                        )}
+                      >
+                        {ver.id}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  data-testid="canvas-copy-btn"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="size-3.5 text-[var(--status-live)]" />
+                      <span className="text-[var(--status-live)]">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3.5 text-[var(--text-secondary)]" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+
+                <span
+                  key={hasEntered ? 'csp-entered' : 'csp-idle'}
+                  data-testid="canvas-csp-badge"
+                  className={cn(
+                    'inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)]',
+                    hasEntered && 'loom-once-pulse'
+                  )}
+                >
+                  <Lock className="size-3.5 text-[var(--status-live)]" />
+                  <span>CSP Sandbox</span>
+                </span>
+              </div>
+            </div>
+
+            {/* 250ms Cross-Fade Code + Live Preview Split */}
+            <div
+              className="mt-4 grid gap-3 transition-opacity duration-[250ms] sm:grid-cols-2"
+              style={{ opacity: fading ? 0.15 : 1 }}
+            >
+              {/* Token-Only Syntax Tinted Code Pane */}
+              <div className="flex min-h-[196px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div>
+                  <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
+                    <span>{snapshot.filename}</span>
+                    <span>{snapshot.id}</span>
+                  </div>
+                  <pre className="overflow-x-auto font-mono text-xs leading-relaxed">
+                    <code>
+                      {snapshot.lines
+                        .slice(0, visibleLineCount)
+                        .map((line, lineIdx) => (
+                          <div
+                            key={lineIdx}
+                            style={{ paddingLeft: `${line.indent * 6}px` }}
+                          >
+                            {line.tokens.map((tok, tokIdx) => (
+                              <span
+                                key={tokIdx}
+                                className={
+                                  tok.kind === 'tag'
+                                    ? 'text-[var(--accent-text)]'
+                                    : tok.kind === 'attr'
+                                      ? 'text-[var(--text-muted)]'
+                                      : 'text-[var(--text-primary)]'
+                                }
+                              >
+                                {tok.text}
+                              </span>
+                            ))}
+                            {lineIdx === visibleLineCount - 1 && (
+                              <span
+                                aria-hidden="true"
+                                className="loom-caret ml-0.5 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
+                              />
+                            )}
+                          </div>
+                        ))}
+                    </code>
+                  </pre>
+                </div>
+              </div>
+
+              {/* Live Sandboxed Preview Synced to Stream & Version */}
+              <div className="flex min-h-[196px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
+                  <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+                    Usage Ledger
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-xs text-[var(--accent-text)]">
+                      {snapshot.statusTag}
+                    </span>
+                    <LoomaMark className="size-3.5 text-[var(--text-primary)]" />
+                  </div>
+                </div>
+
+                <div className="my-3 grid grid-cols-3 gap-2 text-center font-mono">
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
+                    <div className="text-xs text-[var(--text-muted)]">In</div>
+                    <div
+                      data-testid="canvas-preview-input"
+                      className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
+                    >
+                      {syncedInput.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
+                    <div className="text-xs text-[var(--text-muted)]">
+                      Cache
+                    </div>
+                    <div
+                      data-testid="canvas-preview-cached"
+                      className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
+                    >
+                      {syncedCached.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
+                    <div className="text-xs text-[var(--text-muted)]">USD</div>
+                    <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--accent-text)]">
+                      $0.00
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-[15px] leading-[1.45] text-[var(--text-secondary)]">
+                  {snapshot.summary}
+                </p>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]">
+              <span>Versioned snapshots · Export · Share links</span>
+              <span>Simulated demo — no network, no keys</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

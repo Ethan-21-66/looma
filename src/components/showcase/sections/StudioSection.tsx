@@ -1,0 +1,401 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  MessageSquare,
+  PanelRight,
+  RotateCcw,
+  Send,
+  Video,
+} from 'lucide-react';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
+import { StudioStoryboardThumb } from '@/components/showcase/StudioStoryboardThumb';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
+import { cn } from '@/lib/utils';
+
+const STUDIO_CYCLE_MS = 3800;
+
+const FRAMES = [
+  {
+    id: 'frame-01',
+    label: 'FRAME 01',
+    mode: 'Text to Image',
+    timecode: '00:00:01:08',
+    startAt: 0.0,
+    endAt: 0.42,
+    variant: 0 as const,
+  },
+  {
+    id: 'frame-02',
+    label: 'FRAME 02',
+    mode: 'Image to Video',
+    timecode: '00:00:04:12',
+    startAt: 0.28,
+    endAt: 0.74,
+    variant: 1 as const,
+  },
+  {
+    id: 'frame-03',
+    label: 'FRAME 03',
+    mode: 'Camera Dolly',
+    timecode: '00:00:08:20',
+    startAt: 0.56,
+    endAt: 0.98,
+    variant: 2 as const,
+  },
+] as const;
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+export function StudioSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [progress, setProgress] = useState(1);
+  const [runId, setRunId] = useState(0);
+  const [sentToChat, setSentToChat] = useState(false);
+  const [threadKey, setThreadKey] = useState(0);
+  const [openedCanvas, setOpenedCanvas] = useState(false);
+  const chatTimerRef = useRef<number | null>(null);
+  const canvasTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') {
+      const id = window.setTimeout(() => setHasEntered(true), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!hasEntered) return;
+    if (isStaticMotionPreferred()) {
+      const id = window.setTimeout(() => setProgress(1), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    let cancelled = false;
+    const start = performance.now();
+    const initId = window.setTimeout(() => {
+      if (!cancelled) setProgress(0);
+    }, 0);
+
+    let unsub: (() => void) | null = null;
+    unsub = subscribeRaf((now) => {
+      if (cancelled) return;
+      const next = Math.min(1, (now - start) / STUDIO_CYCLE_MS);
+      setProgress(next);
+      if (next >= 1) {
+        unsub?.();
+        unsub = null;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initId);
+      unsub?.();
+    };
+  }, [hasEntered, runId]);
+
+  useEffect(() => {
+    return () => {
+      if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
+      if (canvasTimerRef.current !== null)
+        window.clearTimeout(canvasTimerRef.current);
+    };
+  }, []);
+
+  const handleSendToChat = () => {
+    setSentToChat(true);
+    setThreadKey((k) => k + 1);
+    if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
+    chatTimerRef.current = window.setTimeout(() => {
+      setSentToChat(false);
+      chatTimerRef.current = null;
+    }, 1800);
+  };
+
+  const handleOpenCanvas = () => {
+    setOpenedCanvas(true);
+    if (canvasTimerRef.current !== null)
+      window.clearTimeout(canvasTimerRef.current);
+    canvasTimerRef.current = window.setTimeout(() => {
+      setOpenedCanvas(false);
+      canvasTimerRef.current = null;
+    }, 1800);
+  };
+
+  return (
+    <>
+      <LoomDivider />
+      <section
+        ref={sectionRef}
+        id="studio"
+        aria-labelledby="section-studio-heading"
+        className="loom-rhythm-tight scroll-mt-20"
+      >
+        {/* Split Header Above Full-Width Architectural Filmstrip */}
+        <div
+          data-readable="true"
+          data-loom-reveal="true"
+          className="loom-reveal grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12"
+        >
+          <div>
+            <IndexLabelDecode text="05 · STUDIO" />
+            <h2
+              id="section-studio-heading"
+              className="mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            >
+              Async image and video generation, wired straight into your thread.
+            </h2>
+          </div>
+
+          <p className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+            Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
+            (kling-v1.6) with idempotent submissions, reusable settings,
+            favorites, and one-click handoff into Chat or Canvas.
+          </p>
+        </div>
+
+        {/* Full-Width Architectural Filmstrip Card */}
+        <div
+          data-weave-anchor="studio"
+          data-rim-card="true"
+          data-loom-reveal="true"
+          style={{ ['--reveal-delay' as string]: '56ms' }}
+          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+        >
+          {/* Filmstrip Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
+            <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+              <Video className="size-4 text-[var(--accent-primary)]" />
+              <span>Kling AI Filmstrip · kling-v1.6</span>
+            </div>
+
+            <div className="flex items-center gap-2 font-mono text-xs">
+              <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--text-secondary)]">
+                Idempotent queue
+              </span>
+              <button
+                type="button"
+                onClick={() => setRunId((r) => r + 1)}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Replay</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Top Film-Strip Perforation Ticks */}
+          <div
+            aria-hidden="true"
+            className="mt-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+          >
+            {Array.from({ length: 24 }).map((_, i) => (
+              <span
+                key={`perf-top-${i}`}
+                className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+              />
+            ))}
+          </div>
+
+          {/* 3 Blueprint Storyboard Frames */}
+          <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {FRAMES.map((item) => {
+              const rawLocal =
+                (progress - item.startAt) /
+                Math.max(0.01, item.endAt - item.startAt);
+              const clamped = Math.min(1, Math.max(0, rawLocal));
+              const fillPct = Math.round(easeOutCubic(clamped) * 100);
+              const status: 'Queued' | 'Generating' | 'Ready' =
+                clamped <= 0.02
+                  ? 'Queued'
+                  : clamped >= 1
+                    ? 'Ready'
+                    : 'Generating';
+
+              return (
+                <div
+                  key={item.id}
+                  data-testid={`studio-${item.id}`}
+                  data-status={status.toLowerCase()}
+                  className="flex flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {item.label}
+                    </span>
+                    <span
+                      className={cn(
+                        'font-medium tabular-nums',
+                        status === 'Ready'
+                          ? 'text-[var(--status-live)]'
+                          : status === 'Generating'
+                            ? 'text-[var(--accent-text)]'
+                            : 'text-[var(--text-muted)]'
+                      )}
+                    >
+                      {status}
+                    </span>
+                  </div>
+
+                  <StudioStoryboardThumb
+                    variant={item.variant}
+                    className="h-28 w-full"
+                    showTimecode
+                  />
+
+                  <div className="flex items-center justify-between font-mono text-xs text-[var(--text-muted)]">
+                    <span>{item.mode}</span>
+                    <span className="tabular-nums">{item.timecode}</span>
+                  </div>
+
+                  {/* Thin Progress-Bar Shimmer ONLY while Generating (never whole-card) */}
+                  <div className="relative h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                    <div
+                      className={cn(
+                        'h-full transition-[width] duration-100',
+                        status === 'Ready'
+                          ? 'bg-[var(--status-live)]'
+                          : 'bg-[var(--accent-fill-strong)]'
+                      )}
+                      style={{ width: `${Math.max(4, fillPct)}%` }}
+                    />
+                    {status === 'Generating' && (
+                      <span
+                        aria-hidden="true"
+                        className="loom-bar-shimmer absolute inset-y-0 left-0 w-1/3 bg-[var(--text-primary)]/40"
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Bottom Film-Strip Perforation Ticks */}
+          <div
+            aria-hidden="true"
+            className="mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+          >
+            {Array.from({ length: 24 }).map((_, i) => (
+              <span
+                key={`perf-bot-${i}`}
+                className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+              />
+            ))}
+          </div>
+
+          {/* Interactive Handoff Rail: Send to Chat (hairline vermilion thread draw-in) + Open in Canvas */}
+          <div className="flex flex-col gap-3 border-t border-[var(--border-hairline)] pt-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSendToChat}
+                data-testid="studio-send-to-chat"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {sentToChat ? (
+                  <>
+                    <Check className="size-3.5 text-[var(--status-live)]" />
+                    <span className="text-[var(--status-live)]">
+                      Sent to Chat
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="size-3.5 text-[var(--accent-primary)]" />
+                    <span>Send to Chat</span>
+                  </>
+                )}
+              </button>
+
+              {/* Hairline Vermilion Thread connecting Send to Chat -> Chat Thread badge */}
+              <svg
+                viewBox="0 0 84 16"
+                fill="none"
+                aria-hidden="true"
+                className="hidden h-4 w-20 sm:block"
+              >
+                <path
+                  d="M2 8 H82"
+                  stroke="var(--border-hairline)"
+                  strokeWidth="1"
+                />
+                {sentToChat && (
+                  <path
+                    key={`thread-${threadKey}`}
+                    d="M2 8 H82"
+                    stroke="var(--accent-primary)"
+                    strokeWidth="1.5"
+                    className="loom-thread-draw"
+                  />
+                )}
+              </svg>
+
+              <span
+                data-testid="studio-chat-badge"
+                className={cn(
+                  'inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs transition-colors',
+                  sentToChat
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                )}
+              >
+                <MessageSquare className="size-3.5 text-[var(--accent-primary)]" />
+                <span>{sentToChat ? 'Attached to Thread' : 'Chat Thread'}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={handleOpenCanvas}
+                data-testid="studio-open-canvas"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {openedCanvas ? (
+                  <>
+                    <Check className="size-3.5 text-[var(--status-live)]" />
+                    <span className="text-[var(--status-live)]">
+                      Opened in Canvas
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <PanelRight className="size-3.5 text-[var(--accent-primary)]" />
+                    <span>Open in Canvas</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              Simulated demo — no network, no keys
+            </span>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
