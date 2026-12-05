@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   CornerDownLeft,
   Cpu,
   PanelRight,
+  Shield,
   Sparkles,
   Zap,
 } from 'lucide-react';
@@ -27,18 +28,26 @@ import {
 import { cn } from '@/lib/utils';
 import { TokenizedSegments } from './TokenizedStreamView';
 
-const SIMULATION_DURATION_MS = 2500;
+const SIMULATION_DURATION_MS = 5200;
+
+interface HeroLanePreview {
+  label: string;
+  model: string;
+  latencyMs: number;
+  tokens: number;
+  segments: StreamSegment[];
+}
 
 interface SimulatedRouteResult {
   intent: string;
   surface: string;
+  policy: string;
   targetModels: string[];
   fallbackChain: string;
   modeParam: 'chat' | 'compare';
   openCanvas: boolean;
-  simLatencyMs: number;
-  simTokens: number;
-  previewSegments: StreamSegment[];
+  laneA: HeroLanePreview;
+  laneB: HeroLanePreview;
 }
 
 const SUGGESTION_CHIPS = [
@@ -67,31 +76,49 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
 
   if (/\b(compare|vs\.?|versus|benchmark|arena|side-by-side)\b/.test(lower)) {
     return {
-      intent: 'MULTI-MODEL COMPARISON',
+      intent: 'Multi-Model Compare',
       surface: 'Split Arena',
+      policy: 'Balanced · 2.5s cap',
       targetModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
       fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
       modeParam: 'compare',
       openCanvas: false,
-      simLatencyMs: 38,
-      simTokens: 54,
-      previewSegments: [
-        { text: 'Parallel streams armed across 2 panes. ', style: 'plain' },
-        { text: 'Lane A', style: 'bold' },
-        { text: ' (', style: 'plain' },
-        { text: 'gemini-4-hydrogen', style: 'code' },
-        {
-          text: ') structures bounded channel backpressure with per-tenant leases; ',
-          style: 'plain',
-        },
-        { text: 'Lane B', style: 'bold' },
-        { text: ' (', style: 'plain' },
-        { text: 'openai/gpt-oss-120b', style: 'code' },
-        {
-          text: ') contrasts token-bucket admission with SSE heartbeat pings. Blind voting and AI Judge scoring unlock once both streams finish.',
-          style: 'plain',
-        },
-      ],
+      laneA: {
+        label: 'Lane A',
+        model: 'gemini-4-hydrogen',
+        latencyMs: 38,
+        tokens: 54,
+        segments: [
+          { text: 'Enforces ', style: 'plain' },
+          { text: 'bounded channel backpressure', style: 'bold' },
+          { text: ' with per-tenant leases (', style: 'plain' },
+          { text: 'MAX_STREAMS = 2', style: 'code' },
+          {
+            text: ') and deterministic cleanup inside ',
+            style: 'plain',
+          },
+          { text: 'cancel()', style: 'code' },
+          { text: '.', style: 'plain' },
+        ],
+      },
+      laneB: {
+        label: 'Lane B',
+        model: 'openai/gpt-oss-120b',
+        latencyMs: 52,
+        tokens: 49,
+        segments: [
+          { text: 'Pairs ', style: 'plain' },
+          { text: 'token-bucket admission', style: 'bold' },
+          { text: ' with ', style: 'plain' },
+          { text: '15s', style: 'code' },
+          {
+            text: ' SSE keep-alive heartbeats and instant pre-first-token failover on ',
+            style: 'plain',
+          },
+          { text: '429 / 5xx', style: 'code' },
+          { text: '.', style: 'plain' },
+        ],
+      },
     };
   }
 
@@ -101,48 +128,83 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
     )
   ) {
     return {
-      intent: 'INTERACTIVE ARTIFACT',
+      intent: 'Interactive Artifact',
       surface: 'Living Canvas',
-      targetModels: ['gemini-4-hydrogen'],
+      policy: 'Balanced · CSP Sandbox',
+      targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
       fallbackChain: 'gemini-3.5-flash → qwen/qwen3.8-27b',
       modeParam: 'chat',
       openCanvas: true,
-      simLatencyMs: 44,
-      simTokens: 41,
-      previewSegments: [
-        { text: 'Routing to ', style: 'plain' },
-        { text: 'gemini-4-hydrogen', style: 'code' },
-        { text: ' with ', style: 'plain' },
-        { text: 'Living Canvas', style: 'bold' },
-        {
-          text: ' drawer open. Generating a self-contained HTML/CSS telemetry card inside sandboxed iframe CSP isolation with versioned snapshots and one-click export.',
-          style: 'plain',
-        },
-      ],
+      laneA: {
+        label: 'Primary Artifact',
+        model: 'gemini-4-hydrogen',
+        latencyMs: 44,
+        tokens: 61,
+        segments: [
+          { text: 'Opens ', style: 'plain' },
+          { text: 'Living Canvas', style: 'bold' },
+          { text: ' inside a strict ', style: 'plain' },
+          { text: 'CSP sandbox', style: 'code' },
+          {
+            text: ' with live HTML telemetry counters, versioned snapshots, and one-click export.',
+            style: 'plain',
+          },
+        ],
+      },
+      laneB: {
+        label: 'Companion Verification',
+        model: 'gemini-3.5-flash',
+        latencyMs: 29,
+        tokens: 34,
+        segments: [
+          { text: 'Validates ', style: 'plain' },
+          { text: 'tabular-nums', style: 'code' },
+          {
+            text: ' ledger alignment, zero inline external requests, and shareable snapshot state.',
+            style: 'plain',
+          },
+        ],
+      },
     };
   }
 
   return {
-    intent: 'FAST TECHNICAL SYNTHESIS',
+    intent: 'Fast Technical Audit',
     surface: 'Auto-Route Console',
-    targetModels: ['gemini-3.5-flash'],
+    policy: 'Fastest · Pre-token failover',
+    targetModels: ['gemini-3.5-flash', 'command-a-03-2025'],
     fallbackChain: 'gemini-4-hydrogen → openai/gpt-oss-20b',
     modeParam: 'chat',
     openCanvas: false,
-    simLatencyMs: 29,
-    simTokens: 36,
-    previewSegments: [
-      { text: '1. Enforce ', style: 'plain' },
-      { text: 'TO authenticated', style: 'code' },
-      { text: ' policies on every user table using ', style: 'plain' },
-      { text: 'requesting_user_id()', style: 'code' },
-      { text: '.  2. Revoke ', style: 'plain' },
-      { text: 'anon EXECUTE', style: 'code' },
-      {
-        text: ' on security-definer RPCs.  3. Verify cross-tenant isolation with a negative User-B read/update/delete probe before deploy.',
-        style: 'plain',
-      },
-    ],
+    laneA: {
+      label: 'Primary Synthesis',
+      model: 'gemini-3.5-flash',
+      latencyMs: 29,
+      tokens: 46,
+      segments: [
+        { text: '1. Scope every user table to ', style: 'plain' },
+        { text: 'TO authenticated', style: 'code' },
+        { text: ' with ', style: 'plain' },
+        { text: 'requesting_user_id()', style: 'code' },
+        { text: '.  2. Revoke ', style: 'plain' },
+        { text: 'anon EXECUTE', style: 'code' },
+        { text: ' on RPCs.', style: 'plain' },
+      ],
+    },
+    laneB: {
+      label: 'Grounded Cross-Check',
+      model: 'command-a-03-2025',
+      latencyMs: 41,
+      tokens: 38,
+      segments: [
+        { text: 'Verifies ', style: 'plain' },
+        { text: 'AES-256-GCM', style: 'bold' },
+        {
+          text: ' server-side BYOK storage and negative User-B isolation probes before release.',
+          style: 'plain',
+        },
+      ],
+    },
   };
 }
 
@@ -151,13 +213,36 @@ export function ShowcaseHeroDemo() {
   const [activePrompt, setActivePrompt] = useState<string>(
     SUGGESTION_CHIPS[0].prompt
   );
+  const [userEdited, setUserEdited] = useState(false);
   const [progress, setProgress] = useState<number>(0);
   const [runCounter, setRunCounter] = useState<number>(0);
+
+  const inputWrapRef = useRef<HTMLDivElement | null>(null);
+  const routeNodesRef = useRef<HTMLDivElement | null>(null);
+  const pulseFiredRunRef = useRef<number>(-1);
 
   const routeResult = useMemo(
     () => classifySimulatedPrompt(activePrompt),
     [activePrompt]
   );
+
+  const emitWeavePulse = useCallback(() => {
+    if (typeof window === 'undefined' || isStaticMotionPreferred()) return;
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+    const inRect = inputWrapRef.current?.getBoundingClientRect();
+    const outRect = routeNodesRef.current?.getBoundingClientRect();
+    const fromX = inRect ? (inRect.left + inRect.width * 0.5) / vw : 0.5;
+    const fromY = inRect ? (inRect.top + inRect.height * 0.5) / vh : 0.62;
+    const toX = outRect ? (outRect.left + outRect.width * 0.5) / vw : 0.5;
+    const toY = outRect ? (outRect.top + outRect.height * 0.5) / vh : 0.78;
+
+    window.dispatchEvent(
+      new CustomEvent('looma:weave-pulse', {
+        detail: { fromX, fromY, toX, toY },
+      })
+    );
+  }, []);
 
   useEffect(() => {
     if (isStaticMotionPreferred()) {
@@ -177,6 +262,10 @@ export function ShowcaseHeroDemo() {
       const elapsed = now - startMs;
       const next = Math.min(1, elapsed / SIMULATION_DURATION_MS);
       setProgress(next);
+      if (next >= 0.28 && pulseFiredRunRef.current !== runCounter) {
+        pulseFiredRunRef.current = runCounter;
+        emitWeavePulse();
+      }
       if (next >= 1) {
         unsub?.();
         unsub = null;
@@ -188,35 +277,72 @@ export function ShowcaseHeroDemo() {
       window.clearTimeout(initId);
       unsub?.();
     };
-  }, [routeResult, runCounter]);
+  }, [emitWeavePulse, routeResult, runCounter]);
 
   const handleRunSimulation = (nextPrompt?: string) => {
     const candidate = (nextPrompt ?? prompt).trim();
     if (!candidate) return;
+    setUserEdited(false);
     setPrompt(candidate);
     setActivePrompt(candidate);
+    pulseFiredRunRef.current = runCounter + 1;
+    emitWeavePulse();
     setRunCounter((c) => c + 1);
   };
 
-  const isComplete = progress >= 1;
-  const totalChars = countSegmentsChars(routeResult.previewSegments);
-  const visibleChars = Math.round(totalChars * progress);
-  const visibleSegments = useMemo(
-    () => sliceStreamSegments(routeResult.previewSegments, visibleChars),
-    [routeResult.previewSegments, visibleChars]
-  );
-  const fullPlainText = useMemo(
-    () => routeResult.previewSegments.map((s) => s.text).join(''),
-    [routeResult.previewSegments]
-  );
+  // Choreographed timeline:
+  //   0.00 -> 0.28 : Natural-speed prompt typing
+  //   0.28 -> 0.48 : Sequential route chips light (Intent 0.28 -> Models 0.35 -> Policy 0.42)
+  //   0.48 -> 0.96 : Two parallel lanes stream with offset timing (Lane A 0.48, Lane B 0.55)
+  const typingRatio = Math.min(1, progress / 0.28);
+  const isTyping = !userEdited && progress < 0.28;
+  const displayedInput = userEdited
+    ? prompt
+    : progress < 0.28
+      ? activePrompt.slice(
+          0,
+          Math.max(1, Math.round(activePrompt.length * typingRatio))
+        )
+      : activePrompt;
 
-  // Ticking telemetry in tabular-nums (0 -> target during the 2.5s run)
-  const simLatencyNow = Math.round(
-    routeResult.simLatencyMs * Math.min(1, progress * 2.2)
-  );
-  const simTokensNow = Math.round(routeResult.simTokens * progress);
+  const intentLit = progress >= 0.28;
+  const modelsLit = progress >= 0.35;
+  const policyLit = progress >= 0.42;
 
-  // Always prefills only (never auto-sends) via validated launch contract
+  const laneARatio = Math.min(1, Math.max(0, (progress - 0.48) / 0.44));
+  const laneBRatio = Math.min(1, Math.max(0, (progress - 0.55) / 0.41));
+  const isComplete = progress >= 0.96;
+
+  const laneASegments = useMemo(() => {
+    if (laneARatio <= 0) return [];
+    const total = countSegmentsChars(routeResult.laneA.segments);
+    return sliceStreamSegments(
+      routeResult.laneA.segments,
+      Math.max(1, Math.round(total * laneARatio))
+    );
+  }, [laneARatio, routeResult.laneA.segments]);
+
+  const laneBSegments = useMemo(() => {
+    if (laneBRatio <= 0) return [];
+    const total = countSegmentsChars(routeResult.laneB.segments);
+    return sliceStreamSegments(
+      routeResult.laneB.segments,
+      Math.max(1, Math.round(total * laneBRatio))
+    );
+  }, [laneBRatio, routeResult.laneB.segments]);
+
+  const laneALatencyNow = Math.round(
+    routeResult.laneA.latencyMs * Math.min(1, laneARatio * 1.4)
+  );
+  const laneATokensNow = Math.round(routeResult.laneA.tokens * laneARatio);
+
+  const laneBLatencyNow = Math.round(
+    routeResult.laneB.latencyMs * Math.min(1, laneBRatio * 1.4)
+  );
+  const laneBTokensNow = Math.round(routeResult.laneB.tokens * laneBRatio);
+
+  const totalTokensNow = laneATokensNow + laneBTokensNow;
+
   const workspaceHref = buildWorkspaceLaunchUrl({
     mode: routeResult.openCanvas ? 'canvas' : routeResult.modeParam,
     prompt: activePrompt,
@@ -224,26 +350,31 @@ export function ShowcaseHeroDemo() {
   });
 
   const modelsLabel = routeResult.targetModels.join(' × ');
+  const fullSrSummary = useMemo(() => {
+    const a = routeResult.laneA.segments.map((s) => s.text).join('');
+    const b = routeResult.laneB.segments.map((s) => s.text).join('');
+    return `Route preview for ${routeResult.surface} using ${modelsLabel}. ${routeResult.laneA.label}: ${a} ${routeResult.laneB.label}: ${b}`;
+  }, [modelsLabel, routeResult]);
 
   return (
     <section
       aria-label="Interactive prompt-to-route preview"
-      className="mx-auto mt-10 w-full max-w-3xl text-left"
+      className="mx-auto mt-10 w-full max-w-[920px] text-left sm:mt-12"
     >
       <div
         data-theme-surface
         data-rim-card="true"
         className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
       >
-        {/* Console Header Bar — ONE SIMULATED DEMO badge */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2">
-          <div className="flex items-center gap-2 font-mono text-[10.5px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
+        {/* Console Header Bar — ONE SIMULATED DEMO badge, mono >= 12px */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">
+          <div className="flex items-center gap-2 font-mono text-xs font-medium tracking-wider uppercase text-[var(--text-secondary)]">
             <Cpu className="size-3.5 text-[var(--accent-primary)]" />
             <span>PROMPT-TO-ROUTE PREVIEW</span>
           </div>
           <span
             data-testid="simulated-demo-badge"
-            className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase text-[var(--accent-text)]"
+            className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-xs font-semibold tracking-wider uppercase text-[var(--accent-text)]"
           >
             <span
               aria-hidden="true"
@@ -259,35 +390,55 @@ export function ShowcaseHeroDemo() {
             e.preventDefault();
             handleRunSimulation();
           }}
-          className="border-b border-[var(--border-hairline)] p-3 sm:p-4"
+          className="border-b border-[var(--border-hairline)] p-4 sm:p-5"
         >
           <label htmlFor="showcase-route-input" className="sr-only">
             Enter a prompt to preview Looma routing
           </label>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              id="showcase-route-input"
-              type="text"
-              maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              title={prompt}
-              placeholder="Ask anything to preview how Looma routes models..."
-              className="h-10 w-full min-w-0 overflow-hidden text-ellipsis rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] pr-3.5 pl-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none sm:flex-1"
-            />
+          <div
+            ref={inputWrapRef}
+            className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
+          >
+            <div className="relative flex w-full min-w-0 items-center sm:flex-1">
+              <input
+                id="showcase-route-input"
+                type="text"
+                maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
+                value={displayedInput}
+                onFocus={() => setUserEdited(true)}
+                onChange={(e) => {
+                  setUserEdited(true);
+                  setPrompt(e.target.value);
+                }}
+                title={prompt}
+                placeholder="Ask anything to preview how Looma routes models..."
+                className={cn(
+                  'h-11 w-full min-w-0 overflow-hidden text-ellipsis rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] pr-7 pl-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none',
+                  isTyping
+                    ? 'border-[var(--accent-primary)]'
+                    : 'border-[var(--border-hairline)]'
+                )}
+              />
+              {isTyping && (
+                <span
+                  aria-hidden="true"
+                  className="loom-caret pointer-events-none absolute right-2.5 h-4 w-[2px] rounded-full bg-[var(--accent-primary)]"
+                />
+              )}
+            </div>
             <button
               type="submit"
-              className="loom-btn inline-flex h-10 shrink-0 items-center justify-center gap-1.5 bg-[var(--accent-fill-strong)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
+              className="loom-btn inline-flex h-11 shrink-0 items-center justify-center gap-1.5 bg-[var(--accent-fill-strong)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
             >
               <span>Preview Route</span>
               <CornerDownLeft className="size-3.5" />
             </button>
           </div>
 
-          {/* 3 Suggestion Chips */}
+          {/* 3 Suggestion Chips (trigger weave pulse on click) */}
           <div
             aria-label="Prompt suggestions"
-            className="mt-3 flex flex-wrap items-center gap-1.5"
+            className="mt-3 flex flex-wrap items-center gap-2"
           >
             {SUGGESTION_CHIPS.map((chip) => {
               const selected = activePrompt === chip.prompt;
@@ -297,7 +448,7 @@ export function ShowcaseHeroDemo() {
                   type="button"
                   onClick={() => handleRunSimulation(chip.prompt)}
                   className={cn(
-                    'inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    'inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-medium transition-colors',
                     selected
                       ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
@@ -311,31 +462,72 @@ export function ShowcaseHeroDemo() {
           </div>
         </form>
 
-        {/* Route Decision & Pre-Tokenized Stream Preview */}
-        <div className="space-y-3 bg-[var(--bg-surface)] p-3.5 sm:p-4">
-          <div className="grid items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.55fr)_minmax(0,1fr)]">
-            <div className="flex h-full flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                1 · Intent &amp; Surface
+        {/* Sequential Route Chips (Intent -> Models -> Policy) + Two Offset Parallel Streaming Lanes */}
+        <div className="space-y-4 bg-[var(--bg-surface)] p-4 sm:p-5">
+          <div
+            ref={routeNodesRef}
+            className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)]"
+          >
+            {/* Chip 1: Intent */}
+            <div
+              data-testid="hero-chip-intent"
+              data-lit={intentLit ? 'true' : 'false'}
+              className={cn(
+                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
+                intentLit
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
+            >
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>1 · Intent</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full transition-colors',
+                    intentLit
+                      ? 'bg-[var(--accent-primary)]'
+                      : 'bg-[var(--border-strong)]'
+                  )}
+                />
               </div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <div className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
                 {routeResult.modeParam === 'compare' ? (
-                  <Columns2 className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <Columns2 className="size-4 shrink-0 text-[var(--accent-primary)]" />
                 ) : routeResult.openCanvas ? (
-                  <PanelRight className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <PanelRight className="size-4 shrink-0 text-[var(--accent-primary)]" />
                 ) : (
-                  <Zap className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <Zap className="size-4 shrink-0 text-[var(--accent-primary)]" />
                 )}
                 <span>{routeResult.surface}</span>
               </div>
-              <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)]">
+              <div className="mt-1 font-mono text-xs text-[var(--text-secondary)]">
                 {routeResult.intent}
               </div>
             </div>
 
-            <div className="flex h-full flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                2 · Target Model{routeResult.targetModels.length > 1 ? 's' : ''}
+            {/* Chip 2: Models */}
+            <div
+              data-testid="hero-chip-models"
+              data-lit={modelsLit ? 'true' : 'false'}
+              className={cn(
+                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
+                modelsLit
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
+            >
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>2 · Models</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full transition-colors',
+                    modelsLit
+                      ? 'bg-[var(--accent-primary)]'
+                      : 'bg-[var(--border-strong)]'
+                  )}
+                />
               </div>
               <div
                 title={modelsLabel}
@@ -345,80 +537,137 @@ export function ShowcaseHeroDemo() {
               </div>
               <div
                 title={`fallback: ${routeResult.fallbackChain}`}
-                className="mt-1 break-words font-mono text-[10px] leading-snug text-[var(--text-muted)]"
+                className="mt-1 break-words font-mono text-xs leading-snug text-[var(--text-muted)]"
               >
                 fallback: {routeResult.fallbackChain}
               </div>
             </div>
 
-            <div className="flex h-full flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                3 · Route Telemetry
+            {/* Chip 3: Policy */}
+            <div
+              data-testid="hero-chip-policy"
+              data-lit={policyLit ? 'true' : 'false'}
+              className={cn(
+                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
+                policyLit
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
+            >
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>3 · Policy</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full transition-colors',
+                    policyLit
+                      ? 'bg-[var(--accent-primary)]'
+                      : 'bg-[var(--border-strong)]'
+                  )}
+                />
               </div>
-              <div
-                data-testid="simulated-telemetry-latency"
-                className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]"
-              >
-                {simLatencyNow}ms
+              <div className="mt-1.5 flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
+                <Shield className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                <span>{routeResult.policy}</span>
               </div>
               <div
                 data-testid="simulated-telemetry-tokens"
-                className="mt-1 flex flex-wrap items-center gap-x-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]"
+                className="mt-1 flex flex-wrap items-center gap-x-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]"
               >
-                <span className="whitespace-nowrap">~{simTokensNow} tok</span>
+                <span className="whitespace-nowrap">~{totalTokensNow} tok</span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">0 billed</span>
               </div>
             </div>
           </div>
 
-          {/* Stream Output Box */}
-          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-              <span>STREAM PREVIEW</span>
-              <span
-                data-testid="simulated-stream-status"
-                className="tabular-nums"
-              >
-                {isComplete ? 'COMPLETE' : 'STREAMING…'}
-              </span>
+          {/* Static screen-reader summary */}
+          <p className="sr-only">{fullSrSummary}</p>
+
+          {/* Two Parallel Lanes Streaming with Offset Timing & Ticking Tabular-Nums */}
+          <div
+            aria-live="off"
+            aria-hidden="true"
+            data-testid="simulated-stream-output"
+            className="grid gap-3 md:grid-cols-2"
+          >
+            {/* Lane A */}
+            <div className="flex min-h-[126px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {routeResult.laneA.label} · {routeResult.laneA.model}
+                </span>
+                <span
+                  data-testid="simulated-telemetry-latency"
+                  className="tabular-nums text-[var(--text-secondary)]"
+                >
+                  {laneALatencyNow}ms · ~{laneATokensNow} tok
+                </span>
+              </div>
+              <p className="flex-1 text-sm leading-[1.58] text-[var(--text-secondary)]">
+                {laneASegments.length > 0 ? (
+                  <>
+                    <TokenizedSegments segments={laneASegments} />
+                    {laneARatio < 1 && (
+                      <span className="ml-0.5 inline-block h-3.5 w-1.5 align-middle bg-[var(--accent-primary)]" />
+                    )}
+                  </>
+                ) : (
+                  <span className="block pt-4">
+                    <span className="block h-px w-full bg-[var(--border-hairline)]" />
+                  </span>
+                )}
+              </p>
             </div>
 
-            {/* Static screen-reader text alternative */}
-            <p className="sr-only">
-              Route preview for {routeResult.surface} using {modelsLabel}:{' '}
-              {fullPlainText}
-            </p>
-
-            <p
-              aria-live="off"
-              aria-hidden="true"
-              data-testid="simulated-stream-output"
-              className="min-h-[64px] text-xs leading-relaxed text-[var(--text-secondary)] sm:text-[13px]"
-            >
-              <TokenizedSegments segments={visibleSegments} />
-              {!isComplete && (
-                <span
-                  aria-hidden="true"
-                  className="ml-0.5 inline-block h-3.5 w-1.5 align-middle bg-[var(--accent-primary)]"
-                />
-              )}
-            </p>
+            {/* Lane B (Offset Start) */}
+            <div className="flex min-h-[126px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {routeResult.laneB.label} · {routeResult.laneB.model}
+                </span>
+                <span className="tabular-nums text-[var(--text-secondary)]">
+                  {laneBLatencyNow}ms · ~{laneBTokensNow} tok
+                </span>
+              </div>
+              <p className="flex-1 text-sm leading-[1.58] text-[var(--text-secondary)]">
+                {laneBSegments.length > 0 ? (
+                  <>
+                    <TokenizedSegments segments={laneBSegments} />
+                    {laneBRatio < 1 && (
+                      <span className="ml-0.5 inline-block h-3.5 w-1.5 align-middle bg-[var(--accent-primary)]" />
+                    )}
+                  </>
+                ) : (
+                  <span className="block pt-4">
+                    <span className="block h-px w-full bg-[var(--border-hairline)]" />
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
 
-          {/* One Quiet Footer Note + Launch Link */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-              Local client preview — prefills the live console without sending.
+          {/* One Quiet Footer Note + Status + Launch Link (mono >= 12px) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-xs">
+            <span className="text-[var(--text-muted)]">
+              Local preview — prefills the live console without sending.
             </span>
-            <Link
-              href={workspaceHref}
-              data-testid="run-in-workspace-link"
-              className="inline-flex items-center gap-1 rounded-sm font-mono text-[11px] font-semibold text-[var(--accent-text)] hover:underline"
-            >
-              <span>Run prompt in Live Workspace</span>
-              <ArrowRight className="size-3" />
-            </Link>
+            <div className="flex items-center gap-3">
+              <span
+                data-testid="simulated-stream-status"
+                className="tabular-nums uppercase text-[var(--text-muted)]"
+              >
+                {isComplete ? 'COMPLETE' : 'STREAMING'}
+              </span>
+              <Link
+                href={workspaceHref}
+                data-testid="run-in-workspace-link"
+                className="inline-flex items-center gap-1 rounded-sm font-semibold text-[var(--accent-text)] hover:underline"
+              >
+                <span>Run prompt in Live Workspace</span>
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowDown, ArrowRight, Compass } from 'lucide-react';
+import { ArrowRight, Compass } from 'lucide-react';
 import { ContinueChip } from '@/components/showcase/ContinueChip';
 import { LiveConsolePreview } from '@/components/showcase/LiveConsolePreview';
 import { ShowcaseHeader } from '@/components/showcase/ShowcaseHeader';
@@ -11,6 +11,7 @@ import {
   IndexLabelDecode,
   ShowcaseInteractionRuntime,
 } from '@/components/showcase/ShowcaseSystemPrimitives';
+import { VerifiedProviderStrip } from '@/components/showcase/VerifiedProviderStrip';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
 
 export const metadata: Metadata = {
@@ -67,45 +68,45 @@ export default function ShowcasePage() {
         tabIndex={-1}
         className="relative z-10 flex flex-1 flex-col focus:outline-none"
       >
-        {/* 01 · HERO */}
+        {/* 01 · HERO (preview frame scaled & naturally cropped by 1440×900 fold, followed by Verified Provider Strip) */}
         <section
           aria-label="Hero"
-          className="mx-auto flex w-full max-w-[1160px] flex-col items-center px-4 pt-12 pb-12 text-center sm:px-6 sm:pt-18 sm:pb-20 lg:px-8 lg:pt-20"
+          className="mx-auto flex w-full max-w-[1160px] flex-col items-center px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20 sm:pb-24 lg:px-8 lg:pt-24"
         >
           <div
             data-readable="true"
             className="flex w-full max-w-4xl flex-col items-center"
           >
-            {/* Eyebrow (no static orange dot — mono index-label decode on first entry) */}
-            <div className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 sm:px-3.5">
+            {/* Eyebrow (mono index-label decode, no static orange dot) */}
+            <div className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5">
               <IndexLabelDecode
                 text="LOOMA · MULTI-MODEL AI WORKSPACE & CONSOLE"
-                className="text-[9.5px] tracking-[0.1em] text-[var(--text-secondary)] sm:text-[11px] sm:tracking-[0.14em]"
+                className="text-[10.5px] tracking-[0.12em] text-[var(--text-secondary)] sm:text-xs sm:tracking-[0.14em]"
               />
             </div>
 
-            {/* Server-Rendered Display Headline with Line-Masked Reveal */}
-            <h1 className="mt-6 max-w-4xl text-[42px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[64px] lg:text-[76px]">
+            {/* Server-Rendered Display Headline with 700ms Line-Masked Reveal & Signal Vermilion Final Period */}
+            <h1 className="mt-6 max-w-4xl text-[44px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[66px] lg:text-[80px]">
               <span className="loom-line-mask">
                 <span className="loom-line-reveal">Every model.</span>
               </span>
               <span className="loom-line-mask">
                 <span className="loom-line-reveal loom-line-reveal-delay">
-                  One loom.
+                  One loom
+                  <span className="text-[var(--accent-primary)]">.</span>
                 </span>
               </span>
             </h1>
 
-            {/* Concise Balanced Tagline (62ch measure, 1.58 line-height) */}
-            <p className="mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[16.5px]">
-              Route prompts across live frontier models, compare answers side by
-              side, iterate in a sandboxed Living Canvas, and generate media in
-              Studio, with your own keys and per-token telemetry.
+            {/* Single Benefit-Driven Tagline (62ch measure, text-wrap: balance, no comma list) */}
+            <p className="mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[17px]">
+              Route every prompt to the right frontier model with full
+              side-by-side visibility and per-token control over your own keys.
             </p>
           </div>
 
-          {/* Primary CTA (magnetic <= 6px), Secondary CTA & Hero Preview anchor */}
-          <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row sm:flex-wrap">
+          {/* ONE Primary CTA (magnetic <= 6px) + ONE Quiet Ghost Secondary CTA */}
+          <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
             <Link
               href="/workspace"
               data-magnetic="true"
@@ -117,20 +118,11 @@ export default function ShowcasePage() {
 
             <Link
               href="/workspace?tour=1"
-              className="loom-btn loom-btn-secondary inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--text-primary)] sm:w-auto sm:max-w-none"
+              className="loom-btn inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 border border-transparent bg-transparent px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)] sm:w-auto sm:max-w-none"
             >
               <Compass className="size-4 text-[var(--accent-primary)]" />
               <span>5-Step Feature Tour</span>
             </Link>
-
-            <a
-              href="#live-console-preview"
-              data-testid="hero-jump-to-console"
-              className="loom-btn inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 py-2 font-mono text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              <span>Preview Console</span>
-              <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
-            </a>
           </div>
 
           {/* Returning Signed-In Quiet Single-Line Continue Link (below CTA row, never auto-skips /) */}
@@ -138,8 +130,11 @@ export default function ShowcasePage() {
             <ContinueChip />
           </Suspense>
 
-          {/* Interactive Prompt-to-Route Demo (SIMULATED DEMO) */}
+          {/* Interactive Prompt-to-Route Preview Frame (fold-cropped to invite scrolling) */}
           <ShowcaseHeroDemo />
+
+          {/* Verified Provider Strip — 1px hairline band derived from MODEL_CATALOG */}
+          <VerifiedProviderStrip />
         </section>
 
         {/* Stage B Continuous Scroll Narrative (02 ROUTE -> 06 CONTROL) */}
