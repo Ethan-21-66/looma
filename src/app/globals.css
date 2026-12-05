@@ -59,20 +59,47 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* ============================================================================
+   LOOMA DESIGN & MOTION SYSTEM TOKENS (SINGLE SOURCE OF TRUTH)
+   - Themes: Warm Studio Paper (:root) & Obsidian Studio (.dark)
+   - Surface depths: --surface-0 (canvas), --surface-1 (card), --surface-2 (well)
+   - Hairlines: 1px low-alpha rules (--border-hairline, --border-strong)
+   - Radii: two radii (--radius-control: 8px, --radius-panel: 12px)
+   - Grid & Rhythm: 8px unit, 1160px container, 96 / 128 / 160px vertical rhythm
+   - Typography: 62ch body measure, 1.58 body line-height, tabular-nums metrics
+   - Motion: 120 / 240 / 480 / 800ms + enter / exit / spring curves
+   ============================================================================ */
+
 /* Light Mode — "Warm Studio Paper" */
 :root {
-  --bg-canvas: #F6F5F0;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #EFECE6;
+  /* 3 Surface Depths */
+  --surface-0: #F6F5F0;
+  --surface-1: #FFFFFF;
+  --surface-2: #EFECE6;
+  --bg-canvas: var(--surface-0);
+  --bg-surface: var(--surface-1);
+  --bg-subtle: var(--surface-2);
+
+  /* 1px Low-Alpha Hairlines */
   --border-hairline: rgba(20, 20, 19, 0.14);
   --border-strong: rgba(20, 20, 19, 0.28);
+  --border-hover: rgba(20, 20, 19, 0.42);
+  --rim-highlight: rgba(224, 68, 34, 0.58);
+
+  /* Typography & Ink */
   --text-primary: #141413;
   --text-secondary: #43423E;
   --text-muted: #56544E;
+  --measure-body: 62ch;
+  --leading-body: 1.58;
+  --tracking-display: -0.035em;
+  --tracking-heading: -0.03em;
+
+  /* Signal Vermilion Accent & WCAG AA Text/Fill Tokens */
   --accent-primary: #E04422;
   --accent-primary-hover: #C83818;
-  /* Documented WCAG AA accessible accent text & strong button fill on Warm Paper:
-     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #C2371A on #EFECE6 = 4.61:1;
+  /* WCAG AA accessible accent text & strong button fill on Warm Paper:
+     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #C2371A on #EFECE6 = 4.62:1;
      #FFFFFF on #C2371A = 5.45:1. (#E04422 with #FFFFFF is 4.18:1 — large/bold only.) */
   --accent-text: #C2371A;
   --accent-text-hover: #A92E14;
@@ -80,6 +107,15 @@
   --accent-fill-strong-hover: #A92E14;
   --accent-ink: #FFFFFF;
   --status-live: #15803D;
+
+  /* Two Radii + 8px Grid + Shared Container + Vertical Rhythm Scale */
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --space-unit: 8px;
+  --container-max: 1160px;
+  --rhythm-tight: 96px;
+  --rhythm-base: 128px;
+  --rhythm-wide: 160px;
 
   /* Shared Motion Tokens (defined once) */
   --dur-fast: 120ms;
@@ -137,14 +173,26 @@
 
 /* Dark Mode — "Obsidian Studio" */
 .dark {
-  --bg-canvas: #0A0B0D;
-  --bg-surface: #111317;
-  --bg-subtle: #181B20;
+  /* 3 Surface Depths */
+  --surface-0: #0A0B0D;
+  --surface-1: #111317;
+  --surface-2: #181B20;
+  --bg-canvas: var(--surface-0);
+  --bg-surface: var(--surface-1);
+  --bg-subtle: var(--surface-2);
+
+  /* 1px Low-Alpha Hairlines */
   --border-hairline: rgba(243, 242, 238, 0.1);
   --border-strong: rgba(243, 242, 238, 0.2);
+  --border-hover: rgba(243, 242, 238, 0.36);
+  --rim-highlight: rgba(255, 86, 48, 0.72);
+
+  /* Typography & Ink */
   --text-primary: #F3F2EE;
   --text-secondary: #C6C4BC;
   --text-muted: #9E9C94;
+
+  /* Signal Vermilion Accent */
   --accent-primary: #FF5630;
   --accent-primary-hover: #FF6E4D;
   --accent-text: #FF5630;
@@ -226,7 +274,7 @@
 
 @keyframes loom-line-reveal {
   0% {
-    transform: translate3d(0, 108%, 0);
+    transform: translate3d(0, 100%, 0);
     opacity: 0;
   }
   100% {
@@ -247,7 +295,150 @@
 }
 
 .loom-line-reveal-delay {
-  animation-delay: 95ms;
+  animation-delay: 96ms;
+}
+
+/* 1px Divider Draw-In (scaleX 0 -> 1 over --dur-slow) */
+.loom-divider {
+  display: block;
+  height: 1px;
+  width: 100%;
+  background-color: var(--border-hairline);
+  transform-origin: left center;
+  transform: scaleX(1);
+  transition: transform var(--dur-slow) var(--ease-enter);
+}
+
+.loom-divider[data-reveal-state="pending"] {
+  transform: scaleX(0);
+}
+
+/* Once-Only Scroll Reveal (opacity + translateY <= 16px, 48ms stagger, max 6 items) */
+.loom-reveal {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity var(--dur-slow) var(--ease-enter) var(--reveal-delay, 0ms),
+    transform var(--dur-slow) var(--ease-enter) var(--reveal-delay, 0ms);
+}
+
+.loom-reveal[data-reveal-state="pending"] {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+}
+
+/* Fine-Pointer Interaction Primitives: Buttons & Cards */
+.loom-btn {
+  position: relative;
+  border-radius: var(--radius-control);
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    border-color var(--dur-fast) var(--ease-enter),
+    background-color var(--dur-fast) var(--ease-enter),
+    color var(--dur-fast) var(--ease-enter);
+}
+
+.loom-btn-arrow {
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+
+.loom-btn:active {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0) scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .loom-btn:hover {
+    transform: translate3d(var(--mag-x, 0px), calc(var(--mag-y, 0px) - 1px), 0);
+  }
+
+  .loom-btn-secondary:hover {
+    border-color: var(--border-hover);
+  }
+
+  .loom-btn:hover .loom-btn-arrow {
+    transform: translate3d(3px, 0, 0);
+  }
+
+  .loom-btn:active {
+    transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0) scale(0.98);
+  }
+}
+
+/* Magnetic primary CTA (clamped <= 6px on shared rAF loop) */
+.loom-btn-magnetic {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+}
+
+/* Card 1px Hairline Border-Rim Illumination (--mx / --my, crisp 1px rim only, max 2px lift, no scale/blobs) */
+.loom-card-rim {
+  position: relative;
+  border-radius: var(--radius-panel);
+  transition:
+    transform var(--dur-base) var(--ease-enter),
+    border-color var(--dur-base) var(--ease-enter);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .loom-card-rim::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: var(--rim-active, 0);
+    transition: opacity var(--dur-fast) var(--ease-enter);
+    background: radial-gradient(
+      220px circle at var(--mx, 50%) var(--my, 50%),
+      var(--rim-highlight),
+      transparent 70%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+
+  .loom-card-rim:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+/* Deliberate Vertical Rhythm Scale (96 / 128 / 160px on desktop) */
+.loom-rhythm-tight {
+  padding-top: 56px;
+  padding-bottom: 56px;
+}
+
+.loom-rhythm-base {
+  padding-top: 72px;
+  padding-bottom: 72px;
+}
+
+.loom-rhythm-wide {
+  padding-top: 88px;
+  padding-bottom: 88px;
+}
+
+@media (min-width: 1024px) {
+  .loom-rhythm-tight {
+    padding-top: var(--rhythm-tight);
+    padding-bottom: var(--rhythm-tight);
+  }
+
+  .loom-rhythm-base {
+    padding-top: var(--rhythm-base);
+    padding-bottom: var(--rhythm-base);
+  }
+
+  .loom-rhythm-wide {
+    padding-top: var(--rhythm-wide);
+    padding-bottom: var(--rhythm-wide);
+  }
 }
 
 @keyframes loom-caret-blink {
@@ -376,7 +567,10 @@ html.theme-crossfade [data-theme-surface] {
   .studio-sweep-b,
   .studio-voice-bar,
   .loom-line-reveal,
-  .loom-scroll-reveal {
+  .loom-scroll-reveal,
+  .loom-reveal,
+  .loom-divider,
+  .loom-caret {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
