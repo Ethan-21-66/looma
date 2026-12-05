@@ -1,0 +1,487 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Columns2,
+  Eye,
+  EyeOff,
+  GitCompareArrows,
+  RotateCcw,
+  Scale,
+} from 'lucide-react';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
+import { TokenizedSegments } from '@/components/showcase/TokenizedStreamView';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
+import {
+  countSegmentsChars,
+  sliceStreamSegments,
+  type StreamSegment,
+} from '@/lib/showcase/stream-tokens';
+import { cn } from '@/lib/utils';
+
+const COMPARE_STREAM_MS = 3400;
+
+const LANE_A_SEGMENTS: readonly StreamSegment[] = [
+  { text: 'Enforces ', style: 'plain' },
+  { text: 'bounded channel backpressure', style: 'bold' },
+  { text: ' per tenant stream with ', style: 'plain' },
+  { text: 'MAX_STREAMS = 2', style: 'code' },
+  {
+    text: ' leases and deterministic cleanup inside ',
+    style: 'plain',
+  },
+  { text: 'cancel()', style: 'code' },
+  {
+    text: '. Tail latency stays flat under slow clients.',
+    style: 'plain',
+  },
+];
+
+const LANE_B_SEGMENTS: readonly StreamSegment[] = [
+  { text: 'Combines ', style: 'plain' },
+  { text: 'token-bucket edge admission', style: 'bold' },
+  { text: ' with deterministic ', style: 'plain' },
+  { text: '429 + Retry-After', style: 'code' },
+  { text: ' rejection and ', style: 'plain' },
+  { text: '15s', style: 'code' },
+  {
+    text: ' SSE keep-alive pings to absorb burst traffic cleanly.',
+    style: 'plain',
+  },
+];
+
+const LANE_A_DIFF = 'Bounded in-flight memory + cancel() lease release';
+const LANE_B_DIFF = 'Burst smoothing + deterministic edge 429 Retry-After';
+
+export function CompareSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [progress, setProgress] = useState(1);
+  const [runId, setRunId] = useState(0);
+
+  const [blindMode, setBlindMode] = useState(true);
+  const [revealed, setRevealed] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
+  const [showJudge, setShowJudge] = useState(true);
+  const [vote, setVote] = useState<'A' | 'B' | null>(null);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') {
+      const id = window.setTimeout(() => setHasEntered(true), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!hasEntered) return;
+    if (isStaticMotionPreferred()) {
+      const id = window.setTimeout(() => setProgress(1), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    let cancelled = false;
+    const start = performance.now();
+    const initId = window.setTimeout(() => {
+      if (!cancelled) setProgress(0);
+    }, 0);
+
+    let unsub: (() => void) | null = null;
+    unsub = subscribeRaf((now) => {
+      if (cancelled) return;
+      const next = Math.min(1, (now - start) / COMPARE_STREAM_MS);
+      setProgress(next);
+      if (next >= 1) {
+        unsub?.();
+        unsub = null;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initId);
+      unsub?.();
+    };
+  }, [hasEntered, runId]);
+
+  // Distinct realistic token rates: Lane A (94 tok/s) finishes faster than Lane B (68 tok/s)
+  const laneARatio = Math.min(1, progress * 1.24);
+  const laneBRatio = Math.min(1, Math.max(0, (progress - 0.06) * 1.06));
+
+  const laneAVisible = useMemo(() => {
+    const total = countSegmentsChars(LANE_A_SEGMENTS);
+    return sliceStreamSegments(
+      LANE_A_SEGMENTS,
+      Math.max(1, Math.round(total * laneARatio))
+    );
+  }, [laneARatio]);
+
+  const laneBVisible = useMemo(() => {
+    const total = countSegmentsChars(LANE_B_SEGMENTS);
+    return sliceStreamSegments(
+      LANE_B_SEGMENTS,
+      Math.max(1, Math.round(total * laneBRatio))
+    );
+  }, [laneBRatio]);
+
+  const isMasked = blindMode && !revealed;
+  const judgeScoresVisible = showJudge && (!blindMode || revealed);
+
+  const handleToggleBlind = () => {
+    setBlindMode((prev) => {
+      const next = !prev;
+      if (next) setRevealed(false);
+      return next;
+    });
+  };
+
+  const handleRevealToggle = () => {
+    setRevealed((prev) => !prev);
+  };
+
+  const handleReplay = () => {
+    setVote(null);
+    setRevealed(false);
+    setBlindMode(true);
+    setRunId((r) => r + 1);
+  };
+
+  return (
+    <>
+      <LoomDivider />
+      <section
+        ref={sectionRef}
+        id="compare"
+        aria-labelledby="section-compare-heading"
+        className="loom-rhythm-tight scroll-mt-20"
+      >
+        {/* Centered Editorial Header */}
+        <div
+          data-readable="true"
+          data-loom-reveal="true"
+          className="loom-reveal mx-auto flex max-w-2xl flex-col items-center text-center"
+        >
+          <IndexLabelDecode text="03 · COMPARE" />
+          <h2
+            id="section-compare-heading"
+            className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+          >
+            Compare models side by side without brand bias.
+          </h2>
+          <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+            Stream up to four models in parallel inside Split Arena, mask
+            identities for Blind A/B/C/D voting, wipe in line-by-line diffs, and
+            score answers with an AI Judge.
+          </p>
+        </div>
+
+        {/* Full-Span Wide Split Arena */}
+        <div
+          data-weave-anchor="compare"
+          data-rim-card="true"
+          data-loom-reveal="true"
+          style={{ ['--reveal-delay' as string]: '56ms' }}
+          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+        >
+          {/* Arena Header & Controls */}
+          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
+              <Columns2 className="size-4 shrink-0 text-[var(--accent-primary)]" />
+              <span
+                key={isMasked ? 'masked-hdr' : 'revealed-hdr'}
+                data-testid="compare-section-header"
+                className={cn(
+                  'font-semibold text-[var(--text-primary)]',
+                  !isMasked && 'loom-clip-wipe'
+                )}
+              >
+                {isMasked
+                  ? 'Blind Arena · 2 Masked Lanes (up to 4)'
+                  : 'Split Arena · gemini-4-hydrogen × openai/gpt-oss-120b'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleBlind}
+                aria-pressed={blindMode}
+                data-testid="compare-toggle-blind"
+                className={cn(
+                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  blindMode
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                )}
+              >
+                <EyeOff className="size-3.5 text-[var(--accent-primary)]" />
+                <span>Blind Mode</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDiff((d) => !d)}
+                aria-pressed={showDiff}
+                data-testid="compare-toggle-diff"
+                className={cn(
+                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  showDiff
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                )}
+              >
+                <GitCompareArrows className="size-3.5 text-[var(--accent-primary)]" />
+                <span>Diff</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowJudge((j) => !j)}
+                aria-pressed={showJudge}
+                data-testid="compare-toggle-judge"
+                className={cn(
+                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  showJudge
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                )}
+              >
+                <Scale className="size-3.5 text-[var(--accent-primary)]" />
+                <span>AI Judge</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleReplay}
+                aria-label="Replay split arena stream"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <RotateCcw className="size-3.5" />
+                <span className="hidden sm:inline">Replay</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Two Parallel Lanes */}
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {/* Lane A */}
+            <div
+              className={cn(
+                'flex flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                vote === 'A'
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 font-mono text-xs">
+                  <span
+                    key={isMasked ? 'a-masked' : 'a-revealed'}
+                    className={cn(
+                      'font-semibold text-[var(--text-primary)]',
+                      !isMasked && 'loom-clip-wipe'
+                    )}
+                  >
+                    {isMasked ? 'Model A · Masked' : 'gemini-4-hydrogen'}
+                  </span>
+                  <span className="tabular-nums text-[var(--text-secondary)]">
+                    {(1.1 * Math.min(1, laneARatio)).toFixed(1)}s · 94 tok/s
+                  </span>
+                </div>
+
+                <p className="mt-3 min-h-[78px] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+                  <TokenizedSegments segments={laneAVisible} />
+                </p>
+
+                {showDiff && (
+                  <div
+                    data-testid="compare-diff-a"
+                    className="loom-clip-wipe mt-3 rounded border-l-2 border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                  >
+                    + {LANE_A_DIFF}
+                  </div>
+                )}
+              </div>
+
+              {/* AI Judge Score Bar A (animates in on reveal) */}
+              {judgeScoresVisible && (
+                <div
+                  data-testid="compare-judge-a"
+                  className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
+                >
+                  <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                    <span>AI Judge · Architecture &amp; Clarity</span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      9.4 / 10
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                    <div
+                      className="loom-clip-wipe h-full bg-[var(--accent-fill-strong)]"
+                      style={{ width: '94%' }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Lane B */}
+            <div
+              className={cn(
+                'flex flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                vote === 'B'
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 font-mono text-xs">
+                  <span
+                    key={isMasked ? 'b-masked' : 'b-revealed'}
+                    className={cn(
+                      'font-semibold text-[var(--text-primary)]',
+                      !isMasked && 'loom-clip-wipe'
+                    )}
+                  >
+                    {isMasked ? 'Model B · Masked' : 'openai/gpt-oss-120b'}
+                  </span>
+                  <span className="tabular-nums text-[var(--text-secondary)]">
+                    {(1.6 * Math.min(1, laneBRatio)).toFixed(1)}s · 68 tok/s
+                  </span>
+                </div>
+
+                <p className="mt-3 min-h-[78px] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+                  <TokenizedSegments segments={laneBVisible} />
+                </p>
+
+                {showDiff && (
+                  <div
+                    data-testid="compare-diff-b"
+                    className="loom-clip-wipe mt-3 rounded border-l-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                  >
+                    + {LANE_B_DIFF}
+                  </div>
+                )}
+              </div>
+
+              {/* AI Judge Score Bar B (animates in on reveal) */}
+              {judgeScoresVisible && (
+                <div
+                  data-testid="compare-judge-b"
+                  className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
+                >
+                  <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                    <span>AI Judge · Burst &amp; Resilience</span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      9.1 / 10
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                    <div
+                      className="loom-clip-wipe h-full bg-[var(--text-primary)]"
+                      style={{ width: '91%' }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Vote + Reveal Action Row */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVote('A')}
+                aria-pressed={vote === 'A'}
+                data-testid="section-compare-vote-a"
+                className={cn(
+                  'loom-btn inline-flex min-h-[38px] items-center gap-1.5 border px-3.5 font-mono text-xs font-semibold',
+                  vote === 'A'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                )}
+              >
+                {vote === 'A' && (
+                  <Check className="size-3.5 text-[var(--accent-text)]" />
+                )}
+                <span>Vote A</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVote('B')}
+                aria-pressed={vote === 'B'}
+                data-testid="section-compare-vote-b"
+                className={cn(
+                  'loom-btn inline-flex min-h-[38px] items-center gap-1.5 border px-3.5 font-mono text-xs font-semibold',
+                  vote === 'B'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                )}
+              >
+                {vote === 'B' && (
+                  <Check className="size-3.5 text-[var(--accent-text)]" />
+                )}
+                <span>Vote B</span>
+              </button>
+
+              {vote && (
+                <span
+                  data-testid="compare-vote-confirmation"
+                  className="font-mono text-xs font-medium text-[var(--status-live)]"
+                >
+                  Vote recorded for Lane {vote}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleRevealToggle}
+                data-testid="section-compare-reveal"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--accent-primary)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {isMasked ? (
+                  <>
+                    <Eye className="size-3.5 text-[var(--accent-text)]" />
+                    <span>Reveal Models</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="size-3.5 text-[var(--accent-text)]" />
+                    <span>Mask Identities</span>
+                  </>
+                )}
+              </button>
+
+              <span className="font-mono text-xs text-[var(--text-muted)]">
+                Simulated demo — no network, no keys
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

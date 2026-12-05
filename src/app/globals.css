@@ -315,6 +315,88 @@
   animation-delay: var(--sheet-delay, 0ms);
 }
 
+/* Stage 4 Micro-Utilities (transform, opacity, clip-path, stroke only — Safari safe) */
+@keyframes loom-bar-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+.loom-bar-shimmer {
+  animation: loom-bar-shimmer 1.15s var(--ease-enter) infinite;
+}
+
+@keyframes loom-once-pulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.loom-once-pulse {
+  animation: loom-once-pulse 640ms var(--ease-enter) 1 both;
+}
+
+@keyframes loom-clip-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.35;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+.loom-clip-wipe {
+  animation: loom-clip-wipe 480ms var(--ease-enter) both;
+}
+
+@keyframes loom-edge-pulse {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.95;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.35;
+  }
+}
+
+.loom-edge-pulse {
+  transform-origin: left center;
+  animation: loom-edge-pulse 520ms var(--ease-enter) both;
+}
+
+@keyframes loom-thread-draw {
+  from {
+    stroke-dashoffset: 180;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.loom-thread-draw {
+  stroke-dasharray: 180;
+  animation: loom-thread-draw 460ms var(--ease-enter) both;
+}
+
 /* 1px Divider Draw-In (scaleX 0 -> 1 over --dur-slow) */
 .loom-divider {
   display: block;
@@ -593,10 +675,16 @@ html.theme-crossfade [data-theme-surface] {
   .loom-scroll-reveal,
   .loom-reveal,
   .loom-divider,
-  .loom-caret {
+  .loom-caret,
+  .loom-bar-shimmer,
+  .loom-once-pulse,
+  .loom-clip-wipe,
+  .loom-edge-pulse,
+  .loom-thread-draw {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
+    clip-path: none !important;
   }
 
   *,

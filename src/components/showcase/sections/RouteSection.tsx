@@ -1,0 +1,429 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Cpu,
+  RotateCcw,
+  Route,
+  Shield,
+  Sparkles,
+} from 'lucide-react';
+import {
+  IndexLabelDecode,
+  LoomDivider,
+} from '@/components/showcase/ShowcaseSystemPrimitives';
+import { isStaticMotionPreferred } from '@/lib/showcase/raf-scheduler';
+import { cn } from '@/lib/utils';
+
+type RoutingPolicyKey = 'balanced' | 'fastest' | 'cheapest' | 'privacy';
+
+interface PolicyRouteSpec {
+  id: RoutingPolicyKey;
+  label: string;
+  intent: string;
+  primaryModel: string;
+  fallbackModel: string;
+  gateNote: string;
+  latencyMs: number;
+}
+
+const POLICY_ROUTES: readonly PolicyRouteSpec[] = [
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    intent: 'Architecture & Code',
+    primaryModel: 'gemini-4-hydrogen',
+    fallbackModel: 'openai/gpt-oss-120b',
+    gateNote: 'Quality + latency equilibrium',
+    latencyMs: 38,
+  },
+  {
+    id: 'fastest',
+    label: 'Fastest',
+    intent: 'Rapid Synthesis',
+    primaryModel: 'gemini-3.5-flash',
+    fallbackModel: 'openai/gpt-oss-20b',
+    gateNote: 'Lowest time-to-first-token',
+    latencyMs: 22,
+  },
+  {
+    id: 'cheapest',
+    label: 'Cheapest',
+    intent: 'High-Volume Triage',
+    primaryModel: 'gemini-3.5-flash-lite',
+    fallbackModel: 'allam-2-7b',
+    gateNote: 'Lowest $/1M input + output',
+    latencyMs: 19,
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy-First',
+    intent: 'Zero-History Audit',
+    primaryModel: 'command-a-03-2025',
+    fallbackModel: 'gemini-4-hydrogen',
+    gateNote: 'No thread retention + BYOK',
+    latencyMs: 41,
+  },
+] as const;
+
+type FailoverPhase = 'nominal' | 'fault' | 'rerouted';
+
+export function RouteSection() {
+  const [policyIdx, setPolicyIdx] = useState(0);
+  const [edgePulseKey, setEdgePulseKey] = useState(0);
+  const [failoverPhase, setFailoverPhase] = useState<FailoverPhase>('nominal');
+  const timerRef = useRef<number | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const activePolicy = POLICY_ROUTES[policyIdx] ?? POLICY_ROUTES[0];
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const selectPolicy = useCallback((idx: number) => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPolicyIdx(idx);
+    setFailoverPhase('nominal');
+    setEdgePulseKey((k) => k + 1);
+  }, []);
+
+  const handleSimulateFailover = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    if (failoverPhase === 'rerouted') {
+      setFailoverPhase('nominal');
+      setEdgePulseKey((k) => k + 1);
+      return;
+    }
+
+    if (isStaticMotionPreferred()) {
+      setFailoverPhase('rerouted');
+      return;
+    }
+
+    setFailoverPhase('fault');
+    timerRef.current = window.setTimeout(() => {
+      setFailoverPhase('rerouted');
+      setEdgePulseKey((k) => k + 1);
+      timerRef.current = null;
+    }, 600);
+  }, [failoverPhase]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = (idx + 1) % POLICY_ROUTES.length;
+      selectPolicy(next);
+      tabRefs.current[next]?.focus();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = (idx - 1 + POLICY_ROUTES.length) % POLICY_ROUTES.length;
+      selectPolicy(prev);
+      tabRefs.current[prev]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      selectPolicy(0);
+      tabRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const last = POLICY_ROUTES.length - 1;
+      selectPolicy(last);
+      tabRefs.current[last]?.focus();
+    }
+  };
+
+  return (
+    <>
+      <LoomDivider />
+      <section
+        id="route"
+        aria-labelledby="section-route-heading"
+        className="loom-rhythm-base scroll-mt-20"
+      >
+        {/* Split Header Above Wide Horizontal Pipeline Rail */}
+        <div
+          data-readable="true"
+          data-loom-reveal="true"
+          className="loom-reveal grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12"
+        >
+          <div>
+            <IndexLabelDecode text="02 · ROUTE" />
+            <h2
+              id="section-route-heading"
+              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            >
+              Every prompt finds its fastest, smartest path.
+            </h2>
+          </div>
+
+          <p className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+            Looma&apos;s orchestrator classifies intent inside a 2.5s timeout
+            with deterministic heuristic fallback, applies your Balanced,
+            Fastest, Cheapest, or Privacy-First policy, and fails over before
+            the first token on HTTP 429, 402, 5xx, or 12s stalls.
+          </p>
+        </div>
+
+        {/* Full-Width Horizontal Pipeline Card */}
+        <div
+          data-weave-anchor="route"
+          data-rim-card="true"
+          data-loom-reveal="true"
+          style={{ ['--reveal-delay' as string]: '56ms' }}
+          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+        >
+          {/* Control Bar: Policy Tabs + Simulate Failover Button */}
+          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
+            <div
+              role="tablist"
+              aria-label="Orchestrator routing policies"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {POLICY_ROUTES.map((item, idx) => {
+                const selected = idx === policyIdx;
+                return (
+                  <button
+                    key={item.id}
+                    ref={(el) => {
+                      tabRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => selectPolicy(idx)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    data-testid={`route-policy-${item.id}`}
+                    className={cn(
+                      'inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] border px-3 py-1 font-mono text-xs font-medium transition-colors',
+                      selected
+                        ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSimulateFailover}
+              data-testid="route-simulate-failover"
+              className={cn(
+                'loom-btn loom-btn-secondary inline-flex min-h-[38px] shrink-0 items-center justify-center gap-2 border px-3.5 font-mono text-xs font-semibold',
+                failoverPhase === 'fault'
+                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--accent-text)]'
+                  : failoverPhase === 'rerouted'
+                    ? 'border-[var(--status-live)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+              )}
+            >
+              {failoverPhase === 'rerouted' ? (
+                <>
+                  <RotateCcw className="size-3.5 text-[var(--accent-text)]" />
+                  <span>Reset Primary Path</span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="size-3.5 text-[var(--accent-primary)]" />
+                  <span>
+                    {failoverPhase === 'fault'
+                      ? 'Fault 429 — Rerouting…'
+                      : 'Simulate Failover'}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Horizontal Pipeline Rail: Prompt -> Classifier -> Policy Gate -> Active Model + Failover */}
+          <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
+            {/* Node 1: Prompt */}
+            <div className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>01 · Prompt</span>
+                <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
+              </div>
+              <p className="mt-2 text-[15px] font-medium leading-[1.45] text-[var(--text-primary)]">
+                &ldquo;Design a resilient multi-tenant SSE stream.&rdquo;
+              </p>
+              <div className="mt-1.5 font-mono text-xs text-[var(--text-muted)]">
+                Intent: {activePolicy.intent}
+              </div>
+            </div>
+
+            {/* Hairline Connector 1 */}
+            <div
+              aria-hidden="true"
+              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+            >
+              <span
+                key={`e1-${edgePulseKey}`}
+                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+              />
+            </div>
+
+            {/* Node 2: Classifier */}
+            <div className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>02 · Classifier</span>
+                <Cpu className="size-3.5 text-[var(--accent-primary)]" />
+              </div>
+              <div className="mt-2 font-mono text-xs font-semibold text-[var(--text-primary)]">
+                gemini-3.5-flash-lite
+              </div>
+              <div className="mt-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                2.5s cap · heuristic fallback
+              </div>
+            </div>
+
+            {/* Hairline Connector 2 */}
+            <div
+              aria-hidden="true"
+              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+            >
+              <span
+                key={`e2-${edgePulseKey}`}
+                style={{ animationDelay: '90ms' }}
+                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+              />
+            </div>
+
+            {/* Node 3: Policy Gate */}
+            <div className="rounded-[var(--radius-control)] border border-[var(--accent-primary)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>03 · Policy Gate</span>
+                <Shield className="size-3.5 text-[var(--accent-primary)]" />
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  {activePolicy.label}
+                </span>
+                <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+                  {activePolicy.latencyMs}ms
+                </span>
+              </div>
+              <div className="mt-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                {activePolicy.gateNote}
+              </div>
+            </div>
+
+            {/* Hairline Connector 3 */}
+            <div
+              aria-hidden="true"
+              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+            >
+              <span
+                key={`e3-${edgePulseKey}`}
+                style={{ animationDelay: '180ms' }}
+                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+              />
+            </div>
+
+            {/* Node 4: Active Model + Automatic Failover Stack */}
+            <div className="space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                <span>04 · Execution Target</span>
+                <Route className="size-3.5 text-[var(--accent-primary)]" />
+              </div>
+
+              {/* Primary Target */}
+              <div
+                data-testid="route-primary-node"
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded border px-2.5 py-2 font-mono text-xs transition-colors',
+                  failoverPhase === 'nominal'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-muted)] line-through'
+                )}
+              >
+                <span className="truncate font-semibold">
+                  {activePolicy.primaryModel}
+                </span>
+                <span
+                  className={cn(
+                    'shrink-0 whitespace-nowrap font-semibold no-underline',
+                    failoverPhase === 'nominal'
+                      ? 'text-[var(--status-live)]'
+                      : 'text-[var(--accent-text)]'
+                  )}
+                >
+                  {failoverPhase === 'nominal'
+                    ? 'Active'
+                    : failoverPhase === 'fault'
+                      ? '429 Fault'
+                      : 'Bypassed'}
+                </span>
+              </div>
+
+              {/* Fallback Target */}
+              <div
+                data-testid="route-fallback-node"
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded border px-2.5 py-2 font-mono text-xs transition-colors',
+                  failoverPhase === 'rerouted'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                )}
+              >
+                <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                  <ArrowRight className="size-3 shrink-0 text-[var(--accent-primary)]" />
+                  <span className="truncate font-semibold">
+                    {activePolicy.fallbackModel}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold',
+                    failoverPhase === 'rerouted'
+                      ? 'text-[var(--status-live)]'
+                      : 'text-[var(--text-muted)]'
+                  )}
+                >
+                  {failoverPhase === 'rerouted' ? (
+                    <>
+                      <Check className="size-3" />
+                      <span>Rerouted</span>
+                    </>
+                  ) : (
+                    <span>Standby</span>
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer: Status readout + ONE honest simulated note */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs">
+            <span className="text-[var(--text-secondary)]">
+              {failoverPhase === 'fault'
+                ? 'Detected pre-first-token 429 — promoting fallback chain…'
+                : failoverPhase === 'rerouted'
+                  ? `Rerouted to ${activePolicy.fallbackModel} in 600ms with zero dropped context.`
+                  : 'Auto-failover armed for HTTP 429, 402, 5xx, or 12s pre-first-token timeout.'}
+            </span>
+            <span className="text-[var(--text-muted)]">
+              Simulated demo — no network, no keys
+            </span>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
