@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -15,6 +15,10 @@ import {
   buildWorkspaceLaunchUrl,
   MAX_SHOWCASE_PROMPT_LENGTH,
 } from '@/lib/showcase/launch-intent';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
 import {
   countSegmentsChars,
   sliceStreamSegments,
@@ -149,7 +153,6 @@ export function ShowcaseHeroDemo() {
   );
   const [progress, setProgress] = useState<number>(0);
   const [runCounter, setRunCounter] = useState<number>(0);
-  const rafRef = useRef<number | null>(null);
 
   const routeResult = useMemo(
     () => classifySimulatedPrompt(activePrompt),
@@ -157,19 +160,7 @@ export function ShowcaseHeroDemo() {
   );
 
   useEffect(() => {
-    const reduced =
-      typeof window !== 'undefined' &&
-      ((typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-        document.documentElement.dataset.reducedMotion === 'true');
-    const saveData =
-      typeof navigator !== 'undefined' &&
-      Boolean(
-        (navigator as Navigator & { connection?: { saveData?: boolean } })
-          .connection?.saveData
-      );
-
-    if (reduced || saveData) {
+    if (isStaticMotionPreferred()) {
       const id = window.setTimeout(() => setProgress(1), 0);
       return () => window.clearTimeout(id);
     }
@@ -180,24 +171,22 @@ export function ShowcaseHeroDemo() {
       if (!cancelled) setProgress(0);
     }, 0);
 
-    const tick = (now: number) => {
+    let unsub: (() => void) | null = null;
+    unsub = subscribeRaf((now) => {
       if (cancelled) return;
       const elapsed = now - startMs;
       const next = Math.min(1, elapsed / SIMULATION_DURATION_MS);
       setProgress(next);
-      if (next < 1) {
-        rafRef.current = window.requestAnimationFrame(tick);
+      if (next >= 1) {
+        unsub?.();
+        unsub = null;
       }
-    };
-
-    rafRef.current = window.requestAnimationFrame(tick);
+    });
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-      }
+      unsub?.();
     };
   }, [routeResult, runCounter]);
 

@@ -15,6 +15,10 @@ import {
   sanitizeShowcasePrompt,
   type ShowcaseLaunchMode,
 } from '@/lib/showcase/launch-intent';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
 import type { StreamBlock } from '@/lib/showcase/stream-tokens';
 
 export const SCENE_DURATION_MS = 6800;
@@ -302,18 +306,7 @@ export function DemoProvider({
   const progressRef = useRef(0);
 
   useEffect(() => {
-    const isReduced =
-      typeof window !== 'undefined' &&
-      ((typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-        document.documentElement.dataset.reducedMotion === 'true');
-    const isSaveData =
-      typeof navigator !== 'undefined' &&
-      Boolean(
-        (navigator as Navigator & { connection?: { saveData?: boolean } })
-          .connection?.saveData
-      );
-    const staticMode = isReduced || isSaveData;
+    const staticMode = isStaticMotionPreferred();
 
     const id = window.setTimeout(() => {
       setReducedMotion(staticMode);
@@ -340,12 +333,7 @@ export function DemoProvider({
       return;
     }
 
-    let rafId = 0;
-    let lastNow = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(120, Math.max(0, now - lastNow));
-      lastNow = now;
+    return subscribeRaf((_now, dt) => {
       const next = progressRef.current + dt / SCENE_DURATION_MS;
       if (next >= 1) {
         progressRef.current = 0;
@@ -364,11 +352,7 @@ export function DemoProvider({
         progressRef.current = next;
         setProgress(next);
       }
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    });
   }, [active, isHoveredOrFocused, isPaused, reducedMotion, takeoverActive]);
 
   const selectScene = useCallback(

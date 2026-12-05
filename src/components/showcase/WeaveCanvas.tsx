@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
 
 const TRAIL_CAPACITY = 24;
 const ANCHOR_COUNT = 5; // route, compare, canvas, studio, control
@@ -620,20 +624,7 @@ export function WeaveCanvas() {
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      ((typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-        document.documentElement.dataset.reducedMotion === 'true');
-
-    const saveData =
-      typeof navigator !== 'undefined' &&
-      Boolean(
-        (navigator as Navigator & { connection?: { saveData?: boolean } })
-          .connection?.saveData
-      );
-
-    const staticMode = reducedMotion || saveData;
+    const staticMode = isStaticMotionPreferred();
 
     const gl = canvas.getContext('webgl2', {
       alpha: true,
@@ -670,7 +661,7 @@ export function WeaveCanvas() {
     let currentDpr = Math.min(window.devicePixelRatio || 1, dprCeiling);
     let isOnscreen = true;
     let isContextLost = false;
-    let rafId = 0;
+    let unsubSharedRaf: (() => void) | null = null;
     let firstFrameRendered = false;
     let rectsDirty = true;
     const startTime = performance.now();
@@ -924,9 +915,16 @@ export function WeaveCanvas() {
       rectsDirty = true;
     };
 
+    const stopLoop = () => {
+      if (unsubSharedRaf) {
+        unsubSharedRaf();
+        unsubSharedRaf = null;
+      }
+    };
+
     const renderFrame = (now: number) => {
       if (document.hidden || !isOnscreen || isContextLost || !pipeline) {
-        rafId = 0;
+        stopLoop();
         return;
       }
 
@@ -943,13 +941,14 @@ export function WeaveCanvas() {
               Number((dprCeiling - 0.35).toFixed(2))
             );
             resize();
+            container.setAttribute('data-webgl-dpr', String(currentDpr));
             criticalSlowWindows = 0;
           } else if (avgMs > 85 && dprCeiling <= MIN_DPR) {
             criticalSlowWindows += 1;
             if (criticalSlowWindows >= 4) {
               setWatchdogDegraded(true);
               setWebglReady(false);
-              rafId = 0;
+              stopLoop();
               return;
             }
           } else {
@@ -961,12 +960,11 @@ export function WeaveCanvas() {
       }
 
       drawSingleFrame(now, false);
-      rafId = window.requestAnimationFrame(renderFrame);
     };
 
     const startLoop = () => {
       if (
-        rafId !== 0 ||
+        unsubSharedRaf !== null ||
         document.hidden ||
         !isOnscreen ||
         isContextLost ||
@@ -975,14 +973,8 @@ export function WeaveCanvas() {
         return;
       }
       lastFrameTime = performance.now();
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    const stopLoop = () => {
-      if (rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
+      container.setAttribute('data-webgl-dpr', String(currentDpr));
+      unsubSharedRaf = subscribeRaf(renderFrame);
     };
 
     const handleVisibilityChange = () => {
