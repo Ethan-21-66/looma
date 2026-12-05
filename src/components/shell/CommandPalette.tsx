@@ -180,11 +180,11 @@ function CommandPaletteImpl() {
       'act-new-thread': () => {
         setActiveThreadId(null);
         setMode('chat');
-        router.push('/');
+        router.push('/workspace');
       },
       'act-compare': () => {
         setMode('compare');
-        router.push('/');
+        router.push('/workspace');
       },
       'act-canvas': () => toggleCanvas(),
       'act-studio': () => {
@@ -193,7 +193,7 @@ function CommandPaletteImpl() {
       },
       'act-shortcuts': () => setShortcutsModalOpen(true),
       'act-tour': () => {
-        router.push('/');
+        router.push('/workspace');
         startFeatureTour(0);
       },
       'act-theme': () => {

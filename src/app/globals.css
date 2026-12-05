@@ -18,6 +18,7 @@
   --color-hairline: var(--border-hairline);
   --color-border-strong: var(--border-strong);
   --color-accent-primary: var(--accent-primary);
+  --color-accent-text: var(--accent-text);
   --color-accent-ink: var(--accent-ink);
   --color-status-live: var(--status-live);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -70,6 +71,13 @@
   --text-muted: #5F5D57;
   --accent-primary: #E04422;
   --accent-primary-hover: #C83818;
+  /* Documented WCAG AA accessible accent text & strong button fill on Warm Paper:
+     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #FFFFFF on #C2371A = 5.45:1.
+     (#E04422 with #FFFFFF is 4.18:1 and with #141413 is 4.41:1, both below 4.5:1 AA.) */
+  --accent-text: #C2371A;
+  --accent-text-hover: #A92E14;
+  --accent-fill-strong: #C2371A;
+  --accent-fill-strong-hover: #A92E14;
   --accent-ink: #FFFFFF;
   --status-live: #15803D;
 
@@ -130,6 +138,10 @@
   --text-muted: #9E9C94;
   --accent-primary: #FF5630;
   --accent-primary-hover: #FF6E4D;
+  --accent-text: #FF5630;
+  --accent-text-hover: #FF6E4D;
+  --accent-fill-strong: #FF5630;
+  --accent-fill-strong-hover: #FF6E4D;
   --accent-ink: #0A0B0D;
   --status-live: #22C55E;
 
@@ -203,6 +215,61 @@
   }
 }
 
+@keyframes loom-line-reveal {
+  0% {
+    transform: translate3d(0, 108%, 0);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.loom-line-mask {
+  display: block;
+  overflow: hidden;
+}
+
+.loom-line-reveal {
+  display: block;
+  animation: loom-line-reveal 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.loom-line-reveal-delay {
+  animation-delay: 95ms;
+}
+
+.showcase-header-surface {
+  background-color: var(--bg-canvas);
+}
+
+@supports (background-color: color-mix(in srgb, black 90%, transparent)) {
+  .showcase-header-surface {
+    background-color: color-mix(in srgb, var(--bg-canvas) 91%, transparent);
+    -webkit-backdrop-filter: blur(11px);
+    backdrop-filter: blur(11px);
+  }
+}
+
+@keyframes loom-scroll-enter {
+  from {
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .loom-scroll-reveal {
+    animation: loom-scroll-enter linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 26%;
+  }
+}
+
 .studio-sweep-a {
   animation: studio-sweep-a 18s ease-in-out infinite alternate;
   will-change: transform;
@@ -246,8 +313,12 @@
 @media (prefers-reduced-motion: reduce) {
   .studio-sweep-a,
   .studio-sweep-b,
-  .studio-voice-bar {
+  .studio-voice-bar,
+  .loom-line-reveal,
+  .loom-scroll-reveal {
     animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
   }
 
   *,
@@ -262,8 +333,12 @@
 
 html[data-reduced-motion="true"] .studio-sweep-a,
 html[data-reduced-motion="true"] .studio-sweep-b,
-html[data-reduced-motion="true"] .studio-voice-bar {
+html[data-reduced-motion="true"] .studio-voice-bar,
+html[data-reduced-motion="true"] .loom-line-reveal,
+html[data-reduced-motion="true"] .loom-scroll-reveal {
   animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
 }
 
 html[data-reduced-motion="true"] *,
@@ -285,6 +360,7 @@ html[data-reduced-motion="true"] *::after {
   }
   html {
     @apply font-sans;
+    scroll-padding-top: 4.5rem;
   }
   kbd,
   time,

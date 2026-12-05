@@ -94,7 +94,7 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
       if (res.ok) {
         const data = (await res.json()) as { shareToken?: string | null };
         if (data.shareToken) {
-          const shareUrl = `${window.location.origin}/?sharedArtifact=${encodeURIComponent(data.shareToken)}`;
+          const shareUrl = `${window.location.origin}/workspace?sharedArtifact=${encodeURIComponent(data.shareToken)}`;
           await navigator.clipboard.writeText(shareUrl);
           toast.success('Copied server-backed artifact share link');
           return;
@@ -110,7 +110,7 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
       content: exportText.slice(0, 12_000),
     });
     const encoded = btoa(unescape(encodeURIComponent(payload)));
-    const shareUrl = `${window.location.origin}/?sharedArtifact=${encoded}`;
+    const shareUrl = `${window.location.origin}/workspace?sharedArtifact=${encoded}`;
     await navigator.clipboard.writeText(shareUrl);
     toast.success('Copied shareable artifact link');
   };

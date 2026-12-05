@@ -706,8 +706,8 @@ const RailContent = memo(function RailContent({
   const handleNewThread = useCallback(() => {
     setActiveThreadId(null);
     setMode('chat');
-    if (pathname !== '/') {
-      router.push('/');
+    if (pathname !== '/workspace') {
+      router.push('/workspace');
     }
     onNavigate?.();
   }, [setActiveThreadId, setMode, pathname, router, onNavigate]);
@@ -755,8 +755,8 @@ const RailContent = memo(function RailContent({
     const draftKey = activeThreadId ?? 'new';
     setDraft(draftKey, resolvedPrompt);
     setMode(preset.mode);
-    if (pathname !== '/') {
-      router.push('/');
+    if (pathname !== '/workspace') {
+      router.push('/workspace');
     }
     onNavigate?.();
   };
@@ -865,7 +865,7 @@ const RailContent = memo(function RailContent({
         {!collapsed ? (
           <>
             <Link
-              href="/"
+              href="/workspace"
               onClick={onNavigate}
               className="group flex items-center gap-2.5"
             >
@@ -986,7 +986,7 @@ const RailContent = memo(function RailContent({
                         onClick={() => {
                           setActiveWorkspaceId(ws.id);
                           setActiveThreadId(null);
-                          if (pathname !== '/') router.push('/');
+                          if (pathname !== '/workspace') router.push('/workspace');
                         }}
                         className="gap-2 text-xs"
                       >
@@ -1092,7 +1092,7 @@ const RailContent = memo(function RailContent({
                           onClick={() => {
                             setActiveWorkspaceId(ws.id);
                             setActiveThreadId(null);
-                            if (pathname !== '/') router.push('/');
+                            if (pathname !== '/workspace') router.push('/workspace');
                             onNavigate?.();
                           }}
                           className="flex items-center gap-2 text-xs"
@@ -1520,7 +1520,7 @@ const RailContent = memo(function RailContent({
               <button
                 type="button"
                 onClick={() => {
-                  router.push('/');
+                  router.push('/workspace');
                   startFeatureTour(0);
                   onNavigate?.();
                 }}

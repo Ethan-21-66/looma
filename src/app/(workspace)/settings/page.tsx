@@ -595,7 +595,7 @@ function SettingsContent() {
           variant="outline"
           size="sm"
           onClick={() => {
-            router.push('/');
+            router.push('/workspace');
             startFeatureTour(0);
           }}
           className="gap-1.5 text-xs"

@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
 import { SetupChecklist } from '@/components/shell/SetupChecklist';
+import {
+  parseWorkspaceLaunchIntent,
+  readPendingLaunchIntent,
+  savePendingLaunchIntent,
+} from '@/lib/showcase/launch-intent';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const STARTER_PILLS = [
@@ -63,7 +68,7 @@ const COMPARE_STARTERS = [
   },
 ];
 
-export default function NewThreadPage() {
+export default function WorkspaceHomePage() {
   const {
     mode,
     compareModels,
@@ -77,11 +82,44 @@ export default function NewThreadPage() {
   } = useWorkspaceStore();
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const urlIntent = parseWorkspaceLaunchIntent(window.location.search);
+      const intent = urlIntent ?? readPendingLaunchIntent();
+
+      if (intent) {
+        // Persist across potential Clerk sign-in redirects; strictly prefill-only (never auto-send)
+        if (urlIntent && urlIntent.fromShowcase) {
+          savePendingLaunchIntent(urlIntent);
+        }
+        if (intent.mode === 'compare') {
+          setMode('compare');
+        } else if (intent.mode === 'chat' || intent.mode === 'canvas') {
+          setMode('chat');
+        }
+        if (intent.openCanvas) {
+          setCanvasOpen(true);
+        }
+        if (intent.prompt) {
+          setDraft('new', intent.prompt);
+        }
+        if (intent.startTour) {
+          const timer = setTimeout(() => startFeatureTour(0), 220);
+          return () => clearTimeout(timer);
+        }
+      }
+    }
+
     if (!hasCompletedOnboarding) {
       const timer = setTimeout(() => startFeatureTour(0), 300);
       return () => clearTimeout(timer);
     }
-  }, [hasCompletedOnboarding, startFeatureTour]);
+  }, [
+    hasCompletedOnboarding,
+    setCanvasOpen,
+    setDraft,
+    setMode,
+    startFeatureTour,
+  ]);
 
   const handleStarterClick = (pill: (typeof STARTER_PILLS)[number]) => {
     setMode(pill.mode);

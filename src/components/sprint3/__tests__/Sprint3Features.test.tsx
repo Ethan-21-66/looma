@@ -16,7 +16,7 @@ import { TopBar } from '@/components/shell/TopBar';
 import { PromptPresetsManager } from '@/components/settings/PromptPresetsManager';
 import { UsageDashboardTab } from '@/components/settings/UsageDashboardTab';
 import SettingsPage from '@/app/(workspace)/settings/page';
-import NewThreadPage from '@/app/(workspace)/page';
+import NewThreadPage from '@/app/(workspace)/workspace/page';
 import { DEFAULT_PROMPT_PRESETS, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedMessage } from '@/types/ai';
 

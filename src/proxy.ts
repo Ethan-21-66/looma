@@ -2,6 +2,16 @@ import { clerkMiddleware } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
 export default clerkMiddleware(async (_auth, req) => {
+  // Preserve legacy /?sharedArtifact=... deep links now that / renders the Showcase
+  if (
+    req.nextUrl.pathname === '/' &&
+    req.nextUrl.searchParams.has('sharedArtifact')
+  ) {
+    const target = req.nextUrl.clone();
+    target.pathname = '/workspace';
+    return NextResponse.redirect(target);
+  }
+
   const existingRequestId = req.headers.get('x-request-id')?.trim();
   const requestId =
     existingRequestId && /^[A-Za-z0-9._-]{8,64}$/.test(existingRequestId)

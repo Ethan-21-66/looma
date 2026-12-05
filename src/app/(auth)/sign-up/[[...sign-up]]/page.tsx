@@ -9,7 +9,7 @@ export default function SignUpPage() {
           <div className="h-96 w-full max-w-md animate-pulse rounded-xl border bg-card" />
         }
       >
-        <SignUp />
+        <SignUp fallbackRedirectUrl="/workspace" />
       </Suspense>
     </main>
   );

@@ -15,6 +15,7 @@ import {
   Columns2,
   Copy,
   Cpu,
+  Home,
   Keyboard,
   Layers,
   Menu,
@@ -328,7 +329,7 @@ function TopBarImpl() {
     if (nextMode === 'studio' && pathname !== '/studio') {
       router.push('/studio');
     } else if (nextMode !== 'studio' && pathname === '/studio') {
-      router.push('/');
+      router.push('/workspace');
     }
   };
 
@@ -425,8 +426,27 @@ function TopBarImpl() {
         })}
       </nav>
 
-      {/* Column 3 (Fixed right slot): Command Palette, Telemetry Pill, Theme, Canvas & Auth */}
+      {/* Column 3 (Fixed right slot): Showcase, Command Palette, Telemetry Pill, Theme, Canvas & Auth */}
       <div className="flex shrink-0 items-center gap-1 justify-self-end @[640px]/topbar:gap-2">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Link
+                href="/"
+                aria-label="Showcase"
+                title="Looma Showcase (Home)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              >
+                <Home className="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="hidden @[960px]/topbar:inline">Showcase</span>
+              </Link>
+            }
+          />
+          <TooltipContent side="bottom" sideOffset={6}>
+            Looma Showcase (Home)
+          </TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -837,12 +857,26 @@ function TopBarImpl() {
         >
           <Show when="signed-out">
             <div className="flex items-center gap-1.5">
-              <SignInButton mode="modal">
+              <SignInButton
+                mode="modal"
+                forceRedirectUrl={
+                  typeof window !== 'undefined'
+                    ? `${window.location.pathname}${window.location.search}`
+                    : '/workspace'
+                }
+              >
                 <Button variant="ghost" size="sm" className="h-8 text-xs">
                   Sign in
                 </Button>
               </SignInButton>
-              <SignUpButton mode="modal">
+              <SignUpButton
+                mode="modal"
+                forceRedirectUrl={
+                  typeof window !== 'undefined'
+                    ? `${window.location.pathname}${window.location.search}`
+                    : '/workspace'
+                }
+              >
                 <Button
                   size="sm"
                   className="hidden h-8 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] @[700px]/topbar:inline-flex"

@@ -18,10 +18,33 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
+const appUrl =
+  process.env.NEXT_PUBLIC_APP_URL &&
+  /^https?:\/\//.test(process.env.NEXT_PUBLIC_APP_URL)
+    ? process.env.NEXT_PUBLIC_APP_URL
+    : 'https://looma-ashy.vercel.app';
+
 export const metadata: Metadata = {
-  title: 'Looma — Multi-Model & Multimodal AI Workspace',
+  metadataBase: new URL(appUrl),
+  title: {
+    default: 'Looma — Every model. One loom.',
+    template: '%s · Looma',
+  },
   description:
-    'Adaptive AI workspace uniting Gemini 4, Claude 5.5, GPT-6, OpenRouter, Kling AI Studio, and Living Canvas.',
+    'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+  openGraph: {
+    type: 'website',
+    siteName: 'Looma',
+    title: 'Looma — Every model. One loom.',
+    description:
+      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Looma — Every model. One loom.',
+    description:
+      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+  },
 };
 
 export default function RootLayout({
@@ -38,7 +61,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >

@@ -85,7 +85,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-primary)]"
+          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-text)]"
         >
           {part.slice(1, -1)}
         </code>
@@ -111,7 +111,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-primary)]"
+          className="rounded border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 px-1.5 py-0.5 font-mono text-[12px] text-[var(--accent-text)]"
         >
           {expr}
         </code>
@@ -125,7 +125,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
           href={linkMatch[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-[var(--accent-primary)] underline underline-offset-2 hover:opacity-85"
+          className="font-medium text-[var(--accent-text)] underline underline-offset-2 hover:opacity-85"
         >
           {linkMatch[1]}
         </a>

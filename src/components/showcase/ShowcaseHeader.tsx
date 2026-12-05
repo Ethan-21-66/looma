@@ -1,0 +1,397 @@
+'use client';
+
+import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { Show, SignInButton, useClerk, useUser } from '@clerk/nextjs';
+import { useTheme } from 'next-themes';
+import { ArrowUpRight, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
+import { LoomaMark } from '@/components/shell/LoomaMark';
+import { cn } from '@/lib/utils';
+import { syncThemePreference } from '@/stores/useWorkspaceStore';
+import { ShowcaseAccountMenu } from './ShowcaseAccountMenu';
+
+const emptySubscribe = () => () => {};
+
+const SECTION_ANCHORS = [
+  { id: 'route', href: '#route', label: 'Route' },
+  { id: 'compare', href: '#compare', label: 'Compare' },
+  { id: 'canvas', href: '#canvas', label: 'Canvas' },
+  { id: 'studio', href: '#studio', label: 'Studio' },
+  { id: 'control', href: '#control', label: 'Control' },
+  { id: 'live-console-preview', href: '#live-console-preview', label: 'Preview' },
+] as const;
+
+export function SegmentedThemeControl({
+  compact = false,
+  className,
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+
+  const activeTheme = mounted
+    ? resolvedTheme === 'light'
+      ? 'light'
+      : 'dark'
+    : null;
+
+  const handleSelect = (nextTheme: 'dark' | 'light') => {
+    setTheme(nextTheme);
+    syncThemePreference(nextTheme);
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Color theme"
+      data-testid="showcase-theme-toggle"
+      className={cn(
+        'inline-flex h-8 items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5',
+        className
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => handleSelect('dark')}
+        aria-pressed={activeTheme === 'dark'}
+        aria-label="Switch to Obsidian dark theme"
+        title="Obsidian (Dark)"
+        data-testid="theme-option-dark"
+        className={cn(
+          'inline-flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-2 font-mono text-[11px] font-medium transition-colors',
+          activeTheme === 'dark'
+            ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+            : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        )}
+      >
+        <Moon
+          className={cn(
+            'size-3.5 shrink-0',
+            activeTheme === 'dark'
+              ? 'text-[var(--accent-primary)]'
+              : 'text-[var(--text-muted)]'
+          )}
+          strokeWidth={1.75}
+        />
+        {!compact && <span className="hidden sm:inline">Obsidian</span>}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => handleSelect('light')}
+        aria-pressed={activeTheme === 'light'}
+        aria-label="Switch to Warm Paper light theme"
+        title="Warm Paper (Light)"
+        data-testid="theme-option-light"
+        className={cn(
+          'inline-flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-2 font-mono text-[11px] font-medium transition-colors',
+          activeTheme === 'light'
+            ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+            : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        )}
+      >
+        <Sun
+          className={cn(
+            'size-3.5 shrink-0',
+            activeTheme === 'light'
+              ? 'text-[var(--accent-primary)]'
+              : 'text-[var(--text-muted)]'
+          )}
+          strokeWidth={1.75}
+        />
+        {!compact && <span className="hidden sm:inline">Warm Paper</span>}
+      </button>
+    </div>
+  );
+}
+
+function HeaderAuthSlot() {
+  const { isLoaded, isSignedIn } = useUser();
+
+  if (!isLoaded) {
+    return (
+      <Link
+        href="/sign-in"
+        className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+      >
+        Sign in
+      </Link>
+    );
+  }
+
+  if (isSignedIn) {
+    return <ShowcaseAccountMenu />;
+  }
+
+  return (
+    <SignInButton mode="modal">
+      <button
+        type="button"
+        className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+      >
+        Sign in
+      </button>
+    </SignInButton>
+  );
+}
+
+function MobileMenuSignOutButton({ onDone }: { onDone: () => void }) {
+  const { signOut } = useClerk();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onDone();
+        void signOut({ redirectUrl: '/' });
+      }}
+      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+    >
+      <LogOut className="size-3.5" />
+      <span>Sign out</span>
+    </button>
+  );
+}
+
+export function ShowcaseHeader() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>('');
+
+  useEffect(() => {
+    if (typeof IntersectionObserver !== 'function') return;
+
+    const elements = SECTION_ANCHORS.map((s) =>
+      document.getElementById(s.id)
+    ).filter((el): el is HTMLElement => Boolean(el));
+
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target.id) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      {
+        rootMargin: '-25% 0px -55% 0px',
+        threshold: [0.1, 0.3, 0.6],
+      }
+    );
+
+    for (const el of elements) {
+      observer.observe(el);
+    }
+
+    const handleScrollTop = () => {
+      if (window.scrollY < 260) {
+        setActiveSection('');
+      }
+    };
+    window.addEventListener('scroll', handleScrollTop, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', handleScrollTop);
+    };
+  }, []);
+
+  return (
+    <header className="showcase-header-surface sticky top-0 z-20 border-b border-[var(--border-hairline)]">
+      <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        {/* Brand */}
+        <Link
+          href="/"
+          className="group flex shrink-0 items-center gap-2.5 rounded-md"
+        >
+          <div className="flex size-7 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
+            <LoomaMark className="size-4" />
+          </div>
+          <span className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            Looma
+          </span>
+          <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] tracking-wider uppercase text-[var(--text-muted)] sm:inline">
+            Console
+          </span>
+        </Link>
+
+        {/* Primary In-Page Narrative Navigation (Desktop >= 1120px so 1024px never crowds) */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-5 text-xs font-medium text-[var(--text-secondary)] min-[1120px]:flex"
+        >
+          {SECTION_ANCHORS.map((item) => {
+            const isActive = activeSection === item.id;
+            return (
+              <a
+                key={item.id}
+                href={item.href}
+                aria-current={isActive ? 'location' : undefined}
+                className={cn(
+                  'relative rounded-sm py-1 transition-colors hover:text-[var(--text-primary)]',
+                  isActive && 'font-semibold text-[var(--text-primary)]'
+                )}
+              >
+                <span>{item.label}</span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-0 -bottom-1 left-0 h-[1.5px] bg-[var(--accent-primary)]"
+                  />
+                )}
+              </a>
+            );
+          })}
+        </nav>
+
+        {/* Right Controls: Segmented Theme Toggle + Reserved Auth Slot (0 CLS / no hydration gap) + Open Console + Menu (<1120px) */}
+        <div className="flex shrink-0 items-center gap-2">
+          <SegmentedThemeControl />
+
+          <div
+            data-testid="header-auth-slot"
+            className="hidden h-8 w-[64px] shrink-0 items-center justify-end min-[1120px]:flex"
+          >
+            <Suspense
+              fallback={
+                <Link
+                  href="/sign-in"
+                  className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Sign in
+                </Link>
+              }
+            >
+              <HeaderAuthSlot />
+            </Suspense>
+          </div>
+
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center min-[1120px]:hidden">
+            <Suspense fallback={<div aria-hidden="true" className="size-8" />}>
+              <Show when="signed-in">
+                <ShowcaseAccountMenu />
+              </Show>
+            </Suspense>
+          </div>
+
+          <Link
+            href="/workspace"
+            data-testid="header-open-console"
+            className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-text)] sm:px-3"
+          >
+            <span className="hidden sm:inline">Open Console</span>
+            <span className="sm:hidden">Console</span>
+            <ArrowUpRight className="size-3.5 shrink-0" />
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="showcase-mobile-nav"
+            aria-label={
+              mobileMenuOpen
+                ? 'Close navigation menu'
+                : 'Open navigation menu'
+            }
+            data-testid="showcase-mobile-menu-toggle"
+            className="inline-flex size-8 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] min-[1120px]:hidden"
+          >
+            {mobileMenuOpen ? (
+              <X className="size-4" strokeWidth={1.75} />
+            ) : (
+              <Menu className="size-4" strokeWidth={1.75} />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Responsive Navigation Drawer (< 1120px) */}
+      {mobileMenuOpen && (
+        <div
+          id="showcase-mobile-nav"
+          data-testid="showcase-mobile-nav"
+          className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 opacity-100 min-[1120px]:hidden"
+        >
+          <nav aria-label="Mobile navigation" className="grid gap-1 sm:grid-cols-2">
+            {SECTION_ANCHORS.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  aria-current={isActive ? 'location' : undefined}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn(
+                    'flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium transition-colors hover:bg-[var(--bg-subtle)]',
+                    isActive
+                      ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)]'
+                  )}
+                >
+                  <span>{item.label}</span>
+                  <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                    #{item.id}
+                  </span>
+                </a>
+              );
+            })}
+            <Link
+              href="/studio"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <span>Kling Studio</span>
+              <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
+            </Link>
+            <Link
+              href="/settings"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex min-h-[38px] items-center justify-between rounded-md px-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <span>Settings &amp; BYOK</span>
+              <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
+            </Link>
+          </nav>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
+            <Suspense fallback={null}>
+              <Show when="signed-out">
+                <SignInButton mode="modal">
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="inline-flex min-h-[38px] items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)]"
+                  >
+                    Sign in
+                  </button>
+                </SignInButton>
+              </Show>
+              <Show when="signed-in">
+                <MobileMenuSignOutButton
+                  onDone={() => setMobileMenuOpen(false)}
+                />
+              </Show>
+            </Suspense>
+
+            <Link
+              href="/workspace"
+              onClick={() => setMobileMenuOpen(false)}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-[var(--accent-fill-strong)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-fill-strong-hover)]"
+            >
+              <span>Launch Workspace</span>
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}

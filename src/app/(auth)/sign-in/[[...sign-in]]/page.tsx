@@ -9,7 +9,7 @@ export default function SignInPage() {
           <div className="h-96 w-full max-w-md animate-pulse rounded-xl border bg-card" />
         }
       >
-        <SignIn />
+        <SignIn fallbackRedirectUrl="/workspace" />
       </Suspense>
     </main>
   );

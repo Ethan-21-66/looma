@@ -422,7 +422,7 @@ export function MediaGallery() {
                       size="xs"
                       render={
                         <Link
-                          href="/"
+                          href="/workspace"
                           onClick={() => handleSendToChat(item)}
                         />
                       }

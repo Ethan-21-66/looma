@@ -78,7 +78,7 @@ function ShareViewerInner() {
           nativeButton={false}
           variant="outline"
           size="sm"
-          render={<Link href="/" />}
+          render={<Link href="/workspace" />}
           className="mt-4 gap-1.5"
         >
           <ArrowLeft className="size-3.5" />
@@ -108,7 +108,7 @@ function ShareViewerInner() {
         <Button
           nativeButton={false}
           size="sm"
-          render={<Link href="/" />}
+          render={<Link href="/workspace" />}
           className="gap-1.5 text-xs"
         >
           <span>Open Looma</span>

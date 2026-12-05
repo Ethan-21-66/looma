@@ -22,7 +22,7 @@ export function MobileBottomNav() {
       onClick: () => {
         setMode('chat');
         if (pathname === '/studio' || pathname === '/settings') {
-          router.push('/');
+          router.push('/workspace');
         }
       },
     },
@@ -35,7 +35,7 @@ export function MobileBottomNav() {
       onClick: () => {
         setMode('compare');
         if (pathname === '/studio' || pathname === '/settings') {
-          router.push('/');
+          router.push('/workspace');
         }
       },
     },
