@@ -103,26 +103,26 @@ export default function ShowcasePage() {
               Route every prompt to the right frontier model with full
               side-by-side visibility and per-token control over your own keys.
             </p>
-          </div>
 
-          {/* ONE Primary CTA (magnetic <= 6px) + ONE Quiet Ghost Secondary CTA */}
-          <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
-            <Link
-              href="/workspace"
-              data-magnetic="true"
-              className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto sm:max-w-none"
-            >
-              <span>Launch Live Workspace</span>
-              <ArrowRight className="loom-btn-arrow size-4" />
-            </Link>
+            {/* ONE Primary CTA (magnetic <= 6px) + ONE Quiet Ghost Secondary CTA */}
+            <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+              <Link
+                href="/workspace"
+                data-magnetic="true"
+                className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto sm:max-w-none"
+              >
+                <span>Launch Live Workspace</span>
+                <ArrowRight className="loom-btn-arrow size-4" />
+              </Link>
 
-            <Link
-              href="/workspace?tour=1"
-              className="loom-btn inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 border border-transparent bg-transparent px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)] sm:w-auto sm:max-w-none"
-            >
-              <Compass className="size-4 text-[var(--accent-primary)]" />
-              <span>5-Step Feature Tour</span>
-            </Link>
+              <Link
+                href="/workspace?tour=1"
+                className="loom-btn inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 border border-transparent bg-transparent px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)] sm:w-auto sm:max-w-none"
+              >
+                <Compass className="size-4 text-[var(--accent-primary)]" />
+                <span>5-Step Feature Tour</span>
+              </Link>
+            </div>
           </div>
 
           {/* Returning Signed-In Quiet Single-Line Continue Link (below CTA row, never auto-skips /) */}
