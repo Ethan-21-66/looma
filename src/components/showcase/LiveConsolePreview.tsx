@@ -195,7 +195,7 @@ function StaticScene01Poster() {
     >
       {/* Top Control Strip */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
-        <div className="scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto snap-x snap-mandatory">
+        <div className="flex flex-nowrap items-center gap-1 overflow-hidden">
           {DEMO_SCENES.map((scene, idx) => (
             <span
               key={scene.id}

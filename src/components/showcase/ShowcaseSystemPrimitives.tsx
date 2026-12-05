@@ -39,6 +39,7 @@ export function IndexLabelDecode({
   const elRef = useRef<HTMLSpanElement | null>(null);
   const decodedRef = useRef(false);
   const [displayText, setDisplayText] = useState(text);
+  const [isDecoding, setIsDecoding] = useState(false);
 
   useEffect(() => {
     const el = elRef.current;
@@ -51,6 +52,7 @@ export function IndexLabelDecode({
     const runDecode = () => {
       if (decodedRef.current) return;
       decodedRef.current = true;
+      setIsDecoding(true);
       const start = performance.now();
 
       unsubRaf = subscribeRaf((now) => {
@@ -60,6 +62,7 @@ export function IndexLabelDecode({
 
         if (ratio >= 1) {
           setDisplayText(text);
+          setIsDecoding(false);
           unsubRaf?.();
           unsubRaf = null;
           return;
@@ -104,14 +107,20 @@ export function IndexLabelDecode({
   return (
     <span
       ref={elRef}
-      aria-label={text}
       data-index-decode="true"
       className={cn(
         'font-mono text-[11px] font-medium tracking-[0.14em] uppercase tabular-nums text-[var(--text-muted)]',
         className
       )}
     >
-      <span aria-hidden="true">{displayText}</span>
+      {isDecoding ? (
+        <>
+          <span className="sr-only">{text}</span>
+          <span aria-hidden="true">{displayText}</span>
+        </>
+      ) : (
+        text
+      )}
     </span>
   );
 }
