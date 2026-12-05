@@ -41,9 +41,79 @@ export function SegmentedThemeControl({
       : 'dark'
     : null;
 
-  const handleSelect = (nextTheme: 'dark' | 'light') => {
-    setTheme(nextTheme);
-    syncThemePreference(nextTheme);
+  const handleSelect = (
+    nextTheme: 'dark' | 'light',
+    event: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (activeTheme === nextTheme) return;
+
+    const applyTheme = () => {
+      setTheme(nextTheme);
+      syncThemePreference(nextTheme);
+    };
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      ((typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+        document.documentElement.dataset.reducedMotion === 'true');
+    const saveData =
+      typeof navigator !== 'undefined' &&
+      Boolean(
+        (navigator as Navigator & { connection?: { saveData?: boolean } })
+          .connection?.saveData
+      );
+
+    if (reducedMotion || saveData || typeof document === 'undefined') {
+      applyTheme();
+      return;
+    }
+
+    const docWithVt = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+    };
+
+    if (typeof docWithVt.startViewTransition === 'function') {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const originX = Math.round(rect.left + rect.width / 2);
+      const originY = Math.round(rect.top + rect.height / 2);
+      const maxRadius = Math.hypot(
+        Math.max(originX, window.innerWidth - originX),
+        Math.max(originY, window.innerHeight - originY)
+      );
+
+      const transition = docWithVt.startViewTransition(() => {
+        applyTheme();
+      });
+
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${originX}px ${originY}px)`,
+                `circle(${Math.ceil(maxRadius)}px at ${originX}px ${originY}px)`,
+              ],
+            },
+            {
+              duration: 420,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            }
+          );
+        })
+        .catch(() => {
+          // Theme already applied; ignore interrupted transition
+        });
+      return;
+    }
+
+    // 250ms cross-fade fallback on main surfaces when View Transitions are unsupported
+    document.documentElement.classList.add('theme-crossfade');
+    applyTheme();
+    window.setTimeout(() => {
+      document.documentElement.classList.remove('theme-crossfade');
+    }, 260);
   };
 
   return (
@@ -58,7 +128,7 @@ export function SegmentedThemeControl({
     >
       <button
         type="button"
-        onClick={() => handleSelect('dark')}
+        onClick={(e) => handleSelect('dark', e)}
         aria-pressed={activeTheme === 'dark'}
         aria-label="Switch to Obsidian dark theme"
         title="Obsidian (Dark)"
@@ -84,7 +154,7 @@ export function SegmentedThemeControl({
 
       <button
         type="button"
-        onClick={() => handleSelect('light')}
+        onClick={(e) => handleSelect('light', e)}
         aria-pressed={activeTheme === 'light'}
         aria-label="Switch to Warm Paper light theme"
         title="Warm Paper (Light)"
@@ -118,7 +188,7 @@ function HeaderAuthSlot() {
     return (
       <Link
         href="/sign-in"
-        className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
       >
         Sign in
       </Link>
@@ -126,14 +196,18 @@ function HeaderAuthSlot() {
   }
 
   if (isSignedIn) {
-    return <ShowcaseAccountMenu />;
+    return (
+      <div className="flex h-8 w-[72px] shrink-0 items-center justify-end">
+        <ShowcaseAccountMenu />
+      </div>
+    );
   }
 
   return (
     <SignInButton mode="modal">
       <button
         type="button"
-        className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
       >
         Sign in
       </button>
@@ -257,13 +331,13 @@ export function ShowcaseHeader() {
 
           <div
             data-testid="header-auth-slot"
-            className="hidden h-8 w-[64px] shrink-0 items-center justify-end min-[1120px]:flex"
+            className="hidden h-8 w-[72px] shrink-0 items-center justify-end min-[1120px]:flex"
           >
             <Suspense
               fallback={
                 <Link
                   href="/sign-in"
-                  className="inline-flex h-8 w-[64px] items-center justify-center rounded-md text-xs font-medium text-[var(--text-secondary)]"
+                  className="inline-flex h-8 w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-md text-xs font-medium text-[var(--text-secondary)]"
                 >
                   Sign in
                 </Link>

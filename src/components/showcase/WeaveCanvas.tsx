@@ -626,6 +626,15 @@ export function WeaveCanvas() {
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
         document.documentElement.dataset.reducedMotion === 'true');
 
+    const saveData =
+      typeof navigator !== 'undefined' &&
+      Boolean(
+        (navigator as Navigator & { connection?: { saveData?: boolean } })
+          .connection?.saveData
+      );
+
+    const staticMode = reducedMotion || saveData;
+
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       antialias: true,
@@ -799,11 +808,12 @@ export function WeaveCanvas() {
         gl.uniform1f(pipeline.uAccentAlpha, 0.72);
         gl.uniform1f(pipeline.uWeftAlpha, 0.76);
       } else {
-        gl.uniform3f(pipeline.uBaseColor, 0.078, 0.078, 0.075);
+        // Warm Paper tuning: archival warm-graphite ink threads + restrained Signal Vermilion
+        gl.uniform3f(pipeline.uBaseColor, 0.115, 0.11, 0.102);
         gl.uniform3f(pipeline.uAccentColor, 0.878, 0.267, 0.133);
-        gl.uniform1f(pipeline.uBaseAlpha, 0.36);
-        gl.uniform1f(pipeline.uAccentAlpha, 0.56);
-        gl.uniform1f(pipeline.uWeftAlpha, 0.62);
+        gl.uniform1f(pipeline.uBaseAlpha, 0.25);
+        gl.uniform1f(pipeline.uAccentAlpha, 0.54);
+        gl.uniform1f(pipeline.uWeftAlpha, 0.58);
       }
 
       for (let i = 0; i < TRAIL_CAPACITY; i++) {
@@ -847,8 +857,8 @@ export function WeaveCanvas() {
       }
     };
 
-    // Under prefers-reduced-motion: render a real composed static frame from the SAME shader (no rAF loop!)
-    if (reducedMotion) {
+    // Under prefers-reduced-motion or Save-Data: render a real composed static frame from the SAME shader (no rAF loop!)
+    if (staticMode) {
       let settleTimer = 0;
       const drawStatic = () => {
         resize();
@@ -989,6 +999,17 @@ export function WeaveCanvas() {
       isContextLost = true;
       stopLoop();
       setWebglReady(false);
+      // Zero-PII diagnostic capture on WebGL context loss
+      void import('@sentry/nextjs')
+        .then((Sentry) => {
+          Sentry.captureMessage('showcase_weave_webgl_context_lost', {
+            level: 'warning',
+            tags: { surface: 'showcase_weave' },
+          });
+        })
+        .catch(() => {
+          // Ignore telemetry failure
+        });
     };
 
     const handleContextRestored = () => {

@@ -64,22 +64,31 @@
   --bg-canvas: #F6F5F0;
   --bg-surface: #FFFFFF;
   --bg-subtle: #EFECE6;
-  --border-hairline: rgba(20, 20, 19, 0.1);
-  --border-strong: rgba(20, 20, 19, 0.22);
+  --border-hairline: rgba(20, 20, 19, 0.14);
+  --border-strong: rgba(20, 20, 19, 0.28);
   --text-primary: #141413;
-  --text-secondary: #4A4945;
-  --text-muted: #5F5D57;
+  --text-secondary: #43423E;
+  --text-muted: #56544E;
   --accent-primary: #E04422;
   --accent-primary-hover: #C83818;
   /* Documented WCAG AA accessible accent text & strong button fill on Warm Paper:
-     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #FFFFFF on #C2371A = 5.45:1.
-     (#E04422 with #FFFFFF is 4.18:1 and with #141413 is 4.41:1, both below 4.5:1 AA.) */
+     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #C2371A on #EFECE6 = 4.61:1;
+     #FFFFFF on #C2371A = 5.45:1. (#E04422 with #FFFFFF is 4.18:1 — large/bold only.) */
   --accent-text: #C2371A;
   --accent-text-hover: #A92E14;
   --accent-fill-strong: #C2371A;
   --accent-fill-strong-hover: #A92E14;
   --accent-ink: #FFFFFF;
   --status-live: #15803D;
+
+  /* Shared Motion Tokens (defined once) */
+  --dur-fast: 120ms;
+  --dur-base: 240ms;
+  --dur-slow: 480ms;
+  --dur-hero: 800ms;
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   --background: var(--bg-canvas);
   --foreground: var(--text-primary);
@@ -233,12 +242,64 @@
 
 .loom-line-reveal {
   display: block;
-  animation: loom-line-reveal 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: loom-line-reveal var(--dur-hero) var(--ease-enter) both;
   will-change: transform, opacity;
 }
 
 .loom-line-reveal-delay {
   animation-delay: 95ms;
+}
+
+@keyframes loom-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.loom-caret {
+  animation: loom-caret-blink 960ms steps(1, end) infinite;
+}
+
+/* View Transition circular reveal for theme switching */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* 250ms cross-fade fallback when View Transitions are unsupported */
+html.theme-crossfade body,
+html.theme-crossfade header,
+html.theme-crossfade main,
+html.theme-crossfade section,
+html.theme-crossfade footer,
+html.theme-crossfade [data-theme-surface] {
+  transition:
+    background-color 250ms var(--ease-enter),
+    color 250ms var(--ease-enter),
+    border-color 250ms var(--ease-enter);
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 .showcase-header-surface {
