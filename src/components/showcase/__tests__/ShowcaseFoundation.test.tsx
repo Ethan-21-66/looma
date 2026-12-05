@@ -113,7 +113,7 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
       screen.getByText('Open the full three-zone console.')
     ).toBeInTheDocument();
 
-    // Stage B 5 sections + Stage C 07 Live Console Preview section
+    // Stage B/4 5 sections + Stage C 07 Live Console Preview section
     expect(screen.getByText('02 · ROUTE')).toBeInTheDocument();
     expect(screen.getByText('03 · COMPARE')).toBeInTheDocument();
     expect(screen.getByText('04 · CANVAS')).toBeInTheDocument();
@@ -122,5 +122,33 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(
       screen.getByText('07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH')
     ).toBeInTheDocument();
+
+    // Stage 4 interactive controls work via click/keyboard
+    fireEvent.click(screen.getByTestId('route-policy-fastest'));
+    expect(screen.getByTestId('route-primary-node')).toHaveTextContent(
+      'gemini-3.5-flash'
+    );
+
+    fireEvent.click(screen.getByTestId('section-compare-vote-a'));
+    expect(screen.getByTestId('compare-vote-confirmation')).toHaveTextContent(
+      /Vote recorded for Lane A/i
+    );
+    fireEvent.click(screen.getByTestId('section-compare-reveal'));
+    expect(screen.getByTestId('compare-section-header')).toHaveTextContent(
+      /gemini-4-hydrogen/i
+    );
+
+    fireEvent.click(screen.getByTestId('canvas-copy-btn'));
+    expect(screen.getByTestId('canvas-copy-btn')).toHaveTextContent(/Copied/i);
+
+    fireEvent.click(screen.getByTestId('studio-send-to-chat'));
+    expect(screen.getByTestId('studio-chat-badge')).toHaveTextContent(
+      /Attached to Thread/i
+    );
+
+    fireEvent.click(screen.getByTestId('control-privacy-toggle'));
+    expect(
+      screen.getByTestId('control-privacy-confirmation')
+    ).toHaveTextContent(/Zero-history active/i);
   });
 });
