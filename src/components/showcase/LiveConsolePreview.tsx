@@ -40,7 +40,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-const STAGE_HEIGHT_CLASS = 'h-[492px] sm:h-[468px] lg:h-[448px]';
+const STAGE_HEIGHT_CLASS = 'h-[540px] sm:h-[520px] lg:h-[512px]';
 
 function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
   const snippet = prompt.length > 88 ? `${prompt.slice(0, 88)}…` : prompt;
@@ -318,7 +318,11 @@ function StaticScene01Poster() {
           </div>
 
           {/* Internally scrollable transcript */}
-          <div className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+          <div
+            tabIndex={0}
+            aria-label="Console preview output"
+            className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 focus-visible:rounded-md"
+          >
             <div className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]">
               <div className="mb-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                 You
@@ -974,7 +978,9 @@ function StageViewportContent() {
           {/* Internally Scrollable Transcript / Preview Body */}
           <div
             aria-live="off"
-            className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5"
+            tabIndex={0}
+            aria-label="Console preview output"
+            className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 focus-visible:rounded-md"
           >
             {showPromptBubble ? (
               <>
