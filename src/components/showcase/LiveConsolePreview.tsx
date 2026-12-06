@@ -534,7 +534,21 @@ function StageViewportContent({
     }
   }, []);
 
-  // Any scene transition permanently dismisses the takeover cue for the rest of the session
+  // Any scene transition permanently dismisses the takeover cue and emits a subtle weave pulse on Section 07
+  const prevSceneIdxRef = useRef(activeSceneIndex);
+  useEffect(() => {
+    if (prevSceneIdxRef.current !== activeSceneIndex) {
+      prevSceneIdxRef.current = activeSceneIndex;
+      if (inView && !reducedMotion) {
+        window.dispatchEvent(
+          new CustomEvent('looma:weave-scene-pulse', {
+            detail: { sceneIndex: activeSceneIndex },
+          })
+        );
+      }
+    }
+  }, [activeSceneIndex, inView, reducedMotion]);
+
   useEffect(() => {
     if (!sceneChanged) return;
     try {

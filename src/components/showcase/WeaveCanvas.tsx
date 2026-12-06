@@ -22,7 +22,10 @@ const CARD_LIVE_BUFFER_CSS_PX = 24; // No live vermilion thread within 24px of a
 const READABLE_PAD_CSS_PX = 28; // Clear outer margin around [data-readable] text columns
 const MAX_DPR = 1.75;
 const MIN_DPR = 1.0;
+const MIN_DENSITY = 0.5;
 const FPS_WATCHDOG_FRAME_MS = 20;
+const WATCHDOG_BOOT_GRACE_MS = 1200;
+const RECT_MEASURE_THROTTLE_MS = 48;
 
 const ANCHOR_NAMES = ['route', 'compare', 'canvas', 'studio', 'control'] as const;
 
@@ -46,8 +49,12 @@ in vec4 aMeta;
 uniform vec2 uResolution;
 uniform float uDpr;
 uniform float uTime;
+uniform float uScrollProgress; // [0..1] smoothed page scroll progress
+uniform float uScrollVelocity; // [-1..1] critically damped signed scroll velocity
+uniform float uScenePulse; // [0..1] single out-expo pulse on Section 07 scene change
+uniform float uScenePhase; // cumulative subtle phase shift across Section 07 scenes
 uniform vec4 uAnchorRects[${ANCHOR_COUNT}]; // left, top, right, bottom in UV [0..1]
-uniform float uAnchorWeights[${ANCHOR_COUNT}]; // eased [0..1] per section
+uniform float uAnchorWeights[${ANCHOR_COUNT}]; // out-expo cross-faded [0..1] per section
 uniform vec4 uTrail[${TRAIL_CAPACITY}]; // xy: uv, z: weftAgeNorm [0..1], w: velocity
 uniform float uSpringAge[${TRAIL_CAPACITY}]; // [0..1] over 480ms
 uniform float uTighten; // [0..1] 550ms launch weave-tightening transition
@@ -122,11 +129,17 @@ void main() {
   float segCount = aInstance.w;
   float yCenter = (segIndex + 0.5) / segCount;
 
-  // Base 3-layer low-frequency vertical drift (Hero state)
-  float driftScale = mix(0.55, 1.45, depth);
-  float baseDrift =
-    sin(yCenter * 2.1 + uTime * (0.22 * driftScale) + lineNorm * 11.3 + phase * 6.2831) * 0.0046 * driftScale +
-    cos(yCenter * 1.15 - uTime * (0.16 * driftScale) + lineNorm * 6.1) * 0.0030 * driftScale;
+  // Continuous delta-time idle drift (~6-12 px/s in outer margins) with irrational-ratio secondary wave so it never loops visibly
+  float driftScale = mix(0.65, 1.35, depth);
+  float marginFactor = mix(0.52, 1.32, smoothstep(0.10, 0.42, abs(lineNorm - 0.5)));
+  float scrollPhase = uScrollProgress * 4.6;
+  float primaryWave =
+    sin(yCenter * 2.25 - uTime * (0.56 * driftScale) + scrollPhase + lineNorm * 10.7 + phase * 6.2831 + uScenePhase * 0.65) * 0.0088;
+  float secondaryWave =
+    cos(yCenter * 1.18 + uTime * (0.173 * driftScale) - scrollPhase * 0.38 + lineNorm * 5.9 + phase * 3.14159) * 0.0048;
+  float tertiaryWave =
+    sin(yCenter * 0.72 + uTime * (0.089 * driftScale) + lineNorm * 3.7) * 0.0026;
+  float baseDrift = (primaryWave + secondaryWave + tertiaryWave) * driftScale * marginFactor;
 
   float wRoute = uAnchorWeights[0];
   float wCompare = uAnchorWeights[1];
@@ -134,9 +147,20 @@ void main() {
   float wStudio = uAnchorWeights[3];
   float wControl = uAnchorWeights[4];
 
-  // Start from Hero loose drift, dampened cleanly as Control lattice takes over
-  float xPos = lineNorm + baseDrift * (1.0 - wControl * 0.96);
-  float stateHighlight = 0.0;
+  // Start from continuous loose drift, dampened cleanly as Control lattice takes over
+  float xPos = lineNorm + baseDrift * (1.0 - wControl * 0.94);
+
+  // Critically damped scroll-velocity trailing stretch & gentle settle (zero stepping/snapping)
+  float velBell = sin(yCenter * 3.1415926);
+  float velBend = uScrollVelocity * velBell * 0.011 * mix(0.45, 1.2, depth) * (1.0 - wControl * 0.72);
+  xPos += velBend;
+
+  // Subtle Section 07 scene-change phase ripple in outer margins (zero clutter behind copy)
+  if (uScenePulse > 0.004) {
+    xPos += sin(yCenter * 3.0 + uScenePhase + phase * 6.2831) * 0.0052 * uScenePulse * marginFactor * (1.0 - wControl * 0.8);
+  }
+
+  float stateHighlight = abs(uScrollVelocity) * 0.14 * smoothstep(0.24, 0.46, abs(lineNorm - 0.5));
   float studioTick = 0.0;
   float widthBonus = 0.0;
 
@@ -148,7 +172,7 @@ void main() {
     float nodeX = mix(r.x + (r.z - r.x) * 0.16, r.x + (r.z - r.x) * 0.84, nodeIdx / 2.0);
     float yBell = exp(-pow((yCenter - cardCy) / 0.30, 2.0));
     float targetX = mix(lineNorm, nodeX, yBell * 0.72);
-    xPos = mix(xPos, targetX + baseDrift * 0.35, wRoute);
+    xPos = mix(xPos, targetX + baseDrift * 0.38 + velBend * 0.5, wRoute);
     float distNode = abs(xPos - nodeX);
     float nodeConverge = smoothstep(0.055, 0.0, distNode) * yBell;
     stateHighlight = max(stateHighlight, wRoute * nodeConverge * 0.72);
@@ -169,7 +193,7 @@ void main() {
       : lineNorm < 0.75 ? laneB
       : marginR;
     float localSpread = (fract(lineNorm * 4.0) - 0.5) * 0.07;
-    xPos = mix(xPos, bundleX + localSpread + baseDrift * 0.22, wCompare);
+    xPos = mix(xPos, bundleX + localSpread + baseDrift * 0.28 + velBend * 0.45, wCompare);
     float laneRail = smoothstep(0.02, 0.0, min(abs(xPos - laneA), abs(xPos - laneB)));
     stateHighlight = max(stateHighlight, wCompare * laneRail * 0.42);
   }
@@ -191,13 +215,12 @@ void main() {
       targetX = mix(lineNorm, edgeHug, inY * 0.94);
       outlineEdge = smoothstep(0.045, 0.0, abs(abs(targetX - cx) - halfW)) * inY;
     }
-    xPos = mix(xPos, targetX + baseDrift * 0.18, wCanvas);
+    xPos = mix(xPos, targetX + baseDrift * 0.24 + velBend * 0.4, wCanvas);
     stateHighlight = max(stateHighlight, wCanvas * outlineEdge * 0.74);
     widthBonus += wCanvas * outlineEdge * 1.45;
   }
 
   // 05 · STUDIO: align outer rails with regular film-strip perforation tick marks along Studio card
-  // Subtle graphite/silver sprocket contrast (low vermilion tint so perforations read as film, not glitch)
   if (wStudio > 0.005) {
     vec4 r = uAnchorRects[3];
     float inY = smoothstep(r.y - 0.05, r.y + 0.02, yCenter) * (1.0 - smoothstep(r.w - 0.02, r.w + 0.05, yCenter));
@@ -211,7 +234,7 @@ void main() {
     float snapX = abs(lineNorm - railL) < abs(lineNorm - railR)
       ? mix(lineNorm, railL, nearRail * 0.45)
       : mix(lineNorm, railR, nearRail * 0.45);
-    xPos = mix(xPos, snapX + baseDrift * 0.18, wStudio);
+    xPos = mix(xPos, snapX + baseDrift * 0.24 + velBend * 0.35, wStudio);
   }
 
   // 06 · CONTROL: straight, perfectly ordered vertical lattice + one vermilion "locked" thread
@@ -229,7 +252,7 @@ void main() {
     widthBonus += uTighten * 0.65;
   }
 
-  // Optional Zero-Gravity (Release [G]): smooth continuous buoyant ribbons (<= 1.25x baseline density, never choppy)
+  // Optional Zero-Gravity (Release [G]): smooth continuous buoyant ribbons
   if (uZeroGravity > 0.002) {
     float waveA = sin(yCenter * 3.4 + uTime * 0.95 + phase * 12.56) * 0.068;
     float waveB = cos(yCenter * 1.9 - uTime * 0.62 + lineNorm * 9.4) * 0.032;
@@ -239,12 +262,18 @@ void main() {
 
   vec2 baseUv = vec2(xPos, yCenter);
 
-  // Sparse 2-4% "live" vermilion threads carry a slow traveling vertical pulse
+  // Sparse 2-4% "live" vermilion threads carry a continuous traveling vertical pulse + Section 07 scene-change pulse
   float livePulse = 0.0;
   if (isLive > 0.5) {
-    float wavePos = fract(yCenter - uTime * 0.13 + phase);
+    float wavePos = fract(yCenter - uTime * 0.16 + phase);
     float distToPulse = abs(wavePos - 0.5);
-    livePulse = exp(-(distToPulse * distToPulse) / 0.015) * (1.0 - wControl * 0.85);
+    livePulse = exp(-(distToPulse * distToPulse) / 0.016) * (1.0 - wControl * 0.85);
+    if (uScenePulse > 0.004) {
+      float sceneWaveY = 1.0 - uScenePulse;
+      float dScene = abs(yCenter - sceneWaveY);
+      float sceneFlash = exp(-(dScene * dScene) / 0.022) * uScenePulse;
+      livePulse = max(livePulse, sceneFlash);
+    }
   }
 
   // Pointer / touch attraction: Hero threads bend gently TOWARD pointer by <= 6px (damped)
@@ -272,21 +301,20 @@ void main() {
       float sDecay = 1.0 - sAge;
       float damped = sDecay * sDecay;
       float depthResponse = mix(0.55, 1.0, depth);
-      // Pull thread smoothly toward pointer (negative deltaPx.x direction)
       float pullDir = clamp(-deltaPx.x / max(radiusPx * 0.45, 1.0), -1.0, 1.0);
       dispPx += radial * damped * maxBendPx * depthResponse * pullDir;
     }
   }
 
   float dispX = clamp(dispPx, -maxBendPx, maxBendPx) / max(uResolution.x, 1.0);
-
   heat = clamp(heat, 0.0, 1.25);
 
   float depthThickness = mix(0.85, 1.25, depth);
   float tickWidthBonus = studioTick * 3.2;
   float lockedWidthBonus = lockedBoost * 0.7;
   float thicknessPx = (depthThickness + clamp(heat + livePulse * 0.4, 0.0, 1.0) * 0.65 + tickWidthBonus + widthBonus + lockedWidthBonus) * uDpr;
-  float segHeightUv = mix((1.0 / segCount) * 1.08, (1.0 / segCount) * 0.52, studioTick);
+  float velStretch = 1.0 + abs(uScrollVelocity) * 0.28;
+  float segHeightUv = mix((1.0 / segCount) * 1.10 * velStretch, (1.0 / segCount) * 0.52, studioTick);
 
   vec2 segSize = vec2(
     thicknessPx / max(uResolution.x, 1.0),
@@ -393,10 +421,10 @@ void main() {
   float safeLivePulse = vLivePulse * textClearance * (1.0 - nearCardMask);
   float safeLocked = vLockedBoost * textClearance * (1.0 - nearCardMask);
 
-  // Keep central copy column calm (<= 6% alpha behind copy) while keeping outer margins & weave states crisp
-  float centerBand = smoothstep(0.08, 0.34, abs(vUv.x - 0.5));
-  float centerAttenuation = mix(0.12, 1.0, centerBand);
-  float effectiveClearance = textClearance * mix(centerAttenuation, 1.0, clamp(vStateHighlight + vStudioTick, 0.0, 1.0));
+  // Keep central copy column calm (<= 6% alpha behind copy in both themes) while keeping outer margins & weave states crisp
+  float centerBand = smoothstep(0.10, 0.36, abs(vUv.x - 0.5));
+  float centerAttenuation = mix(0.095, 1.0, centerBand);
+  float effectiveClearance = textClearance * mix(centerAttenuation, 1.0, clamp(vStateHighlight + vStudioTick, 0.0, 1.0) * centerBand);
 
   float depthAlpha = mix(0.58, 1.34, vDepth);
   float activeMix = clamp(vHeat + safeLivePulse * 0.92 + vStateHighlight + safeLocked, 0.0, 1.0);
@@ -428,12 +456,28 @@ function compileShader(
   return shader;
 }
 
+interface ThreadSpec {
+  xNorm: number;
+  depth: number;
+  isLive: number;
+  phase: number;
+  isLocked: number;
+  priority: number;
+}
+
+/**
+ * Packs dynamic weft instances FIRST (0..TRAIL_CAPACITY-1), followed by warp threads
+ * ordered by even spatial priority (outer live/locked threads first, then interleaved across
+ * the full viewport width). That allows zero-stall adaptive density downgrades by simply
+ * adjusting the draw instance count — no GPU buffer reallocation!
+ */
 function buildLayeredWarpAndWeftInstances(isMobile: boolean): {
   instanceData: Float32Array;
   metaData: Float32Array;
-  count: number;
+  totalCount: number;
+  warpInstanceCount: number;
 } {
-  const warpSegs = 30;
+  const warpSegs = 28;
   const layers = isMobile
     ? [
         { count: 14, depth: 0.0 },
@@ -446,12 +490,7 @@ function buildLayeredWarpAndWeftInstances(isMobile: boolean): {
         { count: 12, depth: 1.0 },
       ];
 
-  const totalThreads = layers.reduce((sum, l) => sum + l.count, 0);
-  const totalInstances = totalThreads * warpSegs + TRAIL_CAPACITY;
-  const instanceData = new Float32Array(totalInstances * 4);
-  const metaData = new Float32Array(totalInstances * 4);
-
-  let offset = 0;
+  const threads: ThreadSpec[] = [];
   let globalThreadIndex = 0;
 
   for (const layer of layers) {
@@ -461,32 +500,37 @@ function buildLayeredWarpAndWeftInstances(isMobile: boolean): {
         0.99,
         Math.max(0.01, (c + 0.5) / layer.count + jitter)
       );
-      // 2-4% sparse live vermilion threads strictly in outer margin gutters (far from card/text edges)
       const isLive =
         layer.depth === 1.0 &&
         (c === 0 || (!isMobile && c === layer.count - 1))
           ? 1.0
           : 0.0;
-      // Single vermilion "locked" thread for Control state in the far-right gutter (>24px outside cards)
       const isLocked = layer.depth === 1.0 && c === layer.count - 1 ? 1.0 : 0.0;
       const phase = ((globalThreadIndex * 0.6180339) % 1 + 1) % 1;
-
-      for (let s = 0; s < warpSegs; s++) {
-        instanceData[offset] = xNorm;
-        instanceData[offset + 1] = s;
-        instanceData[offset + 2] = 0; // warp
-        instanceData[offset + 3] = warpSegs;
-
-        metaData[offset] = layer.depth;
-        metaData[offset + 1] = isLive;
-        metaData[offset + 2] = phase;
-        metaData[offset + 3] = isLocked;
-        offset += 4;
-      }
+      // Priority 0: live/locked gutter threads; Priority 1: even threads; Priority 2: odd threads
+      const priority = isLive > 0.5 || isLocked > 0.5 ? 0 : c % 2 === 0 ? 1 : 2;
+      threads.push({
+        xNorm,
+        depth: layer.depth,
+        isLive,
+        phase,
+        isLocked,
+        priority,
+      });
       globalThreadIndex += 1;
     }
   }
 
+  threads.sort((a, b) => a.priority - b.priority);
+
+  const warpInstanceCount = threads.length * warpSegs;
+  const totalCount = TRAIL_CAPACITY + warpInstanceCount;
+  const instanceData = new Float32Array(totalCount * 4);
+  const metaData = new Float32Array(totalCount * 4);
+
+  let offset = 0;
+
+  // 1. Dynamic weft slots first so they are ALWAYS drawn regardless of density tier
   for (let i = 0; i < TRAIL_CAPACITY; i++) {
     instanceData[offset] = i;
     instanceData[offset + 1] = 0;
@@ -500,7 +544,23 @@ function buildLayeredWarpAndWeftInstances(isMobile: boolean): {
     offset += 4;
   }
 
-  return { instanceData, metaData, count: totalInstances };
+  // 2. Priority-ordered warp threads
+  for (const thread of threads) {
+    for (let s = 0; s < warpSegs; s++) {
+      instanceData[offset] = thread.xNorm;
+      instanceData[offset + 1] = s;
+      instanceData[offset + 2] = 0; // warp
+      instanceData[offset + 3] = warpSegs;
+
+      metaData[offset] = thread.depth;
+      metaData[offset + 1] = thread.isLive;
+      metaData[offset + 2] = thread.phase;
+      metaData[offset + 3] = thread.isLocked;
+      offset += 4;
+    }
+  }
+
+  return { instanceData, metaData, totalCount, warpInstanceCount };
 }
 
 interface GlPipeline {
@@ -511,10 +571,15 @@ interface GlPipeline {
   quadBuf: WebGLBuffer;
   instBuf: WebGLBuffer;
   metaBuf: WebGLBuffer;
-  instanceCount: number;
+  totalCount: number;
+  warpInstanceCount: number;
   uResolution: WebGLUniformLocation | null;
   uDpr: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
+  uScrollProgress: WebGLUniformLocation | null;
+  uScrollVelocity: WebGLUniformLocation | null;
+  uScenePulse: WebGLUniformLocation | null;
+  uScenePhase: WebGLUniformLocation | null;
   uAnchorRects: WebGLUniformLocation | null;
   uAnchorWeights: WebGLUniformLocation | null;
   uReadableRects: WebGLUniformLocation | null;
@@ -585,7 +650,7 @@ function initPipeline(
   gl.enableVertexAttribArray(aQuadPos);
   gl.vertexAttribPointer(aQuadPos, 2, gl.FLOAT, false, 0, 0);
 
-  const { instanceData, metaData, count } =
+  const { instanceData, metaData, totalCount, warpInstanceCount } =
     buildLayeredWarpAndWeftInstances(isMobile);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
@@ -614,10 +679,15 @@ function initPipeline(
     quadBuf,
     instBuf,
     metaBuf,
-    instanceCount: count,
+    totalCount,
+    warpInstanceCount,
     uResolution: gl.getUniformLocation(program, 'uResolution'),
     uDpr: gl.getUniformLocation(program, 'uDpr'),
     uTime: gl.getUniformLocation(program, 'uTime'),
+    uScrollProgress: gl.getUniformLocation(program, 'uScrollProgress'),
+    uScrollVelocity: gl.getUniformLocation(program, 'uScrollVelocity'),
+    uScenePulse: gl.getUniformLocation(program, 'uScenePulse'),
+    uScenePhase: gl.getUniformLocation(program, 'uScenePhase'),
     uAnchorRects: gl.getUniformLocation(program, 'uAnchorRects[0]'),
     uAnchorWeights: gl.getUniformLocation(program, 'uAnchorWeights[0]'),
     uReadableRects: gl.getUniformLocation(program, 'uReadableRects[0]'),
@@ -653,7 +723,6 @@ export function WeaveCanvas() {
   const isDarkRef = useRef(true);
   const redrawStaticRef = useRef<(() => void) | null>(null);
   const [webglReady, setWebglReady] = useState(false);
-  const [watchdogDegraded, setWatchdogDegraded] = useState(false);
 
   useEffect(() => {
     isDarkRef.current = resolvedTheme !== 'light';
@@ -697,31 +766,89 @@ export function WeaveCanvas() {
     const readableRectsData = new Float32Array(READABLE_CAPACITY * 4);
     let readableCount = 0;
 
+    // Cached DOM references to avoid synchronous querySelectorAll on every scroll frame
+    let cachedAnchors: (HTMLElement | null)[] = [];
+    let cachedReadables: HTMLElement[] = [];
+    const refreshDomNodeCache = () => {
+      cachedAnchors = ANCHOR_NAMES.map((name) =>
+        document.querySelector<HTMLElement>(`[data-weave-anchor="${name}"]`)
+      );
+      cachedReadables = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-readable]')
+      );
+    };
+    refreshDomNodeCache();
+
     let lastPointer: { x: number; y: number; time: number } | null = null;
     let dprCeiling = MAX_DPR;
     let currentDpr = Math.min(window.devicePixelRatio || 1, dprCeiling);
+    let density = 1.0;
     let isOnscreen = true;
     let isContextLost = false;
     let unsubSharedRaf: (() => void) | null = null;
     let firstFrameRendered = false;
     let rectsDirty = true;
-    const startTime = performance.now();
+    let lastRectMeasureMs = -1000;
+    const mountTimeMs = performance.now();
 
-    // Adaptive FPS watchdog (>20ms steps DPR toward 1.0)
-    let lastFrameTime = startTime;
+    // Continuous delta-time shader clock (never freezes when idle, never jumps on tab switch)
+    let elapsedTimeSec = 0;
+
+    // Critically damped scroll progress & scroll velocity
+    let prevScrollY = window.scrollY;
+    let smoothScrollProgress = 0;
+    let smoothScrollVel = 0;
+    let scrollVelDeriv = 0;
+
+    // Section 07 scene-change pulse & phase shift
+    let scenePulseStartSec = -10;
+    let targetScenePhase = 0;
+    let smoothScenePhase = 0;
+
+    // Gradual adaptive-quality watchdog (lowers DPR -> lowers density; never halts uTime)
+    let lastFrameTime = mountTimeMs;
     let sampleCount = 0;
     let accumDelta = 0;
-    let criticalSlowWindows = 0;
 
-    const measureDomRects = () => {
+    const getActiveInstanceCount = () => {
+      if (!pipeline) return 0;
+      const activeWarp = Math.floor(pipeline.warpInstanceCount * density);
+      return TRAIL_CAPACITY + activeWarp;
+    };
+
+    const getDominantState = (): string => {
+      let bestIdx = -1;
+      let bestWeight = 0.22;
+      for (let i = 0; i < ANCHOR_COUNT; i++) {
+        if (smoothAnchorWeights[i] > bestWeight) {
+          bestWeight = smoothAnchorWeights[i];
+          bestIdx = i;
+        }
+      }
+      return bestIdx >= 0 ? ANCHOR_NAMES[bestIdx] : 'hero';
+    };
+
+    const measureDomRects = (nowMs: number, force = false) => {
+      if (!force && nowMs - lastRectMeasureMs < RECT_MEASURE_THROTTLE_MS) {
+        return;
+      }
+      lastRectMeasureMs = nowMs;
       rectsDirty = false;
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
 
+      if (cachedAnchors.length < ANCHOR_COUNT) {
+        refreshDomNodeCache();
+      }
+
       for (let i = 0; i < ANCHOR_COUNT; i++) {
-        const el = document.querySelector<HTMLElement>(
-          `[data-weave-anchor="${ANCHOR_NAMES[i]}"]`
-        );
+        let el = cachedAnchors[i];
+        if (!el || !el.isConnected) {
+          el = document.querySelector<HTMLElement>(
+            `[data-weave-anchor="${ANCHOR_NAMES[i]}"]`
+          );
+          cachedAnchors[i] = el;
+        }
         const base = i * 4;
         if (!el) {
           targetAnchorRects[base] = -2;
@@ -745,21 +872,25 @@ export function WeaveCanvas() {
 
       const padX = READABLE_PAD_CSS_PX / vw;
       const padY = 18 / vh;
-      const readableNodes = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-readable]')
-      );
-      const scored = readableNodes
-        .map((el) => {
-          const rect = el.getBoundingClientRect();
-          const cy = (rect.top + rect.bottom) * 0.5;
-          const dist = Math.abs(cy - vh * 0.5);
-          return { rect, dist };
-        })
-        .filter((item) => item.rect.bottom > -80 && item.rect.top < vh + 80)
-        .sort((a, b) => a.dist - b.dist)
-        .slice(0, READABLE_CAPACITY);
+      if (cachedReadables.length === 0) {
+        cachedReadables = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-readable]')
+        );
+      }
 
-      readableCount = scored.length;
+      const scored: { rect: DOMRect; dist: number }[] = [];
+      for (const el of cachedReadables) {
+        if (!el.isConnected) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > -80 && rect.top < vh + 80) {
+          const cy = (rect.top + rect.bottom) * 0.5;
+          scored.push({ rect, dist: Math.abs(cy - vh * 0.5) });
+        }
+      }
+      scored.sort((a, b) => a.dist - b.dist);
+      const count = Math.min(READABLE_CAPACITY, scored.length);
+      readableCount = count;
+
       for (let i = 0; i < READABLE_CAPACITY; i++) {
         const base = i * 4;
         const entry = scored[i];
@@ -783,11 +914,25 @@ export function WeaveCanvas() {
         Math.min(window.devicePixelRatio || 1, dprCeiling)
       );
       isMobileViewport = window.innerWidth < 640;
-      const width = Math.max(1, Math.floor(container.clientWidth || window.innerWidth));
-      const height = Math.max(1, Math.floor(container.clientHeight || window.innerHeight));
-      canvas.width = Math.floor(width * currentDpr);
-      canvas.height = Math.floor(height * currentDpr);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      const width = Math.max(
+        1,
+        Math.floor(container.clientWidth || window.innerWidth)
+      );
+      const height = Math.max(
+        1,
+        Math.floor(container.clientHeight || window.innerHeight)
+      );
+      const targetW = Math.floor(width * currentDpr);
+      const targetH = Math.floor(height * currentDpr);
+
+      // Guard against redundant WebGL2 framebuffer reallocations (eliminates scroll stalls!)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+        gl.viewport(0, 0, targetW, targetH);
+      }
+      container.setAttribute('data-webgl-dpr', String(currentDpr));
+      container.setAttribute('data-webgl-density', String(density));
       rectsDirty = true;
     };
 
@@ -796,31 +941,84 @@ export function WeaveCanvas() {
     let targetGravity = 0;
     let smoothGravity = 0;
 
-    const drawSingleFrame = (now: number, staticComposed: boolean) => {
+    const drawSingleFrame = (
+      now: number,
+      dtMs: number,
+      staticComposed: boolean
+    ) => {
       if (!pipeline || isContextLost) return;
 
+      const dtSec = Math.min(0.05, Math.max(0.001, dtMs * 0.001));
+
       if (rectsDirty || staticComposed) {
-        measureDomRects();
+        measureDomRects(now, !firstFrameRendered || staticComposed);
         if (!firstFrameRendered || staticComposed) {
           smoothAnchorRects.set(targetAnchorRects);
           smoothAnchorWeights.set(targetAnchorWeights);
         }
       }
 
+      let scenePulseValue = 0;
       if (!staticComposed) {
+        // 1. Continuous delta-time shader clock
+        elapsedTimeSec += dtSec;
+
+        // 2. Scroll progress & critically damped scroll velocity (omega = 9.5 rad/s, zeta = 1.0)
+        const currentScrollY = window.scrollY;
+        const maxScroll = Math.max(
+          1,
+          document.documentElement.scrollHeight - window.innerHeight
+        );
+        const rawProgress = Math.min(1, Math.max(0, currentScrollY / maxScroll));
+        const rawVelPxPerMs = (currentScrollY - prevScrollY) / Math.max(8, dtMs);
+        prevScrollY = currentScrollY;
+        const targetVel = Math.max(-1, Math.min(1, rawVelPxPerMs / 2.2));
+
+        smoothScrollProgress +=
+          (rawProgress - smoothScrollProgress) * (1 - Math.exp(-dtSec * 12));
+
+        const omega = 9.5;
+        const f = 1 + 2 * dtSec * omega;
+        const oo = omega * omega;
+        const hoo = dtSec * oo;
+        const hhoo = dtSec * hoo;
+        const detInv = 1 / (f + hhoo);
+        const nextVel =
+          (f * smoothScrollVel + dtSec * scrollVelDeriv + hhoo * targetVel) *
+          detInv;
+        const nextDeriv =
+          (scrollVelDeriv + hoo * (targetVel - smoothScrollVel)) * detInv;
+        smoothScrollVel = Math.abs(nextVel) < 0.0004 ? 0 : nextVel;
+        scrollVelDeriv = Math.abs(nextDeriv) < 0.0004 ? 0 : nextDeriv;
+
+        // 3. 600–900ms out-expo cross-fade between the 6 weave states (tau = 0.24s -> 95% in 720ms)
+        const stateAlpha = 1 - Math.exp(-dtSec / 0.24);
+        const rectAlpha = 1 - Math.exp(-dtSec / 0.11);
         for (let i = 0; i < ANCHOR_COUNT; i++) {
           smoothAnchorWeights[i] +=
-            (targetAnchorWeights[i] - smoothAnchorWeights[i]) * 0.16;
+            (targetAnchorWeights[i] - smoothAnchorWeights[i]) * stateAlpha;
           const b = i * 4;
-          smoothAnchorRects[b] += (targetAnchorRects[b] - smoothAnchorRects[b]) * 0.2;
+          smoothAnchorRects[b] +=
+            (targetAnchorRects[b] - smoothAnchorRects[b]) * rectAlpha;
           smoothAnchorRects[b + 1] +=
-            (targetAnchorRects[b + 1] - smoothAnchorRects[b + 1]) * 0.2;
+            (targetAnchorRects[b + 1] - smoothAnchorRects[b + 1]) * rectAlpha;
           smoothAnchorRects[b + 2] +=
-            (targetAnchorRects[b + 2] - smoothAnchorRects[b + 2]) * 0.2;
+            (targetAnchorRects[b + 2] - smoothAnchorRects[b + 2]) * rectAlpha;
           smoothAnchorRects[b + 3] +=
-            (targetAnchorRects[b + 3] - smoothAnchorRects[b + 3]) * 0.2;
+            (targetAnchorRects[b + 3] - smoothAnchorRects[b + 3]) * rectAlpha;
         }
-        smoothGravity += (targetGravity - smoothGravity) * 0.12;
+
+        // 4. Section 07 scene-change pulse & cumulative phase shift
+        smoothScenePhase +=
+          (targetScenePhase - smoothScenePhase) * (1 - Math.exp(-dtSec / 0.26));
+        const pulseElapsed = elapsedTimeSec - scenePulseStartSec;
+        if (pulseElapsed >= 0 && pulseElapsed < 0.78) {
+          const pNorm = pulseElapsed / 0.78;
+          scenePulseValue = Math.pow(1 - pNorm, 2.4);
+        }
+
+        const gravAlpha = 1 - Math.exp(-dtSec / 0.14);
+        smoothGravity += (targetGravity - smoothGravity) * gravAlpha;
         if (Math.abs(targetGravity - smoothGravity) < 0.002) {
           smoothGravity = targetGravity;
         }
@@ -841,8 +1039,17 @@ export function WeaveCanvas() {
 
       gl.uniform2f(pipeline.uResolution, canvas.width, canvas.height);
       gl.uniform1f(pipeline.uDpr, currentDpr);
-      // Fixed composed timestamp for reduced-motion so sparse vermilion pulses & gentle bowing show cleanly
-      gl.uniform1f(pipeline.uTime, staticComposed ? 3.4 : (now - startTime) * 0.001);
+      gl.uniform1f(pipeline.uTime, staticComposed ? 3.4 : elapsedTimeSec);
+      gl.uniform1f(
+        pipeline.uScrollProgress,
+        staticComposed ? 0.0 : smoothScrollProgress
+      );
+      gl.uniform1f(
+        pipeline.uScrollVelocity,
+        staticComposed ? 0.0 : smoothScrollVel
+      );
+      gl.uniform1f(pipeline.uScenePulse, staticComposed ? 0.0 : scenePulseValue);
+      gl.uniform1f(pipeline.uScenePhase, staticComposed ? 0.0 : smoothScenePhase);
       gl.uniform1f(pipeline.uIsMobile, isMobileViewport ? 1.0 : 0.0);
       gl.uniform1f(pipeline.uTighten, tightenValue);
       gl.uniform1f(pipeline.uZeroGravity, staticComposed ? 0.0 : smoothGravity);
@@ -858,10 +1065,10 @@ export function WeaveCanvas() {
         gl.uniform1f(pipeline.uAccentAlpha, 0.78);
         gl.uniform1f(pipeline.uWeftAlpha, 0.74);
       } else {
-        // Warm Paper tuning: elevated archival graphite ink contrast & Signal Vermilion so all 6 states match Obsidian legibility (center behind copy stays <= 6%)
+        // Warm Paper archival graphite ink & Signal Vermilion (center behind copy strictly <= 6%)
         gl.uniform3f(pipeline.uBaseColor, 0.055, 0.052, 0.048);
         gl.uniform3f(pipeline.uAccentColor, 0.86, 0.235, 0.11);
-        gl.uniform1f(pipeline.uBaseAlpha, 0.46);
+        gl.uniform1f(pipeline.uBaseAlpha, 0.44);
         gl.uniform1f(pipeline.uAccentAlpha, 0.84);
         gl.uniform1f(pipeline.uWeftAlpha, 0.76);
       }
@@ -869,7 +1076,6 @@ export function WeaveCanvas() {
       for (let i = 0; i < TRAIL_CAPACITY; i++) {
         const base = i * 4;
         if (staticComposed && i === 0) {
-          // Subtle composed static bow near the right architectural edge under prefers-reduced-motion
           trailUniformData[base] = 0.88;
           trailUniformData[base + 1] = 0.44;
           trailUniformData[base + 2] = 0.42;
@@ -899,7 +1105,7 @@ export function WeaveCanvas() {
       gl.uniform4fv(pipeline.uTrail, trailUniformData);
       gl.uniform1fv(pipeline.uSpringAge, springUniformData);
 
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, pipeline.instanceCount);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, getActiveInstanceCount());
 
       if (!firstFrameRendered) {
         firstFrameRendered = true;
@@ -907,13 +1113,12 @@ export function WeaveCanvas() {
       }
     };
 
-    // Under prefers-reduced-motion or Save-Data: render a real composed static frame from the SAME shader (no rAF loop!)
+    // Under prefers-reduced-motion or Save-Data: render a real composed static frame (no rAF loop)
     if (staticMode) {
       let settleTimer = 0;
       const drawStatic = () => {
-        attachWeavePerfDebugHandle();
-    resize();
-        drawSingleFrame(performance.now(), true);
+        resize();
+        drawSingleFrame(performance.now(), 16.67, true);
       };
       redrawStaticRef.current = drawStatic;
       drawStatic();
@@ -922,8 +1127,12 @@ export function WeaveCanvas() {
         window.clearTimeout(settleTimer);
         settleTimer = window.setTimeout(drawStatic, 90);
       };
-      window.addEventListener('scroll', onStaticScrollOrResize, { passive: true });
-      window.addEventListener('resize', onStaticScrollOrResize, { passive: true });
+      window.addEventListener('scroll', onStaticScrollOrResize, {
+        passive: true,
+      });
+      window.addEventListener('resize', onStaticScrollOrResize, {
+        passive: true,
+      });
 
       return () => {
         redrawStaticRef.current = null;
@@ -1009,6 +1218,12 @@ export function WeaveCanvas() {
       }
     };
 
+    const handleScenePulse = () => {
+      if (!isOnscreen || isContextLost) return;
+      scenePulseStartSec = elapsedTimeSec;
+      targetScenePhase += 0.42;
+    };
+
     const handleWeaveTighten = (event: Event) => {
       const custom = event as CustomEvent<{ durationMs?: number }>;
       tightenDurationMs = custom.detail?.durationMs ?? 540;
@@ -1033,61 +1248,65 @@ export function WeaveCanvas() {
         return;
       }
 
-      const dt = now - lastFrameTime;
+      const rawDt = now - lastFrameTime;
       lastFrameTime = now;
-      if (firstFrameRendered && dt > 0 && dt < 500) {
-        weavePerf.recordFrame(dt, {
+      const effectiveDt = rawDt > 0 && rawDt < 500 ? rawDt : 16.67;
+
+      if (firstFrameRendered && rawDt > 0 && rawDt < 500) {
+        weavePerf.recordFrame(rawDt, {
           dpr: currentDpr,
-          density: 1,
-          instanceCount: pipeline.instanceCount,
+          density,
+          instanceCount: getActiveInstanceCount(),
+          activeState: getDominantState(),
+          scrollVelocity: smoothScrollVel,
         });
-        accumDelta += dt;
-        sampleCount += 1;
-        if (sampleCount >= 30) {
-          const avgMs = accumDelta / sampleCount;
-          if (avgMs > FPS_WATCHDOG_FRAME_MS && dprCeiling > MIN_DPR) {
-            const prevDpr = currentDpr;
-            dprCeiling = Math.max(
-              MIN_DPR,
-              Number((dprCeiling - 0.35).toFixed(2))
-            );
-            attachWeavePerfDebugHandle();
-    resize();
-            weavePerf.recordWatchdog({
-              atMs: Math.round(now - startTime),
-              reason: `avg ${avgMs.toFixed(1)}ms > ${FPS_WATCHDOG_FRAME_MS}ms`,
-              fromDpr: prevDpr,
-              toDpr: currentDpr,
-              fromDensity: 1,
-              toDensity: 1,
-            });
-            container.setAttribute('data-webgl-dpr', String(currentDpr));
-            criticalSlowWindows = 0;
-          } else if (avgMs > 85 && dprCeiling <= MIN_DPR) {
-            criticalSlowWindows += 1;
-            if (criticalSlowWindows >= 4) {
-              weavePerf.recordWatchdog({
-                atMs: Math.round(now - startTime),
-                reason: `halt avg ${avgMs.toFixed(1)}ms`,
-                fromDpr: currentDpr,
-                toDpr: currentDpr,
-                fromDensity: 1,
-                toDensity: 0,
-              });
-              setWatchdogDegraded(true);
-              setWebglReady(false);
-              stopLoop();
-              return;
+
+        // Gradual adaptive-quality watchdog after boot grace window (never stops uTime!)
+        if (now - mountTimeMs > WATCHDOG_BOOT_GRACE_MS) {
+          accumDelta += rawDt;
+          sampleCount += 1;
+          if (sampleCount >= 30) {
+            const avgMs = accumDelta / sampleCount;
+            if (avgMs > FPS_WATCHDOG_FRAME_MS) {
+              if (currentDpr > MIN_DPR) {
+                const prevDpr = currentDpr;
+                dprCeiling = Math.max(
+                  MIN_DPR,
+                  Number((currentDpr - 0.25).toFixed(2))
+                );
+                resize();
+                weavePerf.recordWatchdog({
+                  atMs: Math.round(now - mountTimeMs),
+                  reason: `DPR step (avg ${avgMs.toFixed(1)}ms)`,
+                  fromDpr: prevDpr,
+                  toDpr: currentDpr,
+                  fromDensity: density,
+                  toDensity: density,
+                });
+              } else if (density > MIN_DENSITY) {
+                const prevDensity = density;
+                density = Math.max(
+                  MIN_DENSITY,
+                  Number((density - 0.25).toFixed(2))
+                );
+                container.setAttribute('data-webgl-density', String(density));
+                weavePerf.recordWatchdog({
+                  atMs: Math.round(now - mountTimeMs),
+                  reason: `Density step (avg ${avgMs.toFixed(1)}ms)`,
+                  fromDpr: currentDpr,
+                  toDpr: currentDpr,
+                  fromDensity: prevDensity,
+                  toDensity: density,
+                });
+              }
             }
-          } else {
-            criticalSlowWindows = 0;
+            accumDelta = 0;
+            sampleCount = 0;
           }
-          accumDelta = 0;
-          sampleCount = 0;
         }
       }
 
-      drawSingleFrame(now, false);
+      drawSingleFrame(now, effectiveDt, false);
     };
 
     const startLoop = () => {
@@ -1101,7 +1320,9 @@ export function WeaveCanvas() {
         return;
       }
       lastFrameTime = performance.now();
+      prevScrollY = window.scrollY;
       container.setAttribute('data-webgl-dpr', String(currentDpr));
+      container.setAttribute('data-webgl-density', String(density));
       unsubSharedRaf = subscribeRaf(renderFrame);
     };
 
@@ -1119,7 +1340,6 @@ export function WeaveCanvas() {
       isContextLost = true;
       stopLoop();
       setWebglReady(false);
-      // Zero-PII diagnostic capture on WebGL context loss
       void import('@sentry/nextjs')
         .then((Sentry) => {
           Sentry.captureMessage('showcase_weave_webgl_context_lost', {
@@ -1136,8 +1356,7 @@ export function WeaveCanvas() {
       isContextLost = false;
       pipeline = initPipeline(gl, isMobileViewport);
       if (pipeline) {
-        attachWeavePerfDebugHandle();
-    resize();
+        resize();
         firstFrameRendered = false;
         startLoop();
       }
@@ -1145,9 +1364,10 @@ export function WeaveCanvas() {
 
     attachWeavePerfDebugHandle();
     resize();
+
+    // Observe ONLY the fixed viewport container (never document.body, which stalls GPU on hydration/layout shifts)
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
-    resizeObserver.observe(document.body);
 
     let intersectionObserver: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === 'function') {
@@ -1172,6 +1392,7 @@ export function WeaveCanvas() {
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('looma:weave-pulse', handleWeavePulse);
+    window.addEventListener('looma:weave-scene-pulse', handleScenePulse);
     window.addEventListener('looma:weave-tighten', handleWeaveTighten);
     window.addEventListener('looma:weave-gravity', handleWeaveGravity);
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -1192,6 +1413,7 @@ export function WeaveCanvas() {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', resize);
       window.removeEventListener('looma:weave-pulse', handleWeavePulse);
+      window.removeEventListener('looma:weave-scene-pulse', handleScenePulse);
       window.removeEventListener('looma:weave-tighten', handleWeaveTighten);
       window.removeEventListener('looma:weave-gravity', handleWeaveGravity);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -1208,10 +1430,10 @@ export function WeaveCanvas() {
       aria-hidden="true"
       data-testid="weave-canvas-container"
       data-webgl-ready={webglReady ? 'true' : 'false'}
-      data-webgl-watchdog={watchdogDegraded ? 'degraded' : 'active'}
+      data-webgl-watchdog="active"
       className="pointer-events-none fixed inset-0 z-0 h-[100dvh] w-screen overflow-hidden"
     >
-      {/* Pre-rendered per-theme SVG poster fallback (no-WebGL / before boot): vertical warp + bowed margins + vermilion accent + studio ticks */}
+      {/* Pre-rendered per-theme SVG poster fallback (no-WebGL / before boot) */}
       <svg
         data-testid="weave-poster-fallback"
         viewBox="0 0 1440 900"
@@ -1253,7 +1475,6 @@ export function WeaveCanvas() {
           fill="url(#looma-warp-poster)"
           mask="url(#looma-poster-fade)"
         />
-        {/* Bowed outer margin accent threads + subtle Studio ticks */}
         <path
           d="M 72 0 Q 94 420 72 900"
           fill="none"
