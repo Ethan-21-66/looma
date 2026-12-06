@@ -610,6 +610,55 @@ html.theme-crossfade [data-theme-surface] {
   }
 }
 
+@keyframes loom-scene-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.loom-scene-enter {
+  animation: loom-scene-enter var(--dur-base) var(--ease-enter) both;
+}
+
+@keyframes loom-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.loom-live-pulse {
+  animation: loom-live-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes loom-scroll-rail-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .loom-scroll-rail-css {
+    transform-origin: left center;
+    animation: loom-scroll-rail-fill linear both;
+    animation-timeline: view();
+    animation-range: contain 0% contain 100%;
+  }
+}
+
 @keyframes loom-scroll-enter {
   from {
     transform: translate3d(0, 16px, 0);
@@ -680,7 +729,10 @@ html.theme-crossfade [data-theme-surface] {
   .loom-once-pulse,
   .loom-clip-wipe,
   .loom-edge-pulse,
-  .loom-thread-draw {
+  .loom-thread-draw,
+  .loom-scene-enter,
+  .loom-live-pulse,
+  .loom-scroll-rail-css {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;

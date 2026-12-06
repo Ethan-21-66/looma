@@ -161,3 +161,46 @@ export function clearPendingLaunchIntent(): void {
     // ignore
   }
 }
+
+/**
+ * Validates a Clerk redirect_url so launch intents (/workspace?mode=...&prompt=...&from=showcase)
+ * survive sign-in / sign-up redirects safely without permitting open redirects or invalid params.
+ */
+export function sanitizeClerkRedirectUrl(
+  raw: string | null | undefined,
+  fallback = '/workspace'
+): string {
+  if (!raw || typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  // Reject absolute URLs, protocol-relative URLs, or backslashes
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return fallback;
+  }
+
+  try {
+    const parsed = new URL(trimmed, 'https://looma.local');
+    if (parsed.origin !== 'https://looma.local') return fallback;
+    if (parsed.pathname === '/workspace') {
+      const intent = parseWorkspaceLaunchIntent(parsed.searchParams);
+      if (!intent) return '/workspace';
+      if (intent.startTour && !intent.prompt && !parsed.searchParams.has('mode')) {
+        return '/workspace?tour=1';
+      }
+      return buildWorkspaceLaunchUrl({
+        mode: intent.mode,
+        prompt: intent.prompt,
+        from: intent.fromShowcase ? 'showcase' : undefined,
+      });
+    }
+    if (
+      parsed.pathname === '/studio' ||
+      parsed.pathname === '/settings' ||
+      parsed.pathname.startsWith('/c/')
+    ) {
+      return `${parsed.pathname}${parsed.search}`;
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}

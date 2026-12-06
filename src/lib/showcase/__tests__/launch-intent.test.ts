@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  ALLOWED_LAUNCH_MODES,
   buildWorkspaceLaunchUrl,
   clearPendingLaunchIntent,
   MAX_SHOWCASE_PROMPT_LENGTH,
   parseWorkspaceLaunchIntent,
   readPendingLaunchIntent,
+  sanitizeClerkRedirectUrl,
   sanitizeShowcasePrompt,
   savePendingLaunchIntent,
 } from '../launch-intent';
@@ -23,26 +25,40 @@ describe('Showcase Launch-Intent Contract', () => {
     expect(capped.length).toBe(MAX_SHOWCASE_PROMPT_LENGTH);
   });
 
-  it('builds and parses validated URLs with prefill-only invariant (autoSend: false)', () => {
+  it('builds and parses validated URLs for all 4 modes with prefill-only invariant (autoSend: false)', () => {
+    for (const mode of ALLOWED_LAUNCH_MODES) {
+      const prompt = `Prompt for ${mode} mode with special chars & ? =`;
+      const url = buildWorkspaceLaunchUrl({
+        mode,
+        prompt,
+        from: 'showcase',
+      });
+
+      expect(url).toMatch(/^\/workspace\?/);
+      expect(url).toContain(`mode=${mode}`);
+      expect(url).toContain('from=showcase');
+
+      const queryString = url.slice(url.indexOf('?'));
+      const parsed = parseWorkspaceLaunchIntent(queryString);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.mode).toBe(mode);
+      expect(parsed?.prompt).toBe(prompt);
+      expect(parsed?.openCanvas).toBe(mode === 'canvas');
+      expect(parsed?.fromShowcase).toBe(true);
+      expect(parsed?.autoSend).toBe(false);
+    }
+  });
+
+  it('caps oversized prompts inside buildWorkspaceLaunchUrl and parseWorkspaceLaunchIntent', () => {
+    const oversized = 'Kyoto '.repeat(500);
     const url = buildWorkspaceLaunchUrl({
-      mode: 'compare',
-      prompt: 'Compare latency & cost across models <script>alert(1)</script>',
+      mode: 'chat',
+      prompt: oversized,
       from: 'showcase',
     });
-
-    expect(url).toMatch(/^\/workspace\?/);
-    expect(url).toContain('mode=compare');
-    expect(url).toContain('from=showcase');
-
-    const queryString = url.slice(url.indexOf('?'));
-    const parsed = parseWorkspaceLaunchIntent(queryString);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.mode).toBe('compare');
-    expect(parsed?.fromShowcase).toBe(true);
+    const parsed = parseWorkspaceLaunchIntent(url.slice(url.indexOf('?')));
+    expect(parsed?.prompt.length).toBeLessThanOrEqual(MAX_SHOWCASE_PROMPT_LENGTH);
     expect(parsed?.autoSend).toBe(false);
-    expect(parsed?.prompt).toBe(
-      'Compare latency & cost across models <script>alert(1)</script>'
-    );
   });
 
   it('falls back to chat for invalid mode and opens Canvas when mode=canvas', () => {
@@ -58,6 +74,29 @@ describe('Showcase Launch-Intent Contract', () => {
     expect(canvas?.mode).toBe('canvas');
     expect(canvas?.openCanvas).toBe(true);
     expect(canvas?.autoSend).toBe(false);
+  });
+
+  it('preserves validated launch intent through Clerk redirect_url while blocking open redirects', () => {
+    const launch = buildWorkspaceLaunchUrl({
+      mode: 'compare',
+      prompt: 'Compare visual analogy vs minimal code for recursion',
+      from: 'showcase',
+    });
+    expect(sanitizeClerkRedirectUrl(launch)).toBe(launch);
+
+    // Invalid mode inside redirect_url is normalized safely to chat
+    expect(
+      sanitizeClerkRedirectUrl('/workspace?mode=evil&prompt=hi&from=showcase')
+    ).toBe('/workspace?mode=chat&prompt=hi&from=showcase');
+
+    // External and protocol-relative open redirects are rejected
+    expect(sanitizeClerkRedirectUrl('https://evil.example/phish')).toBe(
+      '/workspace'
+    );
+    expect(sanitizeClerkRedirectUrl('//evil.example/workspace')).toBe(
+      '/workspace'
+    );
+    expect(sanitizeClerkRedirectUrl('/\\evil.example')).toBe('/workspace');
   });
 
   it('persists and restores pending launch intent across sign-in redirects via sessionStorage', () => {
