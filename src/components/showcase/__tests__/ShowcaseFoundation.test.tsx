@@ -134,15 +134,6 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
       'Release [G]'
     );
 
-    // G key does NOT trigger Zero-Gravity while focus is inside an input; G outside input engages and Esc resets
-    const composerInput = await screen.findByTestId('stage-c-composer-input');
-    fireEvent.keyDown(composerInput, { key: 'g' });
-    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'g' });
-    expect(screen.getByTestId('zero-gravity-banner')).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
-
     // Stage B/4 5 sections + Stage C 07 Live Console Preview section
     expect(screen.getByText('02 · ROUTE')).toBeInTheDocument();
     expect(screen.getByText('03 · COMPARE')).toBeInTheDocument();
@@ -216,5 +207,14 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(screen.getByTestId('local-sandbox-tooltip')).toHaveTextContent(
       'Zero network · No keys · Launch prefills only'
     );
+
+    // Stage 6 Optional Zero-Gravity: G inside input does NOT trigger; G outside input engages and Esc restores
+    const composerInput = screen.getByTestId('stage-c-composer-input');
+    fireEvent.keyDown(composerInput, { key: 'g' });
+    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(screen.getByTestId('zero-gravity-banner')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
   });
 });
