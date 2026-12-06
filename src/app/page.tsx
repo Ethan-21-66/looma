@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
 import { ContinueChip } from '@/components/showcase/ContinueChip';
+import { HeroLoomHead } from '@/components/showcase/HeroLoomHead';
 import { LaunchWorkspaceButton } from '@/components/showcase/LaunchWorkspaceButton';
 import { LiveConsolePreview } from '@/components/showcase/LiveConsolePreview';
 import { ShowcaseHeader } from '@/components/showcase/ShowcaseHeader';
@@ -90,17 +91,20 @@ export default function ShowcasePage() {
         tabIndex={-1}
         className="relative z-10 flex flex-1 flex-col focus:outline-none"
       >
-        {/* 01 · HERO (100svh fold discipline: clean framing, zero next-section peeking) */}
+        {/* 01 · HERO (100svh fold discipline: Loom Head datum -> lowered optical headline -> Hero Console) */}
         <section
           id="hero"
           aria-label="Hero"
-          className="mx-auto flex min-h-[96svh] w-full max-w-[1160px] scroll-mt-20 flex-col items-center justify-center px-4 pt-12 pb-20 text-center sm:px-6 sm:pt-16 sm:pb-24 lg:px-8 lg:pt-16 lg:pb-28"
+          className="mx-auto flex min-h-[96svh] w-full max-w-[1160px] scroll-mt-20 flex-col items-center justify-start px-4 pt-4 pb-20 text-center sm:px-6 sm:pt-5 sm:pb-24 lg:px-8 lg:pt-6 lg:pb-24"
         >
+          {/* Top Provider Datum & 5 Monospace Harness Anchors aligned to descending Canvas 2D warp threads */}
+          <HeroLoomHead />
+
           <div
             data-readable="true"
-            className="flex w-full max-w-4xl flex-col items-center"
+            className="mt-9 flex w-full max-w-4xl flex-col items-center sm:mt-12 lg:mt-14"
           >
-            {/* Server-Rendered Display Headline with 700ms Line-Masked Reveal & Signal Vermilion Final Period */}
+            {/* Server-Rendered Display Headline with Masked Reveal & Signal Vermilion Final Period Pulse */}
             <h1 className="max-w-4xl text-[44px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[66px] lg:text-[80px]">
               <span className="loom-line-mask">
                 <span className="loom-line-reveal">Every model.</span>
@@ -108,24 +112,24 @@ export default function ShowcasePage() {
               <span className="loom-line-mask">
                 <span className="loom-line-reveal loom-line-reveal-delay">
                   One loom
-                  <span className="text-[var(--accent-primary)]">.</span>
+                  <span className="loom-period-pulse text-[var(--accent-primary)]">.</span>
                 </span>
               </span>
             </h1>
 
-            {/* Single Benefit-Driven Tagline (+120ms after 700ms headline completion) */}
+            {/* Single Benefit-Driven Tagline */}
             <p
               data-testid="hero-subhead"
-              className="loom-hero-subhead mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[17px]"
+              className="loom-hero-subhead mt-4 w-full max-w-[62ch] text-balance text-[15px] leading-[1.56] text-[var(--text-secondary)] sm:text-[17px]"
             >
               Route every prompt to the right frontier model with full
               side-by-side visibility and per-token control over your own keys.
             </p>
 
-            {/* ONE Primary CTA + ONE Quiet Ghost Secondary CTA (+60ms after subhead) */}
+            {/* ONE Primary CTA + ONE Quiet Ghost Secondary CTA */}
             <div
               data-testid="hero-ctas"
-              className="loom-hero-ctas mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
+              className="loom-hero-ctas mt-6 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
             >
               <LaunchWorkspaceButton
                 href="/workspace"

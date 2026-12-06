@@ -26,10 +26,11 @@ import {
   type StreamSegment,
 } from '@/lib/showcase/stream-tokens';
 import { cn } from '@/lib/utils';
+import type { HeroProviderId } from './HeroLoomHead';
 import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 5200;
-const INITIAL_HERO_LAND_DELAY_MS = 1300; // Wait for headline (700ms) -> subhead (+120ms) -> CTAs (+60ms) -> frame (+60ms) to land before typing begins
+const INITIAL_HERO_LAND_DELAY_MS = 880; // Matches ~900ms first-deck choreography: datum/anchors (0–280ms) -> warp draw-in (160–680ms) -> headline (260–800ms) -> subhead/CTAs/console (500–880ms)
 
 interface HeroLanePreview {
   label: string;
@@ -45,6 +46,7 @@ interface SimulatedRouteResult {
   policy: string;
   targetModels: string[];
   fallbackChain: string;
+  providers: HeroProviderId[];
   modeParam: 'chat' | 'compare';
   openCanvas: boolean;
   laneA: HeroLanePreview;
@@ -82,6 +84,7 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
       policy: 'Balanced · 2.5s cap',
       targetModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
       fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
+      providers: ['gemini', 'groq'],
       modeParam: 'compare',
       openCanvas: false,
       laneA: {
@@ -131,6 +134,7 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
       policy: 'Balanced · CSP Sandbox',
       targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
       fallbackChain: 'gemini-3.5-flash → qwen/qwen3.8-27b',
+      providers: ['gemini', 'openrouter'],
       modeParam: 'chat',
       openCanvas: true,
       laneA: {
@@ -166,12 +170,17 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
     };
   }
 
+  const isMediaPrompt = /\b(video|storyboard|kling|image|film|cinema|render)\b/.test(
+    lower
+  );
+
   return {
     intent: 'Planning & Travel',
     surface: 'Auto-Route Console',
     policy: 'Balanced · 2.5s cap',
     targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
     fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
+    providers: isMediaPrompt ? ['kling', 'gemini'] : ['gemini', 'cohere'],
     modeParam: 'chat',
     openCanvas: false,
     laneA: {
@@ -230,23 +239,34 @@ export function ShowcaseHeroDemo() {
     [activePrompt]
   );
 
-  const emitWeavePulse = useCallback(() => {
-    if (typeof window === 'undefined' || isStaticMotionPreferred()) return;
-    const vw = Math.max(1, window.innerWidth);
-    const vh = Math.max(1, window.innerHeight);
-    const inRect = inputWrapRef.current?.getBoundingClientRect();
-    const outRect = routeNodesRef.current?.getBoundingClientRect();
-    const fromX = inRect ? (inRect.left + inRect.width * 0.5) / vw : 0.5;
-    const fromY = inRect ? (inRect.top + inRect.height * 0.5) / vh : 0.62;
-    const toX = outRect ? (outRect.left + outRect.width * 0.5) / vw : 0.5;
-    const toY = outRect ? (outRect.top + outRect.height * 0.5) / vh : 0.78;
+  const emitWeavePulse = useCallback(
+    (providers?: HeroProviderId[]) => {
+      if (typeof window === 'undefined' || isStaticMotionPreferred()) return;
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const inRect = inputWrapRef.current?.getBoundingClientRect();
+      const outRect = routeNodesRef.current?.getBoundingClientRect();
+      const fromX = inRect ? (inRect.left + inRect.width * 0.5) / vw : 0.5;
+      const fromY = inRect ? (inRect.top + inRect.height * 0.5) / vh : 0.62;
+      const toX = outRect ? (outRect.left + outRect.width * 0.5) / vw : 0.5;
+      const toY = outRect ? (outRect.top + outRect.height * 0.5) / vh : 0.78;
 
-    window.dispatchEvent(
-      new CustomEvent('looma:weave-pulse', {
-        detail: { fromX, fromY, toX, toY },
-      })
-    );
-  }, []);
+      window.dispatchEvent(
+        new CustomEvent('looma:weave-pulse', {
+          detail: { fromX, fromY, toX, toY },
+        })
+      );
+
+      const activeProviders =
+        providers && providers.length > 0 ? providers : routeResult.providers;
+      window.dispatchEvent(
+        new CustomEvent('looma:hero-provider-pulse', {
+          detail: { providers: activeProviders },
+        })
+      );
+    },
+    [routeResult.providers]
+  );
 
   useEffect(() => {
     if (isStaticMotionPreferred()) {
@@ -292,18 +312,19 @@ export function ShowcaseHeroDemo() {
   const handleRunSimulation = (nextPrompt?: string) => {
     const candidate = (nextPrompt ?? prompt).trim();
     if (!candidate) return;
+    const nextResult = classifySimulatedPrompt(candidate);
     setUserEdited(false);
     setPrompt(candidate);
     setActivePrompt(candidate);
     pulseFiredRunRef.current = runCounter + 1;
-    emitWeavePulse();
+    emitWeavePulse(nextResult.providers);
     setRunCounter((c) => c + 1);
   };
 
-  // Choreographed timeline (starts only after preview frame lands at 1300ms):
+  // Choreographed timeline (starts only after ~880ms first-deck choreography lands):
   //   0.00         : Clean standby before typing begins
   //   0.00 -> 0.28 : Natural-speed prompt typing
-  //   0.28 -> 0.48 : Sequential route chips light (Intent 0.28 -> Models 0.35 -> Policy 0.42)
+  //   0.28 -> 0.55 : Sequential route chips pulse (Intent 0.28 -> Models 0.35 -> Policy 0.42), then settle calm
   //   0.48 -> 0.96 : Two parallel lanes stream with offset timing (Lane A 0.48, Lane B 0.55)
   const typingRatio = Math.min(1, progress / 0.28);
   const isTyping = !userEdited && progress > 0 && progress < 0.28;
@@ -321,6 +342,11 @@ export function ShowcaseHeroDemo() {
   const intentLit = progress >= 0.28;
   const modelsLit = progress >= 0.35;
   const policyLit = progress >= 0.42;
+
+  // Vermilion border illuminates ONLY during each card's active step pulse window; settles to crisp neutral hairline
+  const intentActive = progress >= 0.28 && progress < 0.39;
+  const modelsActive = progress >= 0.35 && progress < 0.47;
+  const policyActive = progress >= 0.42 && progress < 0.55;
 
   const laneARatio = Math.min(1, Math.max(0, (progress - 0.48) / 0.44));
   const laneBRatio = Math.min(1, Math.max(0, (progress - 0.55) / 0.41));
@@ -372,11 +398,12 @@ export function ShowcaseHeroDemo() {
   return (
     <section
       aria-label="Interactive prompt-to-route preview"
-      className="mx-auto mt-10 w-full max-w-[920px] text-left sm:mt-12"
+      className="mx-auto mt-7 w-full max-w-[960px] text-left sm:mt-8"
     >
       <div
         data-theme-surface
         data-rim-card="true"
+        data-hero-console-anchor="true"
         className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
       >
         {/* Console Header Bar — ONE SIMULATED DEMO badge, mono >= 12px */}
@@ -479,15 +506,16 @@ export function ShowcaseHeroDemo() {
         <div className="space-y-4 bg-[var(--bg-surface)] p-4 sm:p-5">
           <div
             ref={routeNodesRef}
-            className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)]"
+            className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,0.88fr)_minmax(0,1.68fr)_minmax(0,0.88fr)]"
           >
             {/* Chip 1: Intent */}
             <div
               data-testid="hero-chip-intent"
               data-lit={intentLit ? 'true' : 'false'}
+              data-active={intentActive ? 'true' : 'false'}
               className={cn(
-                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
-                intentLit
+                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3 py-2.5 transition-colors duration-200',
+                intentActive
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
               )}
@@ -519,13 +547,14 @@ export function ShowcaseHeroDemo() {
               </div>
             </div>
 
-            {/* Chip 2: Models (strict whitespace-nowrap + truncate + tooltip — never splits inside a model token) */}
+            {/* Chip 2: Models (full desktop width without ellipsis; whitespace-nowrap + tooltip on narrow viewports) */}
             <div
               data-testid="hero-chip-models"
               data-lit={modelsLit ? 'true' : 'false'}
+              data-active={modelsActive ? 'true' : 'false'}
               className={cn(
-                'flex h-full min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
-                modelsLit
+                'flex h-full min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3 py-2.5 transition-colors duration-200',
+                modelsActive
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
               )}
@@ -566,9 +595,10 @@ export function ShowcaseHeroDemo() {
             <div
               data-testid="hero-chip-policy"
               data-lit={policyLit ? 'true' : 'false'}
+              data-active={policyActive ? 'true' : 'false'}
               className={cn(
-                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
-                policyLit
+                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3 py-2.5 transition-colors duration-200',
+                policyActive
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
               )}

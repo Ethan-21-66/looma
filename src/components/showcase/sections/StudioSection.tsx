@@ -157,11 +157,8 @@ export function StudioSection() {
         className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above Full-Width Architectural Filmstrip */}
-        <div
-          data-readable="true"
-          className="grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12"
-        >
-          <div>
+        <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12">
+          <div data-readable="true">
             <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
@@ -173,7 +170,10 @@ export function StudioSection() {
             </h2>
           </div>
 
-          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p
+            data-readable="true"
+            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+          >
             Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
             (kling-v1.6) with idempotent submissions, reusable settings,
             favorites, and one-click handoff into Chat or Canvas.

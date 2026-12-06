@@ -275,6 +275,37 @@
   }
 }
 
+@keyframes loom-datum-draw {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.loom-datum-line {
+  transform-origin: center center;
+  animation: loom-datum-draw 280ms var(--ease-enter) 0ms both;
+}
+
+@keyframes loom-anchor-settle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.loom-datum-anchor {
+  animation: loom-anchor-settle 200ms var(--ease-enter) var(--anchor-delay, 40ms) both;
+}
+
 @keyframes loom-line-reveal {
   0% {
     transform: translate3d(0, 100%, 0);
@@ -293,19 +324,40 @@
 
 .loom-line-reveal {
   display: block;
-  animation: loom-line-reveal 620ms var(--ease-enter) both;
+  animation: loom-line-reveal 420ms var(--ease-enter) 260ms both;
   will-change: transform, opacity;
 }
 
 .loom-line-reveal-delay {
-  animation-delay: 80ms;
+  animation-delay: 380ms;
 }
 
-/* Choreographed Hero Entrance (nothing below headline visible before 700ms completion) */
+@keyframes loom-period-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  45% {
+    transform: scale(1.26);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.loom-period-pulse {
+  display: inline-block;
+  transform-origin: center 78%;
+  animation: loom-period-pulse 260ms var(--ease-spring) 780ms both;
+}
+
+/* First-Deck Load Choreography (~900ms total: 0-280ms datum -> 160-680ms threads -> 260-800ms headline -> 500-880ms subhead/CTAs/frame) */
 @keyframes loom-hero-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 14px, 0);
   }
   100% {
     opacity: 1;
@@ -314,15 +366,15 @@
 }
 
 .loom-hero-subhead {
-  animation: loom-hero-enter 320ms var(--ease-enter) 820ms both;
+  animation: loom-hero-enter 320ms var(--ease-enter) 500ms both;
 }
 
 .loom-hero-ctas {
-  animation: loom-hero-enter 320ms var(--ease-enter) 880ms both;
+  animation: loom-hero-enter 320ms var(--ease-enter) 540ms both;
 }
 
 .loom-hero-frame {
-  animation: loom-hero-enter 360ms var(--ease-enter) 940ms both;
+  animation: loom-hero-enter 340ms var(--ease-enter) 540ms both;
 }
 
 @keyframes loom-pill-in {
@@ -1072,7 +1124,10 @@ html.theme-crossfade [data-theme-surface] {
   .studio-sweep-a,
   .studio-sweep-b,
   .studio-voice-bar,
+  .loom-datum-line,
+  .loom-datum-anchor,
   .loom-line-reveal,
+  .loom-period-pulse,
   .loom-hero-subhead,
   .loom-hero-ctas,
   .loom-hero-frame,
@@ -1127,7 +1182,10 @@ html.theme-crossfade [data-theme-surface] {
 html[data-reduced-motion="true"] .studio-sweep-a,
 html[data-reduced-motion="true"] .studio-sweep-b,
 html[data-reduced-motion="true"] .studio-voice-bar,
+html[data-reduced-motion="true"] .loom-datum-line,
+html[data-reduced-motion="true"] .loom-datum-anchor,
 html[data-reduced-motion="true"] .loom-line-reveal,
+html[data-reduced-motion="true"] .loom-period-pulse,
 html[data-reduced-motion="true"] .loom-hero-subhead,
 html[data-reduced-motion="true"] .loom-hero-ctas,
 html[data-reduced-motion="true"] .loom-hero-frame,

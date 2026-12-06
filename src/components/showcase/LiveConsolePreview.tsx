@@ -2017,11 +2017,10 @@ export function LiveConsolePreview() {
             className="relative z-10 lg:sticky lg:top-[80px] lg:max-h-[760px]"
           >
             <div
-              data-readable="true"
               data-loom-reveal="true"
               className="loom-reveal mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end lg:gap-8"
             >
-              <div>
+              <div data-readable="true">
                 <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
                 <h2
                   id="section-console-preview-heading"
@@ -2030,7 +2029,10 @@ export function LiveConsolePreview() {
                   Test the console before signing in.
                 </h2>
               </div>
-              <p className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right">
+              <p
+                data-readable="true"
+                className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
+              >
                 Scroll or switch through Auto-Route, Parallel Compare, Living
                 Canvas, and Media Studio — or click inside to take over with
                 your own prompt.

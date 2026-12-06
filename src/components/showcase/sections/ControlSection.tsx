@@ -160,11 +160,8 @@ export function ControlSection() {
         className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above 3-Column Hairline Ledger */}
-        <div
-          data-readable="true"
-          className="grid items-end gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12"
-        >
-          <div>
+        <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
+          <div data-readable="true">
             <IndexLabelDecode text="06 · CONTROL" />
             <h2
               id="section-control-heading"
@@ -178,7 +175,10 @@ export function ControlSection() {
             </h2>
           </div>
 
-          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p
+            data-readable="true"
+            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+          >
             Encrypt BYOK provider keys server-side with AES-256-GCM, enforce
             daily and monthly USD spend caps before streaming, toggle
             zero-history Privacy Mode, and inspect per-token and cached usage

@@ -184,11 +184,8 @@ export function RouteSection() {
         className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above Wide Horizontal Pipeline Rail */}
-        <div
-          data-readable="true"
-          className="grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12"
-        >
-          <div>
+        <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
+          <div data-readable="true">
             <IndexLabelDecode text="02 · ROUTE" />
             <h2
               id="section-route-heading"
@@ -200,7 +197,10 @@ export function RouteSection() {
             </h2>
           </div>
 
-          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p
+            data-readable="true"
+            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+          >
             Looma&apos;s orchestrator classifies intent inside a 2.5s timeout
             with deterministic heuristic fallback, applies your Balanced,
             Fastest, Cheapest, or Privacy-First policy, and fails over before
