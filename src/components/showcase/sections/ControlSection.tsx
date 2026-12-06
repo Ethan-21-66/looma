@@ -6,6 +6,7 @@ import {
   EyeOff,
   Gauge,
   KeyRound,
+  RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
 import {
@@ -36,6 +37,7 @@ export function ControlSection() {
 
   // Column 2: Spend caps fill on scroll into view + hover/focus tooltip
   const [capProgress, setCapProgress] = useState(1);
+  const [runId, setRunId] = useState(0);
   const [capTooltipOpen, setCapTooltipOpen] = useState(false);
 
   // Column 3: Privacy Mode tactile switch clearing preview thread list
@@ -120,7 +122,7 @@ export function ControlSection() {
       window.clearTimeout(vaultId);
       unsub?.();
     };
-  }, [hasEntered]);
+  }, [hasEntered, runId]);
 
   useEffect(() => {
     return () => {
@@ -155,7 +157,7 @@ export function ControlSection() {
         id="control"
         data-choreo-section="true"
         aria-labelledby="section-control-heading"
-        className="loom-rhythm-base scroll-mt-20"
+        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above 3-Column Hairline Ledger */}
         <div
@@ -191,11 +193,20 @@ export function ControlSection() {
           className="loom-card-rim loom-choreo-card mt-8 overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
         >
           <div className="loom-parallax-inner">
-            <div className="grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            <div className="relative grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-y-0">
+              {/* Drawing 1px vertical column hairlines on desktop */}
+              <span
+                aria-hidden="true"
+                className="loom-control-hairline pointer-events-none absolute top-0 bottom-0 left-1/3 hidden w-px bg-[var(--border-hairline)] lg:block"
+              />
+              <span
+                aria-hidden="true"
+                className="loom-control-hairline pointer-events-none absolute top-0 bottom-0 left-2/3 hidden w-px bg-[var(--border-hairline)] lg:block"
+              />
               {/* Column 1: AES-256-GCM Vault */}
               <div
                 style={{ ['--choreo-i' as string]: 0 }}
-                className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+                className="loom-control-col flex min-w-0 flex-col justify-between p-5"
               >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -263,7 +274,7 @@ export function ControlSection() {
             {/* Column 2: Daily & Monthly Spend Caps */}
             <div
               style={{ ['--choreo-i' as string]: 1 }}
-              className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -352,7 +363,7 @@ export function ControlSection() {
             {/* Column 3: Privacy Mode Tactile Toggle */}
             <div
               style={{ ['--choreo-i' as string]: 2 }}
-              className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -437,12 +448,23 @@ export function ControlSection() {
             </div>
           </div>
 
-          {/* Ledger Footer with ONE honest simulated note */}
+          {/* Ledger Footer with subtle Replay + ONE honest simulated note */}
           <div
             style={{ ['--choreo-i' as string]: 3 }}
             className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 font-mono text-xs text-[var(--text-muted)]"
           >
-            <span>Per-token &amp; cached usage · Strict Postgres RLS</span>
+            <div className="flex items-center gap-2.5">
+              <span>Per-token &amp; cached usage · Strict Postgres RLS</span>
+              <button
+                type="button"
+                onClick={() => setRunId((r) => r + 1)}
+                aria-label="Replay control spend caps and vault animation"
+                data-testid="control-replay-btn"
+                className="inline-flex size-7 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <RotateCcw className="size-3" />
+              </button>
+            </div>
             <span>Simulated demo — no network, no keys</span>
           </div>
           </div>

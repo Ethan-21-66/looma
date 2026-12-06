@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, GitBranch, Lock, PanelRight } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  GitBranch,
+  Lock,
+  PanelRight,
+  RotateCcw,
+} from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
 import {
   IndexLabelDecode,
@@ -177,6 +184,7 @@ export function CanvasSection() {
   const [versionIdx, setVersionIdx] = useState(2); // v3 default
   const [hasEntered, setHasEntered] = useState(false);
   const [streamProgress, setStreamProgress] = useState(1);
+  const [runId, setRunId] = useState(0);
   const [fading, setFading] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -199,7 +207,7 @@ export function CanvasSection() {
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.45 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -234,7 +242,7 @@ export function CanvasSection() {
       window.clearTimeout(initId);
       unsub?.();
     };
-  }, [hasEntered, versionIdx]);
+  }, [hasEntered, versionIdx, runId]);
 
   useEffect(() => {
     return () => {
@@ -300,7 +308,7 @@ export function CanvasSection() {
         id="canvas"
         data-choreo-section="true"
         aria-labelledby="section-canvas-heading"
-        className="loom-rhythm-tight scroll-mt-20"
+        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Asymmetric 5 / 7 Split */}
         <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
@@ -376,6 +384,15 @@ export function CanvasSection() {
               </div>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRunId((r) => r + 1)}
+                  aria-label="Replay canvas build animation"
+                  data-testid="canvas-replay-btn"
+                  className="inline-flex size-8 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <RotateCcw className="size-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={handleCopy}
@@ -463,11 +480,8 @@ export function CanvasSection() {
                 </div>
               </div>
 
-              {/* Live Sandboxed Preview Synced to Stream & Version */}
-              <div
-                style={{ ['--choreo-i' as string]: 2 }}
-                className="loom-choreo-item flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
-              >
+              {/* Live Sandboxed Preview Synced to Stream & Version (wipes in via clip-path on arrival) */}
+              <div className="loom-canvas-preview-wipe flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Usage Ledger

@@ -91,7 +91,7 @@ export function CompareSection() {
         return true;
       }
       const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
-      if (rect.height > 0 && visiblePx / rect.height >= 0.4) {
+      if (rect.height > 0 && visiblePx / rect.height >= 0.55) {
         setHasEntered(true);
         return true;
       }
@@ -105,7 +105,7 @@ export function CompareSection() {
           observer.disconnect();
         }
       },
-      { threshold: 0.4 }
+      { threshold: 0.55 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -202,7 +202,7 @@ export function CompareSection() {
         id="compare"
         data-choreo-section="true"
         aria-labelledby="section-compare-heading"
-        className="loom-rhythm-tight scroll-mt-20"
+        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Centered Editorial Header */}
         <div
@@ -333,11 +333,10 @@ export function CompareSection() {
 
           {/* Two Parallel Lanes */}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {/* Lane A */}
+            {/* Lane A — glides in from left to meet Lane B cleanly */}
             <div
-              style={{ ['--choreo-i' as string]: 2 }}
               className={cn(
-                'loom-choreo-item flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-compare-lane-left flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
                 vote === 'A'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -400,11 +399,10 @@ export function CompareSection() {
               )}
             </div>
 
-            {/* Lane B */}
+            {/* Lane B — glides in from right to meet Lane A cleanly */}
             <div
-              style={{ ['--choreo-i' as string]: 3 }}
               className={cn(
-                'loom-choreo-item flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-compare-lane-right flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
                 vote === 'B'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'

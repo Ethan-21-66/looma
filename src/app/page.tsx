@@ -57,7 +57,7 @@ export const metadata: Metadata = {
 
 export default function ShowcasePage() {
   return (
-    <div className="relative flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="loom-studio-backdrop relative flex min-h-screen flex-col text-[var(--text-primary)]">
       {/* Skip Link */}
       <a
         href="#showcase-main"
@@ -90,11 +90,11 @@ export default function ShowcasePage() {
         tabIndex={-1}
         className="relative z-10 flex flex-1 flex-col focus:outline-none"
       >
-        {/* 01 · HERO (preview frame scaled & naturally cropped by 1440×900 fold, followed by Verified Provider Strip) */}
+        {/* 01 · HERO (100svh fold discipline: clean framing, zero next-section peeking) */}
         <section
           id="hero"
           aria-label="Hero"
-          className="mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pt-12 pb-12 text-center sm:px-6 sm:pt-16 sm:pb-16 lg:px-8 lg:pt-20 lg:pb-20"
+          className="mx-auto flex min-h-[96svh] w-full max-w-[1160px] scroll-mt-20 flex-col items-center justify-center px-4 pt-12 pb-20 text-center sm:px-6 sm:pt-16 sm:pb-24 lg:px-8 lg:pt-16 lg:pb-28"
         >
           <div
             data-readable="true"

@@ -72,6 +72,7 @@ const POLICY_ROUTES: readonly PolicyRouteSpec[] = [
 type FailoverPhase = 'nominal' | 'fault' | 'rerouted';
 
 export function RouteSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [policyIdx, setPolicyIdx] = useState(0);
   const [edgePulseKey, setEdgePulseKey] = useState(0);
   const [failoverPhase, setFailoverPhase] = useState<FailoverPhase>('nominal');
@@ -79,6 +80,32 @@ export function RouteSection() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const activePolicy = POLICY_ROUTES[policyIdx] ?? POLICY_ROUTES[0];
+
+  // Trigger initial pipeline edge pulse only once section arrives in view
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setEdgePulseKey((k) => k + 1);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.45 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const handleReplay = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setFailoverPhase('nominal');
+    setEdgePulseKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -150,10 +177,11 @@ export function RouteSection() {
     <>
       <LoomDivider />
       <section
+        ref={sectionRef}
         id="route"
         data-choreo-section="true"
         aria-labelledby="section-route-heading"
-        className="loom-rhythm-base scroll-mt-20"
+        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above Wide Horizontal Pipeline Rail */}
         <div
@@ -225,39 +253,70 @@ export function RouteSection() {
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={handleSimulateFailover}
-              data-testid="route-simulate-failover"
-              className={cn(
-                'loom-btn loom-btn-secondary inline-flex min-h-[38px] shrink-0 items-center justify-center gap-2 border px-3.5 font-mono text-xs font-semibold',
-                failoverPhase === 'fault'
-                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--accent-text)]'
-                  : failoverPhase === 'rerouted'
-                    ? 'border-[var(--status-live)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-              )}
+            <div
+              style={{ ['--choreo-i' as string]: 5 }}
+              className="loom-choreo-item flex items-center gap-2"
             >
-              {failoverPhase === 'rerouted' ? (
-                <>
-                  <RotateCcw className="size-3.5 text-[var(--accent-text)]" />
-                  <span>Reset Primary Path</span>
-                </>
-              ) : (
-                <>
-                  <AlertTriangle className="size-3.5 text-[var(--accent-primary)]" />
-                  <span>
-                    {failoverPhase === 'fault'
-                      ? 'Fault 429 — Rerouting…'
-                      : 'Simulate Failover'}
-                  </span>
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={handleReplay}
+                aria-label="Replay route pipeline animation"
+                data-testid="route-replay-btn"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleSimulateFailover}
+                data-testid="route-simulate-failover"
+                className={cn(
+                  'loom-btn loom-btn-secondary inline-flex min-h-[38px] shrink-0 items-center justify-center gap-2 border px-3.5 font-mono text-xs font-semibold',
+                  failoverPhase === 'fault'
+                    ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--accent-text)]'
+                    : failoverPhase === 'rerouted'
+                      ? 'border-[var(--status-live)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                )}
+              >
+                {failoverPhase === 'rerouted' ? (
+                  <>
+                    <RotateCcw className="size-3.5 text-[var(--accent-text)]" />
+                    <span>Reset Primary Path</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="size-3.5 text-[var(--accent-primary)]" />
+                    <span>
+                      {failoverPhase === 'fault'
+                        ? 'Fault 429 — Rerouting…'
+                        : 'Simulate Failover'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          {/* Horizontal Pipeline Rail: Prompt -> Classifier -> Policy Gate -> Active Model + Failover */}
-          <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
+          {/* Horizontal Pipeline Rail: SVG stroke-dashoffset rail + 4 staggered nodes */}
+          <div className="relative mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 1000 4"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute top-1/2 left-4 right-4 z-0 hidden h-1 -translate-y-1/2 lg:block"
+            >
+              <line
+                x1="0"
+                y1="2"
+                x2="1000"
+                y2="2"
+                stroke="var(--accent-primary)"
+                strokeOpacity="0.4"
+                strokeWidth="1.25"
+                className="loom-route-rail-path"
+              />
+            </svg>
             {/* Node 1: Prompt */}
             <div
               style={{ ['--choreo-i' as string]: 1 }}

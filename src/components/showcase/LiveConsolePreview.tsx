@@ -47,7 +47,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-const STAGE_HEIGHT_CLASS = 'h-[584px] sm:h-[568px] lg:h-[568px]';
+const STAGE_HEIGHT_CLASS = 'h-[560px] sm:h-[540px] lg:h-[516px]';
 const TAKEOVER_CUE_STORAGE_KEY = 'looma-stage-takeover-cue-seen';
 
 function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
@@ -607,7 +607,7 @@ function StageViewportContent({
       lastScrollY = currentY;
 
       const rect = runway.getBoundingClientRect();
-      const stickyOffset = 88;
+      const stickyOffset = 80;
       const scrollable = Math.max(1, rect.height - window.innerHeight + stickyOffset);
       const passed = stickyOffset - rect.top;
 
@@ -1996,28 +1996,7 @@ export function LiveConsolePreview() {
         aria-labelledby="section-console-preview-heading"
         className="loom-rhythm-wide scroll-mt-20"
       >
-        <div
-          data-readable="true"
-          data-loom-reveal="true"
-          className="loom-reveal mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
-        >
-          <div>
-            <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
-            <h2
-              id="section-console-preview-heading"
-              className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
-            >
-              Test the console before signing in.
-            </h2>
-            <p className="mt-3 max-w-[54ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)]">
-              Scroll or switch through Auto-Route, Parallel Compare, Living
-              Canvas, and Media Studio — or click inside to take over with your
-              own prompt and carry it straight into the live workspace.
-            </p>
-          </div>
-        </div>
-
-        {/* Modest Desktop Sticky Runway (>= 1024px ONLY; single pinned showcase on page; never hijacks native scroll) */}
+        {/* Modest Desktop Sticky Runway (>= 1024px ONLY; header + stage fit cleanly within <= 760px on 1440x900 with zero top clipping or CTA collision) */}
         <div
           ref={runwayRef}
           data-testid="live-console-runway"
@@ -2027,13 +2006,37 @@ export function LiveConsolePreview() {
           <div
             aria-hidden="true"
             data-testid="live-console-pin-fade"
-            className="pointer-events-none sticky top-16 z-20 -mx-1 -mb-8 hidden h-8 lg:block"
+            className="pointer-events-none sticky top-16 z-20 -mx-1 -mb-6 hidden h-6 lg:block"
             style={{
               background:
                 'linear-gradient(to bottom, var(--bg-canvas) 0%, color-mix(in srgb, var(--bg-canvas) 82%, transparent) 44%, transparent 100%)',
             }}
           />
-          <div className="relative z-10 lg:sticky lg:top-[88px]">
+          <div
+            data-testid="live-console-sticky-frame"
+            className="relative z-10 lg:sticky lg:top-[80px] lg:max-h-[760px]"
+          >
+            <div
+              data-readable="true"
+              data-loom-reveal="true"
+              className="loom-reveal mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end lg:gap-8"
+            >
+              <div>
+                <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
+                <h2
+                  id="section-console-preview-heading"
+                  className="mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
+                >
+                  Test the console before signing in.
+                </h2>
+              </div>
+              <p className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right">
+                Scroll or switch through Auto-Route, Parallel Compare, Living
+                Canvas, and Media Studio — or click inside to take over with
+                your own prompt.
+              </p>
+            </div>
+
             {nearViewport ? (
               <DemoProvider active={inView} scrollSyncEnabled>
                 <StageViewportContent inView={inView} runwayRef={runwayRef} />

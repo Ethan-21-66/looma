@@ -81,7 +81,7 @@ export function StudioSection() {
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.45 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -154,7 +154,7 @@ export function StudioSection() {
         id="studio"
         data-choreo-section="true"
         aria-labelledby="section-studio-heading"
-        className="loom-rhythm-tight scroll-mt-20"
+        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
       >
         {/* Split Header Above Full-Width Architectural Filmstrip */}
         <div
@@ -212,10 +212,10 @@ export function StudioSection() {
             </div>
           </div>
 
-          {/* Top Film-Strip Perforation Ticks */}
+          {/* Top Film-Strip Perforation Ticks (shift horizontally like celluloid on entry) */}
           <div
             aria-hidden="true"
-            className="mt-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="loom-studio-perfs mt-4 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span
@@ -225,7 +225,7 @@ export function StudioSection() {
             ))}
           </div>
 
-          {/* 3 Blueprint Storyboard Frames */}
+          {/* 3 Blueprint Storyboard Frames (advance horizontally like celluloid) */}
           <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
             {FRAMES.map((item, idx) => {
               const rawLocal =
@@ -245,8 +245,8 @@ export function StudioSection() {
                   key={item.id}
                   data-testid={`studio-${item.id}`}
                   data-status={status.toLowerCase()}
-                  style={{ ['--choreo-i' as string]: idx + 1 }}
-                  className="loom-choreo-item flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                  style={{ ['--choreo-i' as string]: idx }}
+                  className="loom-studio-film-frame flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="font-semibold text-[var(--text-primary)]">
@@ -303,7 +303,7 @@ export function StudioSection() {
           {/* Bottom Film-Strip Perforation Ticks */}
           <div
             aria-hidden="true"
-            className="mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="loom-studio-perfs mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span
