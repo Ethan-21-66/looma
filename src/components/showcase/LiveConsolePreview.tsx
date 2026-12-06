@@ -1075,15 +1075,12 @@ function StageViewportContent({
         </div>
       </div>
 
-      {/* Segmented 4-Scene Progress Rail (scrubbed to scroll on desktop sticky runway + CSS scroll-driven indicator) */}
+      {/* Segmented 4-Scene Progress Rail (single unified progress system paired with sliding tab underline) */}
       <div
         aria-hidden="true"
         data-scroll-synced={scrollSynced ? 'true' : 'false'}
-        className="relative grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
+        className="grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
       >
-        {scrollSynced && (
-          <div className="loom-scroll-rail-css pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[var(--accent-primary)]/50" />
-        )}
         {scenes.map((scene, idx) => {
           const fillPct =
             idx < activeSceneIndex
@@ -1220,7 +1217,10 @@ function StageViewportContent({
                 {subheaderTitle}
               </span>
               {subheaderModels && (
-                <span className="hidden truncate text-[var(--text-muted)] xl:inline">
+                <span
+                  title={subheaderModels}
+                  className="hidden truncate whitespace-nowrap text-[var(--text-muted)] xl:inline"
+                >
                   · {subheaderModels}
                 </span>
               )}
@@ -1970,7 +1970,7 @@ export function LiveConsolePreview() {
             >
               Test the console before signing in.
             </h2>
-            <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+            <p className="mt-3 max-w-[54ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)]">
               Scroll or switch through Auto-Route, Parallel Compare, Living
               Canvas, and Media Studio — or click inside to take over with your
               own prompt and carry it straight into the live workspace.
@@ -1982,7 +1982,7 @@ export function LiveConsolePreview() {
         <div
           ref={runwayRef}
           data-testid="live-console-runway"
-          className="lg:min-h-[185vh]"
+          className="lg:min-h-[155vh]"
         >
           <div className="lg:sticky lg:top-20">
             {nearViewport ? (

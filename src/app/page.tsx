@@ -159,7 +159,7 @@ export default function ShowcasePage() {
         {/* Closing CTA Band (larger architectural stage, clear one-line promise, Launch Live Workspace) */}
         <section
           aria-label="Launch workspace"
-          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-8 pb-20 sm:px-6 lg:px-8 lg:pt-12 lg:pb-28"
+          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8 lg:pb-20"
         >
           <div
             data-rim-card="true"

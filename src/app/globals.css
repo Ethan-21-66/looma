@@ -517,36 +517,36 @@ html.loom-launching footer {
   }
 }
 
-/* Deliberate Vertical Rhythm Scale (96 / 128 / 160px on desktop) */
+/* Deliberate Vertical Rhythm Scale (inter-section gaps strictly <= 160px on desktop: 96 / 128 / 144px) */
 .loom-rhythm-tight {
-  padding-top: 56px;
-  padding-bottom: 56px;
+  padding-top: 40px;
+  padding-bottom: 40px;
 }
 
 .loom-rhythm-base {
-  padding-top: 72px;
-  padding-bottom: 72px;
+  padding-top: 48px;
+  padding-bottom: 48px;
 }
 
 .loom-rhythm-wide {
-  padding-top: 88px;
-  padding-bottom: 88px;
+  padding-top: 56px;
+  padding-bottom: 44px;
 }
 
 @media (min-width: 1024px) {
   .loom-rhythm-tight {
-    padding-top: var(--rhythm-tight);
-    padding-bottom: var(--rhythm-tight);
+    padding-top: calc(var(--rhythm-tight) / 2);
+    padding-bottom: calc(var(--rhythm-tight) / 2);
   }
 
   .loom-rhythm-base {
-    padding-top: var(--rhythm-base);
-    padding-bottom: var(--rhythm-base);
+    padding-top: calc(var(--rhythm-base) / 2);
+    padding-bottom: calc(var(--rhythm-base) / 2);
   }
 
   .loom-rhythm-wide {
-    padding-top: var(--rhythm-wide);
-    padding-bottom: var(--rhythm-wide);
+    padding-top: calc(var(--rhythm-wide) / 2);
+    padding-bottom: 48px;
   }
 }
 

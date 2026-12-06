@@ -269,7 +269,7 @@ export function StudioSection() {
 
                   <div className="flex items-center justify-between font-mono text-xs text-[var(--text-muted)]">
                     <span>{item.mode}</span>
-                    <span className="tabular-nums">{item.timecode}</span>
+                    <span className="tabular-nums">{fillPct}%</span>
                   </div>
 
                   {/* Thin Progress-Bar Shimmer ONLY while Generating (never whole-card) */}
