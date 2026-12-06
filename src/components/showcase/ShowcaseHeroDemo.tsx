@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils';
 import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 5200;
+const INITIAL_HERO_LAND_DELAY_MS = 1300; // Wait for headline (700ms) -> subhead (+120ms) -> CTAs (+60ms) -> frame (+60ms) to land before typing begins
 
 interface HeroLanePreview {
   label: string;
@@ -254,30 +255,36 @@ export function ShowcaseHeroDemo() {
     }
 
     let cancelled = false;
-    const startMs = performance.now();
+    let unsub: (() => void) | null = null;
+    const startDelay = runCounter === 0 ? INITIAL_HERO_LAND_DELAY_MS : 0;
+
     const initId = window.setTimeout(() => {
       if (!cancelled) setProgress(0);
     }, 0);
 
-    let unsub: (() => void) | null = null;
-    unsub = subscribeRaf((now) => {
+    const startTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const elapsed = now - startMs;
-      const next = Math.min(1, elapsed / SIMULATION_DURATION_MS);
-      setProgress(next);
-      if (next >= 0.28 && pulseFiredRunRef.current !== runCounter) {
-        pulseFiredRunRef.current = runCounter;
-        emitWeavePulse();
-      }
-      if (next >= 1) {
-        unsub?.();
-        unsub = null;
-      }
-    });
+      const startMs = performance.now();
+      unsub = subscribeRaf((now) => {
+        if (cancelled) return;
+        const elapsed = now - startMs;
+        const next = Math.min(1, elapsed / SIMULATION_DURATION_MS);
+        setProgress(next);
+        if (next >= 0.28 && pulseFiredRunRef.current !== runCounter) {
+          pulseFiredRunRef.current = runCounter;
+          emitWeavePulse();
+        }
+        if (next >= 1) {
+          unsub?.();
+          unsub = null;
+        }
+      });
+    }, startDelay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
+      window.clearTimeout(startTimer);
       unsub?.();
     };
   }, [emitWeavePulse, routeResult, runCounter]);
@@ -293,20 +300,23 @@ export function ShowcaseHeroDemo() {
     setRunCounter((c) => c + 1);
   };
 
-  // Choreographed timeline:
+  // Choreographed timeline (starts only after preview frame lands at 1300ms):
+  //   0.00         : Clean standby before typing begins
   //   0.00 -> 0.28 : Natural-speed prompt typing
   //   0.28 -> 0.48 : Sequential route chips light (Intent 0.28 -> Models 0.35 -> Policy 0.42)
   //   0.48 -> 0.96 : Two parallel lanes stream with offset timing (Lane A 0.48, Lane B 0.55)
   const typingRatio = Math.min(1, progress / 0.28);
-  const isTyping = !userEdited && progress < 0.28;
+  const isTyping = !userEdited && progress > 0 && progress < 0.28;
   const displayedInput = userEdited
     ? prompt
-    : progress < 0.28
-      ? activePrompt.slice(
-          0,
-          Math.max(1, Math.round(activePrompt.length * typingRatio))
-        )
-      : activePrompt;
+    : progress <= 0
+      ? ''
+      : progress < 0.28
+        ? activePrompt.slice(
+            0,
+            Math.max(1, Math.round(activePrompt.length * typingRatio))
+          )
+        : activePrompt;
 
   const intentLit = progress >= 0.28;
   const modelsLit = progress >= 0.35;
@@ -534,13 +544,17 @@ export function ShowcaseHeroDemo() {
               </div>
               <div
                 title={modelsLabel}
+                role="note"
+                aria-label={`Active models: ${modelsLabel}`}
                 data-testid="hero-models-value"
                 className="mt-1.5 truncate whitespace-nowrap font-mono text-xs leading-snug font-semibold text-[var(--text-primary)]"
               >
                 {modelsLabel}
               </div>
               <div
-                title={`fallback: ${routeResult.fallbackChain}`}
+                title={`Fallback chain: ${routeResult.fallbackChain}`}
+                role="note"
+                aria-label={`Fallback chain: ${routeResult.fallbackChain}`}
                 data-testid="hero-fallback-value"
                 className="mt-1 truncate whitespace-nowrap font-mono text-xs leading-snug text-[var(--text-muted)]"
               >

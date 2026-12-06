@@ -7,12 +7,12 @@ import {
 } from '@/lib/showcase/raf-scheduler';
 
 const PRELOADER_STORAGE_KEY = 'looma-showcase-preloader-seen';
-const PRELOADER_DURATION_MS = 420; // Strictly <= 500ms
+const PRELOADER_DURATION_MS = 360; // Strictly <= 400ms, single 1px top hairline only
 
 /**
- * OPTIONAL (cleanly removable): Non-blocking first-visit top 1px Signal Vermilion
- * hairline + tabular-nums counter (<= 500ms). Skipped on repeat visits via sessionStorage
- * and under prefers-reduced-motion / Save-Data. Never covers Hero content or delays LCP.
+ * OPTIONAL (cleanly removable): Non-blocking first-visit single 1px Signal Vermilion
+ * top hairline (<= 400ms, no counter). Skipped on repeat visits via sessionStorage
+ * and under prefers-reduced-motion / Save-Data. Never delays first content or LCP.
  */
 export function ShowcasePreloader() {
   const [visible, setVisible] = useState(false);
@@ -49,7 +49,7 @@ export function ShowcasePreloader() {
           setFading(true);
           fadeTimer = window.setTimeout(() => {
             if (!cancelled) setVisible(false);
-          }, 140);
+          }, 120);
         }
       });
     }, 0);
@@ -64,24 +64,17 @@ export function ShowcasePreloader() {
 
   if (!visible) return null;
 
-  const pct = String(Math.round(progress * 100)).padStart(3, '0');
-
   return (
     <div
       aria-hidden="true"
       data-testid="showcase-preloader"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[80] transition-opacity duration-150"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[80] transition-opacity duration-120"
       style={{ opacity: fading ? 0 : 1 }}
     >
       <div
         className="h-px w-full origin-left bg-[var(--accent-primary)]"
         style={{ transform: `scaleX(${Math.max(0.02, progress)})` }}
       />
-      <div className="flex justify-end px-4 pt-1.5 sm:px-6">
-        <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
-          {pct}%
-        </span>
-      </div>
     </div>
   );
 }

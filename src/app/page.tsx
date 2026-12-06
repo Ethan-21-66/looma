@@ -110,14 +110,20 @@ export default function ShowcasePage() {
               </span>
             </h1>
 
-            {/* Single Benefit-Driven Tagline (62ch measure, text-wrap: balance, no comma list) */}
-            <p className="mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[17px]">
+            {/* Single Benefit-Driven Tagline (+120ms after 700ms headline completion) */}
+            <p
+              data-testid="hero-subhead"
+              className="loom-hero-subhead mt-5 w-full max-w-[62ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[17px]"
+            >
               Route every prompt to the right frontier model with full
               side-by-side visibility and per-token control over your own keys.
             </p>
 
-            {/* ONE Primary CTA (magnetic <= 6px + 540ms weave-tightening launch) + ONE Quiet Ghost Secondary CTA */}
-            <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+            {/* ONE Primary CTA + ONE Quiet Ghost Secondary CTA (+60ms after subhead) */}
+            <div
+              data-testid="hero-ctas"
+              className="loom-hero-ctas mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
+            >
               <LaunchWorkspaceButton
                 href="/workspace"
                 magnetic
@@ -139,15 +145,18 @@ export default function ShowcasePage() {
           </div>
 
           {/* Returning Signed-In Quiet Single-Line Continue Link (below CTA row, never auto-skips /) */}
-          <Suspense fallback={null}>
-            <ContinueChip />
-          </Suspense>
+          <div className="loom-hero-ctas">
+            <Suspense fallback={null}>
+              <ContinueChip />
+            </Suspense>
+          </div>
 
-          {/* Interactive Prompt-to-Route Preview Frame (fold-cropped to invite scrolling) */}
-          <ShowcaseHeroDemo />
-
-          {/* Verified Provider Strip — 1px hairline band derived from MODEL_CATALOG */}
-          <VerifiedProviderStrip />
+          {/* Interactive Prompt-to-Route Preview Frame (+60ms after CTAs; typing begins after frame lands) */}
+          <div data-testid="hero-preview-wrapper" className="loom-hero-frame w-full">
+            <ShowcaseHeroDemo />
+            {/* Verified Provider Strip — 1px hairline band derived from MODEL_CATALOG */}
+            <VerifiedProviderStrip />
+          </div>
         </section>
 
         {/* Stage B Continuous Scroll Narrative (02 ROUTE -> 06 CONTROL) */}

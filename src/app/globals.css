@@ -290,12 +290,49 @@
 
 .loom-line-reveal {
   display: block;
-  animation: loom-line-reveal 700ms var(--ease-enter) both;
+  animation: loom-line-reveal 620ms var(--ease-enter) both;
   will-change: transform, opacity;
 }
 
 .loom-line-reveal-delay {
-  animation-delay: 110ms;
+  animation-delay: 80ms;
+}
+
+/* Choreographed Hero Entrance (nothing below headline visible before 700ms completion) */
+@keyframes loom-hero-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.loom-hero-subhead {
+  animation: loom-hero-enter 320ms var(--ease-enter) 820ms both;
+}
+
+.loom-hero-ctas {
+  animation: loom-hero-enter 320ms var(--ease-enter) 880ms both;
+}
+
+.loom-hero-frame {
+  animation: loom-hero-enter 360ms var(--ease-enter) 940ms both;
+}
+
+@keyframes loom-pill-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.loom-pill-in {
+  animation: loom-pill-in 180ms var(--ease-enter) both;
 }
 
 /* Mobile Full-Height Sheet Staggered Link Reveal (transform + opacity only) */
@@ -731,6 +768,10 @@ html.theme-crossfade [data-theme-surface] {
   .studio-sweep-b,
   .studio-voice-bar,
   .loom-line-reveal,
+  .loom-hero-subhead,
+  .loom-hero-ctas,
+  .loom-hero-frame,
+  .loom-pill-in,
   .loom-scroll-reveal,
   .loom-reveal,
   .loom-divider,
@@ -763,6 +804,10 @@ html[data-reduced-motion="true"] .studio-sweep-a,
 html[data-reduced-motion="true"] .studio-sweep-b,
 html[data-reduced-motion="true"] .studio-voice-bar,
 html[data-reduced-motion="true"] .loom-line-reveal,
+html[data-reduced-motion="true"] .loom-hero-subhead,
+html[data-reduced-motion="true"] .loom-hero-ctas,
+html[data-reduced-motion="true"] .loom-hero-frame,
+html[data-reduced-motion="true"] .loom-pill-in,
 html[data-reduced-motion="true"] .loom-scroll-reveal {
   animation: none !important;
   transform: none !important;
