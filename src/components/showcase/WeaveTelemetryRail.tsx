@@ -47,12 +47,14 @@ export function WeaveTelemetryRail() {
 
       const probeY = window.innerHeight * 0.36;
       let current = 0;
-      for (let i = 0; i < RAIL_SECTIONS.length; i++) {
-        const el = document.getElementById(RAIL_SECTIONS[i].id);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= probeY) {
-          current = i;
+      if (y > 4) {
+        for (let i = 0; i < RAIL_SECTIONS.length; i++) {
+          const el = document.getElementById(RAIL_SECTIONS[i].id);
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.height > 0 && rect.top <= probeY) {
+            current = i;
+          }
         }
       }
       setActiveIdx(current);
