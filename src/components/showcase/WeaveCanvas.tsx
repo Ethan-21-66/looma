@@ -46,6 +46,8 @@ uniform vec4 uAnchorRects[${ANCHOR_COUNT}]; // left, top, right, bottom in UV [0
 uniform float uAnchorWeights[${ANCHOR_COUNT}]; // eased [0..1] per section
 uniform vec4 uTrail[${TRAIL_CAPACITY}]; // xy: uv, z: weftAgeNorm [0..1], w: velocity
 uniform float uSpringAge[${TRAIL_CAPACITY}]; // [0..1] over 480ms
+uniform float uTighten; // [0..1] 550ms launch weave-tightening transition
+uniform float uZeroGravity; // [0..1] optional Release [G] unmoored thread ribbons
 
 out float vHeat;
 out float vIsWeft;
@@ -211,7 +213,25 @@ void main() {
     lockedBoost = wControl * isLocked;
   }
 
-  vec2 baseUv = vec2(xPos, yCenter);
+  // Launch weave-tightening: draw threads smoothly toward central axis with crisp tension
+  if (uTighten > 0.002) {
+    float tightenedX = 0.5 + (lineNorm - 0.5) * 0.24;
+    xPos = mix(xPos, tightenedX, uTighten * 0.86);
+    stateHighlight = max(stateHighlight, uTighten * 0.78);
+    widthBonus += uTighten * 0.65;
+  }
+
+  // Optional Zero-Gravity (Release [G]): unmoor warp threads into buoyant drifting ribbons
+  float yGravityOffset = 0.0;
+  if (uZeroGravity > 0.002) {
+    float waveA = sin(yCenter * 4.4 + uTime * 1.1 + phase * 18.84) * 0.088;
+    float waveB = cos(yCenter * 2.3 - uTime * 0.75 + lineNorm * 12.5) * 0.044;
+    xPos += (waveA + waveB) * uZeroGravity * mix(0.65, 1.35, depth);
+    yGravityOffset = sin(lineNorm * 9.4 + uTime * 0.85 + phase * 6.28) * 0.028 * uZeroGravity;
+    stateHighlight = max(stateHighlight, uZeroGravity * 0.36);
+  }
+
+  vec2 baseUv = vec2(xPos, clamp(yCenter + yGravityOffset, 0.0, 1.0));
 
   // Sparse 2-4% "live" vermilion threads carry a slow traveling vertical pulse
   float livePulse = 0.0;
@@ -494,6 +514,8 @@ interface GlPipeline {
   uAccentAlpha: WebGLUniformLocation | null;
   uWeftAlpha: WebGLUniformLocation | null;
   uIsMobile: WebGLUniformLocation | null;
+  uTighten: WebGLUniformLocation | null;
+  uZeroGravity: WebGLUniformLocation | null;
 }
 
 function initPipeline(
@@ -595,6 +617,8 @@ function initPipeline(
     uAccentAlpha: gl.getUniformLocation(program, 'uAccentAlpha'),
     uWeftAlpha: gl.getUniformLocation(program, 'uWeftAlpha'),
     uIsMobile: gl.getUniformLocation(program, 'uIsMobile'),
+    uTighten: gl.getUniformLocation(program, 'uTighten'),
+    uZeroGravity: gl.getUniformLocation(program, 'uZeroGravity'),
   };
 }
 
@@ -754,6 +778,11 @@ export function WeaveCanvas() {
       rectsDirty = true;
     };
 
+    let tightenStartMs = -1;
+    let tightenDurationMs = 540;
+    let targetGravity = 0;
+    let smoothGravity = 0;
+
     const drawSingleFrame = (now: number, staticComposed: boolean) => {
       if (!pipeline || isContextLost) return;
 
@@ -778,6 +807,17 @@ export function WeaveCanvas() {
           smoothAnchorRects[b + 3] +=
             (targetAnchorRects[b + 3] - smoothAnchorRects[b + 3]) * 0.2;
         }
+        smoothGravity += (targetGravity - smoothGravity) * 0.12;
+        if (Math.abs(targetGravity - smoothGravity) < 0.002) {
+          smoothGravity = targetGravity;
+        }
+      }
+
+      let tightenValue = 0;
+      if (!staticComposed && tightenStartMs >= 0) {
+        const elapsed = Math.max(0, now - tightenStartMs);
+        const t = Math.min(1, elapsed / Math.max(200, tightenDurationMs));
+        tightenValue = 1 - Math.pow(1 - t, 3);
       }
 
       gl.clearColor(0, 0, 0, 0);
@@ -791,6 +831,8 @@ export function WeaveCanvas() {
       // Fixed composed timestamp for reduced-motion so sparse vermilion pulses & gentle bowing show cleanly
       gl.uniform1f(pipeline.uTime, staticComposed ? 3.4 : (now - startTime) * 0.001);
       gl.uniform1f(pipeline.uIsMobile, isMobileViewport ? 1.0 : 0.0);
+      gl.uniform1f(pipeline.uTighten, tightenValue);
+      gl.uniform1f(pipeline.uZeroGravity, staticComposed ? 0.0 : smoothGravity);
       gl.uniform4fv(pipeline.uAnchorRects, smoothAnchorRects);
       gl.uniform1fv(pipeline.uAnchorWeights, smoothAnchorWeights);
       gl.uniform4fv(pipeline.uReadableRects, readableRectsData);
@@ -953,6 +995,17 @@ export function WeaveCanvas() {
       }
     };
 
+    const handleWeaveTighten = (event: Event) => {
+      const custom = event as CustomEvent<{ durationMs?: number }>;
+      tightenDurationMs = custom.detail?.durationMs ?? 540;
+      tightenStartMs = performance.now();
+    };
+
+    const handleWeaveGravity = (event: Event) => {
+      const custom = event as CustomEvent<{ active?: boolean }>;
+      targetGravity = custom.detail?.active ? 1 : 0;
+    };
+
     const stopLoop = () => {
       if (unsubSharedRaf) {
         unsubSharedRaf();
@@ -1080,6 +1133,8 @@ export function WeaveCanvas() {
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('looma:weave-pulse', handleWeavePulse);
+    window.addEventListener('looma:weave-tighten', handleWeaveTighten);
+    window.addEventListener('looma:weave-gravity', handleWeaveGravity);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
@@ -1098,6 +1153,8 @@ export function WeaveCanvas() {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', resize);
       window.removeEventListener('looma:weave-pulse', handleWeavePulse);
+      window.removeEventListener('looma:weave-tighten', handleWeaveTighten);
+      window.removeEventListener('looma:weave-gravity', handleWeaveGravity);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);

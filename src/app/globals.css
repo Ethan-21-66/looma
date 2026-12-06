@@ -397,19 +397,29 @@
   animation: loom-thread-draw 460ms var(--ease-enter) both;
 }
 
-/* 1px Divider Draw-In (scaleX 0 -> 1 over --dur-slow) */
+/* 1px Divider Draw-Outward from Center (scaleX 0 -> 1 over --dur-slow) */
 .loom-divider {
   display: block;
   height: 1px;
   width: 100%;
   background-color: var(--border-hairline);
-  transform-origin: left center;
+  transform-origin: center center;
   transform: scaleX(1);
   transition: transform var(--dur-slow) var(--ease-enter);
 }
 
 .loom-divider[data-reveal-state="pending"] {
   transform: scaleX(0);
+}
+
+/* Clean CSS fallback for 550ms weave-tightening launch transition */
+html.loom-launching main,
+html.loom-launching footer {
+  opacity: 0.22;
+  transform: scale(0.992);
+  transition:
+    opacity 540ms var(--ease-enter),
+    transform 540ms var(--ease-enter);
 }
 
 /* Once-Only Scroll Reveal (opacity + translateY <= 16px, 48ms stagger, max 6 items) */
