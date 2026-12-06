@@ -22,7 +22,7 @@ export function LoomDivider({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       data-loom-divider="true"
-      className={cn('loom-divider', className)}
+      className={cn('loom-deck-divider', className)}
     />
   );
 }
@@ -86,32 +86,27 @@ export function IndexLabelDecode({
       });
     };
 
-    const parentSection = el.closest<HTMLElement>('[data-choreo-section="true"]');
-    const handleChoreoEnter = (event: Event) => {
-      const mode = (event as CustomEvent<{ mode?: string }>).detail?.mode;
-      if (mode === 'passed') {
+    const parentSection = el.closest<HTMLElement>('[data-deck-section="true"]');
+    const handleDeckEnter = (event: Event) => {
+      const passed = (event as CustomEvent<{ passed?: boolean }>).detail?.passed;
+      if (passed) {
         decodedRef.current = true;
         return;
       }
-      runDecode(mode === 'settled' ? 180 : DECODE_DURATION_MS);
+      runDecode(DECODE_DURATION_MS);
     };
 
     if (parentSection) {
-      parentSection.addEventListener('looma:choreo-enter', handleChoreoEnter);
+      parentSection.addEventListener('looma:deck-enter', handleDeckEnter);
     }
 
     let observer: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver === 'function') {
+    if (!parentSection && typeof IntersectionObserver === 'function') {
       observer = new IntersectionObserver(
         (entries) => {
           if (entries[0]?.isIntersecting) {
             observer?.disconnect();
-            const state = parentSection?.getAttribute('data-choreo-state');
-            if (state === 'passed') {
-              decodedRef.current = true;
-              return;
-            }
-            runDecode(state === 'settled' ? 180 : DECODE_DURATION_MS);
+            runDecode(DECODE_DURATION_MS);
           }
         },
         { threshold: 0.15 }
@@ -120,7 +115,7 @@ export function IndexLabelDecode({
     }
 
     return () => {
-      parentSection?.removeEventListener('looma:choreo-enter', handleChoreoEnter);
+      parentSection?.removeEventListener('looma:deck-enter', handleDeckEnter);
       observer?.disconnect();
       unsubRaf?.();
     };
@@ -166,17 +161,16 @@ export function ShowcaseInteractionRuntime() {
         document.querySelectorAll<HTMLElement>('[data-deck-section="true"]')
       );
       for (const deck of staticDecks) {
-        deck.setAttribute('data-deck-entered', 'true');
-        const stage =
-          deck.querySelector<HTMLElement>('[data-deck-stage="true"]') ?? deck;
-        stage.style.transform = '';
-        stage.style.opacity = '';
+        deck.setAttribute('data-deck-state', 'passed');
       }
       return;
     }
 
     const deckSections = Array.from(
       document.querySelectorAll<HTMLElement>('[data-deck-section="true"]')
+    );
+    const heroScaleDeck = document.querySelector<HTMLElement>(
+      '[data-hero-scale-deck="true"]'
     );
     const revealNodes = Array.from(
       document.querySelectorAll<HTMLElement>(
@@ -185,6 +179,19 @@ export function ShowcaseInteractionRuntime() {
     );
 
     const vhInit = Math.max(1, window.innerHeight);
+
+    // Initialize every feature deck strictly hidden ('pending') unless already scrolled into/past view
+    for (const sec of deckSections) {
+      const rect = sec.getBoundingClientRect();
+      if (rect.bottom < vhInit * 0.12) {
+        sec.setAttribute('data-deck-state', 'passed');
+      } else if (rect.top <= vhInit * 0.80) {
+        sec.setAttribute('data-deck-state', 'entered');
+        sec.dispatchEvent(new CustomEvent('looma:deck-enter'));
+      } else {
+        sec.setAttribute('data-deck-state', 'pending');
+      }
+    }
 
     for (const node of revealNodes) {
       const rect = node.getBoundingClientRect();
@@ -197,70 +204,55 @@ export function ShowcaseInteractionRuntime() {
 
     const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+    const updateHeroPreviewScale = () => {
+      if (!heroScaleDeck) return;
+      const vh = Math.max(1, window.innerHeight);
+      const r = heroScaleDeck.getBoundingClientRect();
+      // Smoothly step forward from scale(0.975) at fold edge -> scale(1.0) as visitor scrolls toward preview
+      const ratio = clamp01((vh * 0.86 - r.top) / (vh * 0.56));
+      const eased = 1 - Math.pow(1 - ratio, 2);
+      const scale = 0.975 + 0.025 * eased;
+      heroScaleDeck.style.transform = `scale(${scale.toFixed(4)})`;
+    };
+
     const reconcilePositions = () => {
       const vh = Math.max(1, window.innerHeight);
-      const isDesktop = window.innerWidth >= 1024;
+      updateHeroPreviewScale();
 
-      const deckRects = deckSections.map((sec) => sec.getBoundingClientRect());
+      for (const sec of deckSections) {
+        const state = sec.getAttribute('data-deck-state');
+        if (state === 'entered' || state === 'passed') continue;
 
-      for (let i = 0; i < deckSections.length; i++) {
-        const sec = deckSections[i];
-        const rect = deckRects[i];
-        const stage =
-          sec.querySelector<HTMLElement>('[data-deck-stage="true"]') ?? sec;
-
-        // Mark entered once when deck top arrives in view
-        if (
-          sec.getAttribute('data-deck-entered') !== 'true' &&
-          rect.top <= vh * 0.78
-        ) {
-          sec.setAttribute('data-deck-entered', 'true');
-          sec.dispatchEvent(new CustomEvent('looma:deck-enter'));
+        const rect = sec.getBoundingClientRect();
+        if (rect.bottom < vh * 0.12) {
+          // Skipped completely above viewport (deep-link / anchor jump) -> instant final state
+          sec.setAttribute('data-deck-state', 'passed');
+          sec.dispatchEvent(
+            new CustomEvent('looma:deck-enter', { detail: { passed: true } })
+          );
+          continue;
         }
 
-        // Unified Deck Arrival (GPU transform + opacity only, never hijacks native scroll)
-        const enterRaw = clamp01((vh * 0.98 - rect.top) / (vh * 0.62));
-        const enterEased = 1 - Math.pow(1 - enterRaw, 3);
-        let translateY = (1 - enterEased) * 28;
-        let scale = 0.982 + 0.018 * enterEased;
-        let opacity = 0.62 + 0.38 * enterEased;
-
-        // Gentle recede on desktop as the next deck arrives over the lower viewport
-        if (isDesktop && i < deckSections.length - 1) {
-          const nextRect = deckRects[i + 1];
-          const recedeRaw = clamp01((vh * 0.92 - nextRect.top) / (vh * 0.52));
-          if (recedeRaw > 0) {
-            const recedeEased = recedeRaw * recedeRaw * (3 - 2 * recedeRaw);
-            translateY -= recedeEased * 14;
-            scale -= recedeEased * 0.026;
-            opacity *= 1 - recedeEased * 0.86;
-          }
-        }
-
-        // Settle cleanly with identity transform when fully focused
-        if (
-          Math.abs(translateY) < 0.25 &&
-          Math.abs(scale - 1) < 0.0005 &&
-          opacity > 0.995
-        ) {
-          stage.style.transform = 'translate3d(0, 0, 0) scale(1)';
-          stage.style.opacity = '1';
-        } else {
-          stage.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-          stage.style.opacity = opacity.toFixed(3);
+        // Trigger strictly once section penetrates >= 18-22% into viewport (no premature flat peeking)
+        const penetratedPx = vh - rect.top;
+        if (rect.top <= vh * 0.82 && penetratedPx >= vh * 0.18) {
+          sec.setAttribute('data-deck-state', 'entered');
+          sec.dispatchEvent(
+            new CustomEvent('looma:deck-enter', { detail: { passed: false } })
+          );
         }
       }
 
       for (const node of revealNodes) {
         if (node.getAttribute('data-reveal-state') !== 'pending') continue;
         const rect = node.getBoundingClientRect();
-        if (rect.bottom < vh * 0.15 || rect.top <= vh * 0.92) {
+        if (rect.bottom < vh * 0.15 || rect.top <= vh * 0.90) {
           node.setAttribute('data-reveal-state', 'visible');
         }
       }
     };
 
-    reconcilePositions();
+    updateHeroPreviewScale();
 
     let scrollCheckScheduled = false;
     let unsubScrollCheck: (() => void) | null = null;
@@ -283,9 +275,14 @@ export function ShowcaseInteractionRuntime() {
             reconcilePositions();
           }
         },
-        { rootMargin: '0px 0px -12% 0px', threshold: [0.01, 0.12] }
+        { rootMargin: '0px 0px -15% 0px', threshold: [0.05, 0.18, 0.25] }
       );
 
+      for (const sec of deckSections) {
+        if (sec.getAttribute('data-deck-state') === 'pending') {
+          revealObserver.observe(sec);
+        }
+      }
       for (const node of revealNodes) {
         if (node.getAttribute('data-reveal-state') === 'pending') {
           revealObserver.observe(node);

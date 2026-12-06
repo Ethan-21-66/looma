@@ -38,7 +38,10 @@ import {
   MAX_SHOWCASE_PROMPT_LENGTH,
   savePendingLaunchIntent,
 } from '@/lib/showcase/launch-intent';
-import { subscribeRaf } from '@/lib/showcase/raf-scheduler';
+import {
+  isStaticMotionPreferred,
+  subscribeRaf,
+} from '@/lib/showcase/raf-scheduler';
 import {
   countBlocksChars,
   sliceStreamBlocks,
@@ -1951,16 +1954,42 @@ export function LiveConsolePreview() {
   const runwayRef = useRef<HTMLDivElement | null>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const [inView, setInView] = useState(false);
+  const [deckAwake, setDeckAwake] = useState(false);
 
   // Hydrate early (800px rootMargin) while rendering pixel-identical static Scene 01 shell before hydration (CLS = 0)
+  // Wake composer & segmented rail ONLY after the console frame finishes its 0.965 -> 1.0 deck arrival scale!
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver !== 'function') {
       const id = window.setTimeout(() => {
         setNearViewport(true);
         setInView(true);
+        setDeckAwake(true);
       }, 0);
       return () => window.clearTimeout(id);
+    }
+
+    let wakeTimer: number | null = null;
+    const handleDeckEnter = (event: Event) => {
+      const passed = (event as CustomEvent<{ passed?: boolean }>).detail?.passed;
+      if (passed || isStaticMotionPreferred()) {
+        setDeckAwake(true);
+        return;
+      }
+      wakeTimer = window.setTimeout(() => {
+        setDeckAwake(true);
+      }, 480);
+    };
+
+    const existingState = el.getAttribute('data-deck-state');
+    if (
+      existingState === 'entered' ||
+      existingState === 'passed' ||
+      isStaticMotionPreferred()
+    ) {
+      wakeTimer = window.setTimeout(() => setDeckAwake(true), 0);
+    } else {
+      el.addEventListener('looma:deck-enter', handleDeckEnter, { once: true });
     }
 
     const hydrateObserver = new IntersectionObserver(
@@ -1982,25 +2011,25 @@ export function LiveConsolePreview() {
     hydrateObserver.observe(el);
     wakeObserver.observe(el);
     return () => {
+      el.removeEventListener('looma:deck-enter', handleDeckEnter);
+      if (wakeTimer !== null) window.clearTimeout(wakeTimer);
       hydrateObserver.disconnect();
       wakeObserver.disconnect();
     };
   }, []);
 
   return (
-    <div className="relative z-[16] mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8">
+    <div className="relative z-10 mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8">
       <section
         ref={sectionRef}
         id="live-console-preview"
         data-deck-section="true"
         aria-labelledby="section-console-preview-heading"
-        className="scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+        className="scroll-mt-20 py-20 lg:py-28"
       >
         <div
           ref={runwayRef}
-          data-deck-stage="true"
           data-testid="live-console-sticky-frame"
-          className="loom-deck-stage loom-deck-sticky"
         >
           <LoomDivider className="mb-10" />
 
@@ -2009,27 +2038,31 @@ export function LiveConsolePreview() {
               <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
               <h2
                 id="section-console-preview-heading"
-                className="mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
+                className="loom-line-mask mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
               >
-                Test the console before signing in.
+                <span className="loom-deck-headline">
+                  Test the console before signing in.
+                </span>
               </h2>
             </div>
             <p
               data-readable="true"
-              className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
+              className="loom-deck-body max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
             >
               Switch through Auto-Route, Parallel Compare, Living Canvas, and
               Media Studio — or click inside to take over with your own prompt.
             </p>
           </div>
 
-          {nearViewport ? (
-            <DemoProvider active={inView} scrollSyncEnabled={false}>
-              <StageViewportContent inView={inView} runwayRef={runwayRef} />
-            </DemoProvider>
-          ) : (
-            <StaticScene01Poster />
-          )}
+          <div className="loom-console-deck">
+            {nearViewport ? (
+              <DemoProvider active={inView && deckAwake} scrollSyncEnabled={false}>
+                <StageViewportContent inView={inView && deckAwake} runwayRef={runwayRef} />
+              </DemoProvider>
+            ) : (
+              <StaticScene01Poster />
+            )}
+          </div>
         </div>
       </section>
     </div>

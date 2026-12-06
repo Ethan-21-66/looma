@@ -30,7 +30,6 @@ import type { HeroProviderId } from './HeroLoomHead';
 import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 5200;
-const INITIAL_HERO_LAND_DELAY_MS = 320; // Clean immediate first paint at 00:00, gentle beat before typing begins
 
 interface HeroLanePreview {
   label: string;
@@ -230,9 +229,31 @@ export function ShowcaseHeroDemo() {
   const [progress, setProgress] = useState<number>(0);
   const [runCounter, setRunCounter] = useState<number>(0);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const inputWrapRef = useRef<HTMLDivElement | null>(null);
   const routeNodesRef = useRef<HTMLDivElement | null>(null);
   const pulseFiredRunRef = useRef<number>(-1);
+  const [previewInFocus, setPreviewInFocus] = useState(false);
+
+  // Fire clean sequential 1 · INTENT -> 2 · MODELS -> 3 · POLICY highlight once user scrolls into Hero Preview
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') {
+      const id = window.setTimeout(() => setPreviewInFocus(true), 0);
+      return () => window.clearTimeout(id);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setPreviewInFocus(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.38 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const routeResult = useMemo(
     () => classifySimulatedPrompt(activePrompt),
@@ -269,6 +290,7 @@ export function ShowcaseHeroDemo() {
   );
 
   useEffect(() => {
+    if (!previewInFocus) return;
     if (isStaticMotionPreferred()) {
       const id = window.setTimeout(() => setProgress(1), 0);
       return () => window.clearTimeout(id);
@@ -276,7 +298,7 @@ export function ShowcaseHeroDemo() {
 
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    const startDelay = runCounter === 0 ? INITIAL_HERO_LAND_DELAY_MS : 0;
+    const startDelay = runCounter === 0 ? 120 : 0;
 
     const initId = window.setTimeout(() => {
       if (!cancelled) setProgress(0);
@@ -307,7 +329,7 @@ export function ShowcaseHeroDemo() {
       window.clearTimeout(startTimer);
       unsub?.();
     };
-  }, [emitWeavePulse, routeResult, runCounter]);
+  }, [emitWeavePulse, previewInFocus, routeResult, runCounter]);
 
   const handleRunSimulation = (nextPrompt?: string) => {
     const candidate = (nextPrompt ?? prompt).trim();
@@ -397,6 +419,7 @@ export function ShowcaseHeroDemo() {
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Interactive prompt-to-route preview"
       className="mx-auto w-full max-w-[960px] text-left"
     >
@@ -404,7 +427,8 @@ export function ShowcaseHeroDemo() {
         data-theme-surface
         data-rim-card="true"
         data-hero-console-anchor="true"
-        className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+        data-hero-scale-deck="true"
+        className="loom-card-rim origin-top overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] will-change-transform"
       >
         {/* Console Header Bar — ONE SIMULATED DEMO badge, mono >= 12px */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">

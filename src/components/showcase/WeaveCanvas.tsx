@@ -435,8 +435,8 @@ export function WeaveCanvas() {
         nextReadables.push({
           cx: r.left + r.width * 0.5,
           cy: r.top + r.height * 0.5,
-          rx: Math.max(140, r.width * 0.78 + 70),
-          ry: Math.max(76, r.height * 0.96 + 48),
+          rx: Math.max(165, r.width * 0.86 + 82),
+          ry: Math.max(88, r.height * 1.12 + 56),
         });
         if (nextReadables.length >= READABLE_MAX) break;
       }
@@ -1004,9 +1004,9 @@ export function WeaveCanvas() {
           ctx.translate(reg.cx, reg.cy);
           ctx.scale(1, reg.ry / reg.rx);
           const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, reg.rx);
-          rg.addColorStop(0.0, 'rgba(0, 0, 0, 0.94)');
-          rg.addColorStop(0.58, 'rgba(0, 0, 0, 0.86)');
-          rg.addColorStop(0.84, 'rgba(0, 0, 0, 0.35)');
+          rg.addColorStop(0.0, 'rgba(0, 0, 0, 0.96)');
+          rg.addColorStop(0.62, 'rgba(0, 0, 0, 0.91)');
+          rg.addColorStop(0.86, 'rgba(0, 0, 0, 0.45)');
           rg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = rg;
           ctx.beginPath();

@@ -166,7 +166,7 @@ export default function ShowcasePage() {
           id="final-cta"
           data-deck-section="true"
           aria-label="Launch workspace"
-          className="relative z-[18] mx-auto w-full max-w-[1160px] px-4 pt-12 pb-20 sm:px-6 lg:px-8 lg:pt-16 lg:pb-24"
+          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-8 pb-20 sm:px-6 lg:px-8 lg:pt-12 lg:pb-24"
         >
           <div
             data-rim-card="true"
@@ -179,9 +179,11 @@ export default function ShowcasePage() {
                   text="READY WHEN YOU ARE"
                   className="text-xs"
                 />
-                <h2 className="mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
-                  Route, compare, and build across every model — with your own
-                  keys.
+                <h2 className="loom-line-mask mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
+                  <span className="loom-deck-headline">
+                    Route, compare, and build across every model — with your own
+                    keys.
+                  </span>
                 </h2>
               </div>
               <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">

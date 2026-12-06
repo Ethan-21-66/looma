@@ -77,38 +77,17 @@ export function CompareSection() {
 
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setHasEntered(true), 0);
+    if (!el) return;
+
+    const triggerEnter = () => setHasEntered(true);
+    const state = el.getAttribute('data-deck-state');
+    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
+      const id = window.setTimeout(triggerEnter, 0);
       return () => window.clearTimeout(id);
     }
 
-    const triggerIfReady = () => {
-      const rect = el.getBoundingClientRect();
-      const vh = Math.max(1, window.innerHeight);
-      if (rect.bottom < vh * 0.15) {
-        setHasEntered(true);
-        setCounterProgress(1);
-        return true;
-      }
-      const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
-      if (rect.height > 0 && visiblePx / rect.height >= 0.55) {
-        setHasEntered(true);
-        return true;
-      }
-      return false;
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting || triggerIfReady()) {
-          setHasEntered(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.55 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
+    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
   }, []);
 
   useEffect(() => {
@@ -122,7 +101,9 @@ export function CompareSection() {
     }
 
     let cancelled = false;
-    const start = performance.now();
+    let unsub: (() => void) | null = null;
+    // Let Model A (-24px) and Model B (+24px) physically lock side-by-side before parallel streaming begins
+    const startDelay = runId === 0 ? 440 : 0;
     const initId = window.setTimeout(() => {
       if (!cancelled) {
         setProgress(0);
@@ -130,24 +111,28 @@ export function CompareSection() {
       }
     }, 0);
 
-    let unsub: (() => void) | null = null;
-    unsub = subscribeRaf((now) => {
+    const delayTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const elapsed = now - start;
-      const next = Math.min(1, elapsed / COMPARE_STREAM_MS);
-      const countRatio = Math.min(1, elapsed / 720);
-      const countEased = 1 - Math.pow(1 - countRatio, 3);
-      setProgress(next);
-      setCounterProgress(countEased);
-      if (next >= 1 && countRatio >= 1) {
-        unsub?.();
-        unsub = null;
-      }
-    });
+      const start = performance.now();
+      unsub = subscribeRaf((now) => {
+        if (cancelled) return;
+        const elapsed = now - start;
+        const next = Math.min(1, elapsed / COMPARE_STREAM_MS);
+        const countRatio = Math.min(1, elapsed / 720);
+        const countEased = 1 - Math.pow(1 - countRatio, 3);
+        setProgress(next);
+        setCounterProgress(countEased);
+        if (next >= 1 && countRatio >= 1) {
+          unsub?.();
+          unsub = null;
+        }
+      });
+    }, startDelay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
+      window.clearTimeout(delayTimer);
       unsub?.();
     };
   }, [hasEntered, runId]);
@@ -208,12 +193,9 @@ export function CompareSection() {
       id="compare"
       data-deck-section="true"
       aria-labelledby="section-compare-heading"
-      className="relative z-[12] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
     >
-      <div
-        data-deck-stage="true"
-        className="loom-deck-stage loom-deck-sticky"
-      >
+      <div>
         <LoomDivider className="mb-10" />
 
         {/* Centered Editorial Header */}
@@ -224,11 +206,13 @@ export function CompareSection() {
           <IndexLabelDecode text="03 · COMPARE" />
           <h2
             id="section-compare-heading"
-            className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            className="loom-line-mask mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
           >
-            Compare models side by side without brand bias.
+            <span className="loom-deck-headline">
+              Compare models side by side without brand bias.
+            </span>
           </h2>
-          <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+          <p className="loom-deck-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
             Stream up to four models in parallel inside Split Arena, mask
             identities for Blind A/B/C/D voting, wipe in line-by-line diffs, and
             score answers with an AI Judge.
@@ -239,7 +223,7 @@ export function CompareSection() {
         <div
           data-weave-anchor="compare"
           data-rim-card="true"
-          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-deck-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
           {/* Arena Header & Controls */}
           <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
@@ -343,12 +327,12 @@ export function CompareSection() {
             {compareCaption}
           </p>
 
-          {/* Two Parallel Lanes */}
+          {/* Two Parallel Lanes (Opposing Split Converge: -24px left / +24px right -> lock side by side) */}
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             {/* Lane A */}
             <div
               className={cn(
-                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-split-left flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
                 vote === 'A'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -414,7 +398,7 @@ export function CompareSection() {
             {/* Lane B */}
             <div
               className={cn(
-                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-split-right flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
                 vote === 'B'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'

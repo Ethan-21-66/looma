@@ -94,22 +94,17 @@ export function RouteSection() {
   // Trigger guided 4-step walkthrough ONLY once Deck 02 arrives in view
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setHasEntered(true), 0);
+    if (!el) return;
+
+    const triggerEnter = () => setHasEntered(true);
+    const state = el.getAttribute('data-deck-state');
+    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
+      const id = window.setTimeout(triggerEnter, 0);
       return () => window.clearTimeout(id);
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setHasEntered(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.32 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
+    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
   }, []);
 
   // Strict causal sequence: 1) Prompt enters -> 2) Classifier tags intent -> 3) Policy gate selects model -> 4) Stream begins
@@ -123,10 +118,12 @@ export function RouteSection() {
       return clearStepTimers;
     }
 
-    const t0 = window.setTimeout(() => setActiveStep(1), 0);
-    const t1 = window.setTimeout(() => setActiveStep(2), 850);
-    const t2 = window.setTimeout(() => setActiveStep(3), 1750);
-    const t3 = window.setTimeout(() => setActiveStep(4), 2650);
+    // Wait briefly on first deck arrival so staggered nodes land before signal beam runs
+    const baseDelay = runId === 0 && policyIdx === 0 ? 440 : 0;
+    const t0 = window.setTimeout(() => setActiveStep(1), baseDelay);
+    const t1 = window.setTimeout(() => setActiveStep(2), baseDelay + 850);
+    const t2 = window.setTimeout(() => setActiveStep(3), baseDelay + 1750);
+    const t3 = window.setTimeout(() => setActiveStep(4), baseDelay + 2650);
     stepTimersRef.current = [t0, t1, t2, t3];
 
     return clearStepTimers;
@@ -228,12 +225,9 @@ export function RouteSection() {
       id="route"
       data-deck-section="true"
       aria-labelledby="section-route-heading"
-      className="relative z-[11] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
     >
-      <div
-        data-deck-stage="true"
-        className="loom-deck-stage loom-deck-sticky"
-      >
+      <div>
         <LoomDivider className="mb-10" />
 
         {/* Split Header Above Wide Horizontal Pipeline Rail */}
@@ -242,15 +236,17 @@ export function RouteSection() {
             <IndexLabelDecode text="02 · ROUTE" />
             <h2
               id="section-route-heading"
-              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Every prompt finds its fastest, smartest path.
+              <span className="loom-deck-headline">
+                Every prompt finds its fastest, smartest path.
+              </span>
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="loom-deck-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Looma&apos;s orchestrator classifies intent inside a 2.5s timeout
             with deterministic heuristic fallback, applies your Balanced,
@@ -263,7 +259,7 @@ export function RouteSection() {
         <div
           data-weave-anchor="route"
           data-rim-card="true"
-          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-deck-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
           {/* Control Bar: Policy Tabs + Replay + Simulate Failover */}
           <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
@@ -364,14 +360,15 @@ export function RouteSection() {
             <span>{stepCaption}</span>
           </div>
 
-          {/* Horizontal 4-Step Causal Pipeline Rail */}
-          <div className="relative mt-4 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
+          {/* Horizontal 4-Step Causal Pipeline Rail (75ms left->right node stagger + traveling vermilion signal beam) */}
+          <div className="relative mt-4 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_28px_minmax(0,1fr)_28px_minmax(0,1fr)_28px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
             {/* Node 1: Prompt */}
             <div
               data-testid="route-node-1"
               data-step-active={activeStep === 1 ? 'true' : 'false'}
+              style={{ ['--node-i' as string]: 0 }}
               className={cn(
-                'min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-colors duration-200',
+                'loom-route-node min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5',
                 activeStep === 1
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -391,16 +388,19 @@ export function RouteSection() {
               </div>
             </div>
 
-            {/* Hairline Connector 1 (1 -> 2) */}
+            {/* Hairline Signal Connector 1 (01 Prompt -> 02 Classifier) */}
             <div
               aria-hidden="true"
-              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+              className="relative hidden h-[2px] w-full overflow-hidden bg-[var(--border-hairline)] lg:block"
             >
               {activeStep >= 2 && (
-                <span
-                  key={`e1-${runId}-${policyIdx}`}
-                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-                />
+                <>
+                  <span className="absolute inset-0 bg-[var(--accent-primary)]/45" />
+                  <span
+                    key={`beam1-${runId}-${policyIdx}`}
+                    className="loom-signal-beam absolute inset-y-0 left-0 w-full bg-[var(--accent-primary)]"
+                  />
+                </>
               )}
             </div>
 
@@ -408,13 +408,12 @@ export function RouteSection() {
             <div
               data-testid="route-node-2"
               data-step-active={activeStep === 2 ? 'true' : 'false'}
+              style={{ ['--node-i' as string]: 1 }}
               className={cn(
-                'min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                'loom-route-node min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5',
                 activeStep === 2
-                  ? 'border-[var(--accent-primary)] opacity-100'
-                  : activeStep > 2
-                    ? 'border-[var(--border-hairline)] opacity-100'
-                    : 'border-[var(--border-hairline)] opacity-55'
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
               )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
@@ -434,16 +433,19 @@ export function RouteSection() {
               </div>
             </div>
 
-            {/* Hairline Connector 2 (2 -> 3) */}
+            {/* Hairline Signal Connector 2 (02 Classifier -> 03 Policy Gate) */}
             <div
               aria-hidden="true"
-              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+              className="relative hidden h-[2px] w-full overflow-hidden bg-[var(--border-hairline)] lg:block"
             >
               {activeStep >= 3 && (
-                <span
-                  key={`e2-${runId}-${policyIdx}`}
-                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-                />
+                <>
+                  <span className="absolute inset-0 bg-[var(--accent-primary)]/45" />
+                  <span
+                    key={`beam2-${runId}-${policyIdx}`}
+                    className="loom-signal-beam absolute inset-y-0 left-0 w-full bg-[var(--accent-primary)]"
+                  />
+                </>
               )}
             </div>
 
@@ -451,13 +453,12 @@ export function RouteSection() {
             <div
               data-testid="route-node-3"
               data-step-active={activeStep === 3 ? 'true' : 'false'}
+              style={{ ['--node-i' as string]: 2 }}
               className={cn(
-                'rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                'loom-route-node rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5',
                 activeStep === 3
-                  ? 'border-[var(--accent-primary)] opacity-100'
-                  : activeStep > 3
-                    ? 'border-[var(--border-hairline)] opacity-100'
-                    : 'border-[var(--border-hairline)] opacity-55'
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
               )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
@@ -477,16 +478,19 @@ export function RouteSection() {
               </div>
             </div>
 
-            {/* Hairline Connector 3 (3 -> 4) */}
+            {/* Hairline Signal Connector 3 (03 Policy Gate -> 04 Stream Target) */}
             <div
               aria-hidden="true"
-              className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
+              className="relative hidden h-[2px] w-full overflow-hidden bg-[var(--border-hairline)] lg:block"
             >
               {activeStep >= 4 && (
-                <span
-                  key={`e3-${runId}-${policyIdx}-${failoverPhase}`}
-                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-                />
+                <>
+                  <span className="absolute inset-0 bg-[var(--accent-primary)]/45" />
+                  <span
+                    key={`beam3-${runId}-${policyIdx}-${failoverPhase}`}
+                    className="loom-signal-beam absolute inset-y-0 left-0 w-full bg-[var(--accent-primary)]"
+                  />
+                </>
               )}
             </div>
 
@@ -494,11 +498,12 @@ export function RouteSection() {
             <div
               data-testid="route-node-4"
               data-step-active={activeStep === 4 ? 'true' : 'false'}
+              style={{ ['--node-i' as string]: 3 }}
               className={cn(
-                'min-w-0 space-y-2 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                'loom-route-node min-w-0 space-y-2 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5',
                 activeStep === 4
-                  ? 'border-[var(--border-strong)] opacity-100'
-                  : 'border-[var(--border-hairline)] opacity-55'
+                  ? 'border-[var(--border-strong)]'
+                  : 'border-[var(--border-hairline)]'
               )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">

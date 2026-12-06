@@ -45,42 +45,20 @@ export function ControlSection() {
 
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setHasEntered(true), 0);
+    if (!el) return;
+
+    const triggerEnter = () => setHasEntered(true);
+    const state = el.getAttribute('data-deck-state');
+    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
+      const id = window.setTimeout(triggerEnter, 0);
       return () => window.clearTimeout(id);
     }
 
-    const triggerIfReady = () => {
-      const rect = el.getBoundingClientRect();
-      const vh = Math.max(1, window.innerHeight);
-      if (rect.bottom < vh * 0.15) {
-        setHasEntered(true);
-        setCapProgress(1);
-        setVaultPhase('tested');
-        return true;
-      }
-      const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
-      if (rect.height > 0 && visiblePx / rect.height >= 0.4) {
-        setHasEntered(true);
-        return true;
-      }
-      return false;
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting || triggerIfReady()) {
-          setHasEntered(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.4 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
+    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
   }, []);
 
-  // Animate Spend Cap bars & Vault reveal once on first entry
+  // Instrument Power-On: Testing key... -> ✓ Tested sweep + Daily/Monthly USD cap sweep from $0.00
   useEffect(() => {
     if (!hasEntered) return;
     if (isStaticMotionPreferred()) {
@@ -92,7 +70,9 @@ export function ControlSection() {
     }
 
     let cancelled = false;
-    const start = performance.now();
+    let unsub: (() => void) | null = null;
+    const startDelay = runId === 0 ? 300 : 0;
+
     const initId = window.setTimeout(() => {
       if (!cancelled) {
         setCapProgress(0);
@@ -102,24 +82,28 @@ export function ControlSection() {
 
     const vaultId = window.setTimeout(() => {
       if (!cancelled) setVaultPhase('tested');
-    }, 520);
+    }, startDelay + 620);
 
-    let unsub: (() => void) | null = null;
-    unsub = subscribeRaf((now) => {
+    const delayTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const ratio = Math.min(1, (now - start) / 920);
-      const eased = 1 - Math.pow(1 - ratio, 3);
-      setCapProgress(eased);
-      if (ratio >= 1) {
-        unsub?.();
-        unsub = null;
-      }
-    });
+      const start = performance.now();
+      unsub = subscribeRaf((now) => {
+        if (cancelled) return;
+        const ratio = Math.min(1, (now - start) / 960);
+        const eased = 1 - Math.pow(1 - ratio, 3);
+        setCapProgress(eased);
+        if (ratio >= 1) {
+          unsub?.();
+          unsub = null;
+        }
+      });
+    }, startDelay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
       window.clearTimeout(vaultId);
+      window.clearTimeout(delayTimer);
       unsub?.();
     };
   }, [hasEntered, runId]);
@@ -155,12 +139,9 @@ export function ControlSection() {
       id="control"
       data-deck-section="true"
       aria-labelledby="section-control-heading"
-      className="relative z-[15] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
     >
-      <div
-        data-deck-stage="true"
-        className="loom-deck-stage loom-deck-sticky"
-      >
+      <div>
         <LoomDivider className="mb-10" />
 
         {/* Split Header Above 3-Column Hairline Ledger */}
@@ -169,17 +150,19 @@ export function ControlSection() {
             <IndexLabelDecode text="06 · CONTROL" />
             <h2
               id="section-control-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Your keys.
-              <br className="hidden lg:inline" /> Your budget.
-              <br className="hidden lg:inline" /> Your history.
+              <span className="loom-deck-headline">
+                Your keys.
+                <br className="hidden lg:inline" /> Your budget.
+                <br className="hidden lg:inline" /> Your history.
+              </span>
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="loom-deck-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Encrypt BYOK provider keys server-side with AES-256-GCM, enforce
             daily and monthly USD spend caps before streaming, toggle
@@ -188,15 +171,26 @@ export function ControlSection() {
           </p>
         </div>
 
-        {/* 3-Column Hairline Ledger */}
+        {/* 3-Column Hairline Ledger (80ms column stagger + top-to-bottom vertical divider hairlines) */}
         <div
           data-weave-anchor="control"
           data-rim-card="true"
-          className="loom-card-rim mt-8 overflow-visible border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+          className="loom-card-rim loom-deck-card mt-8 overflow-visible border border-[var(--border-strong)] bg-[var(--bg-surface)]"
         >
-          <div className="relative grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          <div className="relative grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-y-0">
+            <span
+              aria-hidden="true"
+              className="loom-control-divider pointer-events-none absolute top-0 bottom-0 left-1/3 hidden w-px bg-[var(--border-hairline)] lg:block"
+            />
+            <span
+              aria-hidden="true"
+              className="loom-control-divider pointer-events-none absolute top-0 bottom-0 left-2/3 hidden w-px bg-[var(--border-hairline)] lg:block"
+            />
             {/* Column 1: AES-256-GCM Vault */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+            <div
+              style={{ ['--col-i' as string]: 0 }}
+              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
+            >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -238,7 +232,7 @@ export function ControlSection() {
                     >
                       {vaultPhase === 'tested' && <Check className="size-3" />}
                       <span>
-                        {vaultPhase === 'testing' ? 'Testing…' : 'Tested'}
+                        {vaultPhase === 'testing' ? 'Testing key…' : 'Tested'}
                       </span>
                     </span>
                   </div>
@@ -261,7 +255,10 @@ export function ControlSection() {
             </div>
 
             {/* Column 2: Daily & Monthly Spend Caps */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+            <div
+              style={{ ['--col-i' as string]: 1 }}
+              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -348,7 +345,10 @@ export function ControlSection() {
             </div>
 
             {/* Column 3: Privacy Mode Tactile Toggle */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+            <div
+              style={{ ['--col-i' as string]: 2 }}
+              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -408,10 +408,8 @@ export function ControlSection() {
                       {SAMPLE_THREADS.map((title, idx) => (
                         <li
                           key={title}
-                          style={{
-                            transitionDelay: `${idx * 48}ms`,
-                          }}
-                          className="flex items-center justify-between rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-primary)] transition-all duration-200"
+                          style={{ ['--row-i' as string]: idx }}
+                          className="loom-rls-row flex items-center justify-between rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[var(--text-primary)]"
                         >
                           <span className="truncate">{title}</span>
                           <span className="ml-2 shrink-0 text-[var(--text-muted)]">

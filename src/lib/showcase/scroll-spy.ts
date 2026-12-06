@@ -112,8 +112,8 @@ function recomputeAndEmit() {
   );
   const scrollPct = Math.min(1, Math.max(0, y / maxScroll));
 
-  // A section becomes active the moment its heading crosses ~35% of viewport height
-  const thresholdY = window.innerHeight * 0.35;
+  // A section becomes active once its heading crosses ~45% of viewport height (covers centered 5/7 splits like 04 Canvas)
+  const thresholdY = window.innerHeight * 0.45;
   let activeIndex = 0;
 
   if (y > 4) {

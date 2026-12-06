@@ -59,6 +59,7 @@ function easeOutCubic(t: number): number {
 export function StudioSection() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const [hasEntered, setHasEntered] = useState(false);
+  const [inViewport, setInViewport] = useState(false);
   const [progress, setProgress] = useState(1);
   const [runId, setRunId] = useState(0);
   const [sentToChat, setSentToChat] = useState(false);
@@ -67,24 +68,31 @@ export function StudioSection() {
   const chatTimerRef = useRef<number | null>(null);
   const canvasTimerRef = useRef<number | null>(null);
 
+  // Trigger filmstrip reel advance ONLY once Deck 05 arrives; pause idle Ready reticle pulse offscreen
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setHasEntered(true), 0);
+    if (!el) return;
+
+    const triggerEnter = () => setHasEntered(true);
+    const state = el.getAttribute('data-deck-state');
+    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
+      const id = window.setTimeout(triggerEnter, 0);
       return () => window.clearTimeout(id);
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setHasEntered(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.45 }
+    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
+    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
+  }, []);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver !== 'function') return;
+    const visObserver = new IntersectionObserver(
+      (entries) => setInViewport(Boolean(entries[0]?.isIntersecting)),
+      { threshold: 0.1 }
     );
-    observer.observe(el);
-    return () => observer.disconnect();
+    visObserver.observe(el);
+    return () => visObserver.disconnect();
   }, []);
 
   useEffect(() => {
@@ -95,25 +103,30 @@ export function StudioSection() {
     }
 
     let cancelled = false;
-    const start = performance.now();
+    let unsub: (() => void) | null = null;
+    const startDelay = runId === 0 ? 340 : 0;
     const initId = window.setTimeout(() => {
       if (!cancelled) setProgress(0);
     }, 0);
 
-    let unsub: (() => void) | null = null;
-    unsub = subscribeRaf((now) => {
+    const delayTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const next = Math.min(1, (now - start) / STUDIO_CYCLE_MS);
-      setProgress(next);
-      if (next >= 1) {
-        unsub?.();
-        unsub = null;
-      }
-    });
+      const start = performance.now();
+      unsub = subscribeRaf((now) => {
+        if (cancelled) return;
+        const next = Math.min(1, (now - start) / STUDIO_CYCLE_MS);
+        setProgress(next);
+        if (next >= 1) {
+          unsub?.();
+          unsub = null;
+        }
+      });
+    }, startDelay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
+      window.clearTimeout(delayTimer);
       unsub?.();
     };
   }, [hasEntered, runId]);
@@ -161,12 +174,9 @@ export function StudioSection() {
       id="studio"
       data-deck-section="true"
       aria-labelledby="section-studio-heading"
-      className="relative z-[14] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
     >
-      <div
-        data-deck-stage="true"
-        className="loom-deck-stage loom-deck-sticky"
-      >
+      <div>
         <LoomDivider className="mb-10" />
 
         {/* Split Header Above Full-Width Architectural Filmstrip */}
@@ -175,15 +185,17 @@ export function StudioSection() {
             <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
-              className="mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Async image and video generation, wired straight into your thread.
+              <span className="loom-deck-headline">
+                Async image and video generation, wired straight into your thread.
+              </span>
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="loom-deck-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
             (kling-v1.6) with idempotent submissions, reusable settings,
@@ -195,7 +207,7 @@ export function StudioSection() {
         <div
           data-weave-anchor="studio"
           data-rim-card="true"
-          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-deck-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
           {/* Filmstrip Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
@@ -228,10 +240,10 @@ export function StudioSection() {
             {studioCaption}
           </p>
 
-          {/* Top Film-Strip Perforation Ticks */}
+          {/* Top Film-Strip Perforation Ticks (glide horizontally on arrival) */}
           <div
             aria-hidden="true"
-            className="mt-3 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="loom-studio-sprockets mt-3 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span
@@ -241,9 +253,9 @@ export function StudioSection() {
             ))}
           </div>
 
-          {/* 3 Blueprint Storyboard Frames (Queued -> Generating + scanline -> Ready) */}
+          {/* 3 Blueprint Storyboard Frames (right->left 36px slide, 90ms stagger + calm Ready reticle breath) */}
           <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-            {FRAMES.map((item) => {
+            {FRAMES.map((item, idx) => {
               const rawLocal =
                 (progress - item.startAt) /
                 Math.max(0.01, item.endAt - item.startAt);
@@ -255,22 +267,31 @@ export function StudioSection() {
                   : clamped >= 1
                     ? 'Ready'
                     : 'Generating';
+              const isHeroReadyFrame =
+                progress >= 0.99 && idx === 2 && inViewport;
 
               return (
                 <div
                   key={item.id}
                   data-testid={`studio-${item.id}`}
                   data-status={status.toLowerCase()}
+                  style={{ ['--frame-i' as string]: idx }}
                   className={cn(
-                    'flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3 transition-colors duration-200',
-                    status === 'Generating'
-                      ? 'border-[var(--accent-primary)]'
+                    'loom-studio-frame flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3',
+                    status === 'Generating' || isHeroReadyFrame
+                      ? 'border-[var(--accent-primary)]/75'
                       : 'border-[var(--border-hairline)]'
                   )}
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      {item.label}
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <span>{item.label}</span>
+                      {isHeroReadyFrame && (
+                        <span
+                          aria-hidden="true"
+                          className="loom-studio-reticle-pulse size-1.5 rounded-full bg-[var(--accent-primary)]"
+                        />
+                      )}
                     </span>
                     <span
                       className={cn(
@@ -296,6 +317,12 @@ export function StudioSection() {
                       <span
                         aria-hidden="true"
                         className="loom-studio-scanline pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-[var(--accent-primary)]"
+                      />
+                    )}
+                    {isHeroReadyFrame && (
+                      <span
+                        aria-hidden="true"
+                        className="loom-studio-reticle-pulse pointer-events-none absolute inset-1.5 rounded-[4px] border border-[var(--accent-primary)]/45"
                       />
                     )}
                   </div>
@@ -331,7 +358,7 @@ export function StudioSection() {
           {/* Bottom Film-Strip Perforation Ticks */}
           <div
             aria-hidden="true"
-            className="mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="loom-studio-sprockets mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span

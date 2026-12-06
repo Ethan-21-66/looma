@@ -24,7 +24,8 @@ const emptySubscribe = () => () => {};
 const SECTION_ANCHORS = [
   { id: 'route', href: '#route', label: 'Route', num: '02' },
   { id: 'compare', href: '#compare', label: 'Compare', num: '03' },
-  { id: 'canvas', href: '#canvas', label: 'Canvas', num: '04' },
+  { id: 'canvas', href: '#canvas', label: 'Build', num: '04–05' },
+  { id: 'control', href: '#control', label: 'Control', num: '06' },
   {
     id: 'live-console-preview',
     href: '#live-console-preview',
@@ -32,6 +33,12 @@ const SECTION_ANCHORS = [
     num: '07',
   },
 ] as const;
+
+function mapSpySectionToNavId(activeId: string): string {
+  if (activeId === 'hero') return '';
+  if (activeId === 'studio') return 'canvas'; // "Build" covers 04 Canvas + 05 Studio cleanly
+  return activeId;
+}
 
 export function SegmentedThemeControl({
   compact = false,
@@ -318,7 +325,7 @@ export function ShowcaseHeader() {
     window.addEventListener('resize', scheduleScrollUpdate, { passive: true });
 
     const unsubSpy = subscribeShowcaseScrollSpy(({ activeId }) => {
-      setActiveSection(activeId === 'hero' ? '' : activeId);
+      setActiveSection(mapSpySectionToNavId(activeId));
     });
 
     return () => {

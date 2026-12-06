@@ -195,22 +195,17 @@ export function CanvasSection() {
 
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setHasEntered(true), 0);
+    if (!el) return;
+
+    const triggerEnter = () => setHasEntered(true);
+    const state = el.getAttribute('data-deck-state');
+    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
+      const id = window.setTimeout(triggerEnter, 0);
       return () => window.clearTimeout(id);
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setHasEntered(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.45 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
+    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
   }, []);
 
   useEffect(() => {
@@ -221,25 +216,30 @@ export function CanvasSection() {
     }
 
     let cancelled = false;
-    const start = performance.now();
+    let unsub: (() => void) | null = null;
+    const startDelay = runId === 0 && versionIdx === 2 ? 260 : 0;
     const initId = window.setTimeout(() => {
       if (!cancelled) setStreamProgress(0);
     }, 0);
 
-    let unsub: (() => void) | null = null;
-    unsub = subscribeRaf((now) => {
+    const delayTimer = window.setTimeout(() => {
       if (cancelled) return;
-      const next = Math.min(1, (now - start) / 1400);
-      setStreamProgress(next);
-      if (next >= 1) {
-        unsub?.();
-        unsub = null;
-      }
-    });
+      const start = performance.now();
+      unsub = subscribeRaf((now) => {
+        if (cancelled) return;
+        const next = Math.min(1, (now - start) / 1400);
+        setStreamProgress(next);
+        if (next >= 1) {
+          unsub?.();
+          unsub = null;
+        }
+      });
+    }, startDelay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initId);
+      window.clearTimeout(delayTimer);
       unsub?.();
     };
   }, [hasEntered, versionIdx, runId]);
@@ -309,12 +309,9 @@ export function CanvasSection() {
       id="canvas"
       data-deck-section="true"
       aria-labelledby="section-canvas-heading"
-      className="relative z-[13] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
     >
-      <div
-        data-deck-stage="true"
-        className="loom-deck-stage loom-deck-sticky"
-      >
+      <div>
         <LoomDivider className="mb-10" />
 
         {/* Asymmetric 5 / 7 Split */}
@@ -324,11 +321,13 @@ export function CanvasSection() {
             <IndexLabelDecode text="04 · CANVAS" />
             <h2
               id="section-canvas-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Build live artifacts inside a sealed sandbox.
+              <span className="loom-deck-headline">
+                Build live artifacts inside a sealed sandbox.
+              </span>
             </h2>
-            <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+            <p className="loom-deck-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
               Open the Living Canvas drawer alongside any thread to preview
               HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
               with versioned snapshots, one-click export, and share links.
@@ -339,7 +338,7 @@ export function CanvasSection() {
           <div
             data-weave-anchor="canvas"
             data-rim-card="true"
-            className="loom-card-rim min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
+            className="loom-card-rim loom-deck-card min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
           >
             {/* Top Toolbar: Version Tabs + Replay + Copy + CSP Sandbox Seal */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
@@ -432,8 +431,8 @@ export function CanvasSection() {
               className="mt-4 grid gap-3 transition-opacity duration-[250ms] sm:grid-cols-2"
               style={{ opacity: fading ? 0.15 : 1 }}
             >
-              {/* Token-Only Syntax Tinted Code Pane (strict whitespace-nowrap per line — zero awkward mid-tag wrap) */}
-              <div className="flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              {/* Token-Only Syntax Tinted Code Pane (rises first; strict whitespace-nowrap per line) */}
+              <div className="loom-canvas-code flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="min-w-0">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
                     <span className="truncate">{snapshot.filename}</span>
@@ -480,8 +479,8 @@ export function CanvasSection() {
                 </div>
               </div>
 
-              {/* Live Sandboxed Preview Mounting Progressively Alongside Code Stream */}
-              <div className="flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              {/* Live Sandboxed Preview (+140ms clip-path curtain wipe open + progressive tabular-nums counters) */}
+              <div className="loom-canvas-sandbox flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div
                   className={cn(
                     'flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 transition-opacity duration-300',
