@@ -56,6 +56,7 @@ out float vDepth;
 out float vLivePulse;
 out float vStateHighlight;
 out float vLockedBoost;
+out float vStudioTick;
 out vec2 vUv;
 out vec2 vLocal;
 
@@ -79,6 +80,7 @@ void main() {
       vLivePulse = 0.0;
       vStateHighlight = 0.0;
       vLockedBoost = 0.0;
+      vStudioTick = 0.0;
       vUv = vec2(-2.0);
       vLocal = aQuadPos;
       return;
@@ -105,6 +107,7 @@ void main() {
     vLivePulse = 0.0;
     vStateHighlight = 0.0;
     vLockedBoost = 0.0;
+    vStudioTick = 0.0;
     vUv = uvPos;
     vLocal = aQuadPos;
     return;
@@ -190,16 +193,17 @@ void main() {
   }
 
   // 05 · STUDIO: align outer rails with regular film-strip perforation tick marks along Studio card
+  // Subtle graphite/silver sprocket contrast (low vermilion tint so perforations read as film, not glitch)
   if (wStudio > 0.005) {
     vec4 r = uAnchorRects[3];
     float inY = smoothstep(r.y - 0.05, r.y + 0.02, yCenter) * (1.0 - smoothstep(r.w - 0.02, r.w + 0.05, yCenter));
     float railL = max(0.04, r.x - 0.024);
     float railR = min(0.96, r.z + 0.024);
     float distRail = min(abs(lineNorm - railL), abs(lineNorm - railR));
-    float nearRail = smoothstep(0.085, 0.0, distRail);
-    float perfWave = smoothstep(0.55, 0.85, cos(yCenter * 44.0) * 0.5 + 0.5);
+    float nearRail = smoothstep(0.075, 0.0, distRail);
+    float perfWave = smoothstep(0.60, 0.88, cos(yCenter * 44.0) * 0.5 + 0.5);
     studioTick = wStudio * inY * nearRail * perfWave;
-    stateHighlight = max(stateHighlight, studioTick * 0.68);
+    stateHighlight = max(stateHighlight, studioTick * 0.16);
     float snapX = abs(lineNorm - railL) < abs(lineNorm - railR)
       ? mix(lineNorm, railL, nearRail * 0.45)
       : mix(lineNorm, railR, nearRail * 0.45);
@@ -221,17 +225,15 @@ void main() {
     widthBonus += uTighten * 0.65;
   }
 
-  // Optional Zero-Gravity (Release [G]): unmoor warp threads into buoyant drifting ribbons
-  float yGravityOffset = 0.0;
+  // Optional Zero-Gravity (Release [G]): smooth continuous buoyant ribbons (<= 1.25x baseline density, never choppy)
   if (uZeroGravity > 0.002) {
-    float waveA = sin(yCenter * 4.4 + uTime * 1.1 + phase * 18.84) * 0.088;
-    float waveB = cos(yCenter * 2.3 - uTime * 0.75 + lineNorm * 12.5) * 0.044;
-    xPos += (waveA + waveB) * uZeroGravity * mix(0.65, 1.35, depth);
-    yGravityOffset = sin(lineNorm * 9.4 + uTime * 0.85 + phase * 6.28) * 0.028 * uZeroGravity;
-    stateHighlight = max(stateHighlight, uZeroGravity * 0.36);
+    float waveA = sin(yCenter * 3.4 + uTime * 0.95 + phase * 12.56) * 0.068;
+    float waveB = cos(yCenter * 1.9 - uTime * 0.62 + lineNorm * 9.4) * 0.032;
+    xPos += (waveA + waveB) * uZeroGravity * mix(0.55, 1.05, depth);
+    stateHighlight = max(stateHighlight, uZeroGravity * 0.20);
   }
 
-  vec2 baseUv = vec2(xPos, clamp(yCenter + yGravityOffset, 0.0, 1.0));
+  vec2 baseUv = vec2(xPos, yCenter);
 
   // Sparse 2-4% "live" vermilion threads carry a slow traveling vertical pulse
   float livePulse = 0.0;
@@ -299,6 +301,7 @@ void main() {
   vLivePulse = livePulse;
   vStateHighlight = stateHighlight;
   vLockedBoost = lockedBoost;
+  vStudioTick = studioTick;
   vUv = uvPos;
   vLocal = aQuadPos;
 }
@@ -314,6 +317,7 @@ in float vDepth;
 in float vLivePulse;
 in float vStateHighlight;
 in float vLockedBoost;
+in float vStudioTick;
 in vec2 vUv;
 in vec2 vLocal;
 
@@ -385,17 +389,22 @@ void main() {
   float safeLivePulse = vLivePulse * textClearance * (1.0 - nearCardMask);
   float safeLocked = vLockedBoost * textClearance * (1.0 - nearCardMask);
 
-  float depthAlpha = mix(0.52, 1.32, vDepth);
+  // Keep central copy column calm (<= 6% alpha behind copy) while keeping outer margins & weave states crisp
+  float centerBand = smoothstep(0.08, 0.34, abs(vUv.x - 0.5));
+  float centerAttenuation = mix(0.12, 1.0, centerBand);
+  float effectiveClearance = textClearance * mix(centerAttenuation, 1.0, clamp(vStateHighlight + vStudioTick, 0.0, 1.0));
+
+  float depthAlpha = mix(0.58, 1.34, vDepth);
   float activeMix = clamp(vHeat + safeLivePulse * 0.92 + vStateHighlight + safeLocked, 0.0, 1.0);
   vec3 col = mix(uBaseColor, uAccentColor, activeMix);
 
-  float baseA = uBaseAlpha * depthAlpha * textClearance;
-  float activeA = uAccentAlpha * activeMix * textClearance;
+  float baseA = (uBaseAlpha * depthAlpha + vStudioTick * 0.30) * effectiveClearance;
+  float activeA = uAccentAlpha * activeMix * effectiveClearance;
   float alpha = (baseA + activeA) * outerMask;
 
   alpha *= smoothstep(0.5, 0.12, abs(vLocal.x));
 
-  fragColor = vec4(col, clamp(alpha, 0.0, 0.84));
+  fragColor = vec4(col, clamp(alpha, 0.0, 0.88));
 }
 `;
 
@@ -845,12 +854,12 @@ export function WeaveCanvas() {
         gl.uniform1f(pipeline.uAccentAlpha, 0.78);
         gl.uniform1f(pipeline.uWeftAlpha, 0.74);
       } else {
-        // Warm Paper tuning: archival warm-graphite ink threads + crisp Signal Vermilion
-        gl.uniform3f(pipeline.uBaseColor, 0.11, 0.105, 0.098);
-        gl.uniform3f(pipeline.uAccentColor, 0.878, 0.267, 0.133);
-        gl.uniform1f(pipeline.uBaseAlpha, 0.3);
-        gl.uniform1f(pipeline.uAccentAlpha, 0.64);
-        gl.uniform1f(pipeline.uWeftAlpha, 0.62);
+        // Warm Paper tuning: elevated archival graphite ink contrast & Signal Vermilion so all 6 states match Obsidian legibility (center behind copy stays <= 6%)
+        gl.uniform3f(pipeline.uBaseColor, 0.055, 0.052, 0.048);
+        gl.uniform3f(pipeline.uAccentColor, 0.86, 0.235, 0.11);
+        gl.uniform1f(pipeline.uBaseAlpha, 0.46);
+        gl.uniform1f(pipeline.uAccentAlpha, 0.84);
+        gl.uniform1f(pipeline.uWeftAlpha, 0.76);
       }
 
       for (let i = 0; i < TRAIL_CAPACITY; i++) {

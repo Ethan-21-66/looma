@@ -69,11 +69,20 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
   it('renders B.2 micro-fixes and Stage C Live Console Preview cleanly', async () => {
     render(<ShowcasePage />);
 
+    // Stage 6.5: static non-live eyebrow pill removed; Hero H1 & relatable chips rendered cleanly
     expect(
-      screen.getByText(/LOOMA · MULTI-MODEL AI WORKSPACE & CONSOLE/i)
-    ).toBeInTheDocument();
+      screen.queryByText(/LOOMA · MULTI-MODEL AI WORKSPACE & CONSOLE/i)
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Every model.One loom.'
+    );
+    expect(screen.getByText('3-day Kyoto architecture walk')).toBeInTheDocument();
+    expect(screen.getByText('Explain recursion two ways')).toBeInTheDocument();
+    expect(screen.getByText('Weekly HTML status card')).toBeInTheDocument();
+    expect(screen.getByTestId('hero-models-value')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('hero-fallback-value')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('compare-section-prompt')).toHaveTextContent(
+      /Compare two ways to explain recursion/i
     );
 
     // Header Open Console -> /workspace; third Hero link ("Preview Console") removed in Stage 3
