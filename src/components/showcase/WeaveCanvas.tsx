@@ -6,6 +6,10 @@ import {
   isStaticMotionPreferred,
   subscribeRaf,
 } from '@/lib/showcase/raf-scheduler';
+import {
+  attachWeavePerfDebugHandle,
+  weavePerf,
+} from '@/lib/showcase/weave-perf';
 
 const TRAIL_CAPACITY = 24;
 const ANCHOR_COUNT = 5; // route, compare, canvas, studio, control
@@ -907,7 +911,8 @@ export function WeaveCanvas() {
     if (staticMode) {
       let settleTimer = 0;
       const drawStatic = () => {
-        resize();
+        attachWeavePerfDebugHandle();
+    resize();
         drawSingleFrame(performance.now(), true);
       };
       redrawStaticRef.current = drawStatic;
@@ -1031,21 +1036,44 @@ export function WeaveCanvas() {
       const dt = now - lastFrameTime;
       lastFrameTime = now;
       if (firstFrameRendered && dt > 0 && dt < 500) {
+        weavePerf.recordFrame(dt, {
+          dpr: currentDpr,
+          density: 1,
+          instanceCount: pipeline.instanceCount,
+        });
         accumDelta += dt;
         sampleCount += 1;
         if (sampleCount >= 30) {
           const avgMs = accumDelta / sampleCount;
           if (avgMs > FPS_WATCHDOG_FRAME_MS && dprCeiling > MIN_DPR) {
+            const prevDpr = currentDpr;
             dprCeiling = Math.max(
               MIN_DPR,
               Number((dprCeiling - 0.35).toFixed(2))
             );
-            resize();
+            attachWeavePerfDebugHandle();
+    resize();
+            weavePerf.recordWatchdog({
+              atMs: Math.round(now - startTime),
+              reason: `avg ${avgMs.toFixed(1)}ms > ${FPS_WATCHDOG_FRAME_MS}ms`,
+              fromDpr: prevDpr,
+              toDpr: currentDpr,
+              fromDensity: 1,
+              toDensity: 1,
+            });
             container.setAttribute('data-webgl-dpr', String(currentDpr));
             criticalSlowWindows = 0;
           } else if (avgMs > 85 && dprCeiling <= MIN_DPR) {
             criticalSlowWindows += 1;
             if (criticalSlowWindows >= 4) {
+              weavePerf.recordWatchdog({
+                atMs: Math.round(now - startTime),
+                reason: `halt avg ${avgMs.toFixed(1)}ms`,
+                fromDpr: currentDpr,
+                toDpr: currentDpr,
+                fromDensity: 1,
+                toDensity: 0,
+              });
               setWatchdogDegraded(true);
               setWebglReady(false);
               stopLoop();
@@ -1108,12 +1136,14 @@ export function WeaveCanvas() {
       isContextLost = false;
       pipeline = initPipeline(gl, isMobileViewport);
       if (pipeline) {
-        resize();
+        attachWeavePerfDebugHandle();
+    resize();
         firstFrameRendered = false;
         startLoop();
       }
     };
 
+    attachWeavePerfDebugHandle();
     resize();
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);

@@ -14,6 +14,7 @@ import {
 } from '@/components/showcase/ShowcaseSystemPrimitives';
 import { VerifiedProviderStrip } from '@/components/showcase/VerifiedProviderStrip';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
+import { WeavePerfHud } from '@/components/showcase/WeavePerfHud';
 import { WeaveTelemetryRail } from '@/components/showcase/WeaveTelemetryRail';
 // OPTIONAL Stage 6 modules (cleanly removable):
 import { ShowcasePreloader } from '@/components/showcase/ShowcasePreloader';
@@ -67,6 +68,8 @@ export default function ShowcasePage() {
 
       {/* Single Fixed Full-Viewport WebGL2 Instanced Weave Layer */}
       <WeaveCanvas />
+      {/* Dev/Local-Only Weave FPS / Frame-Time HUD (toggled strictly with ?perf=1) */}
+      <WeavePerfHud />
 
       {/* Single Shared-rAF Runtime for Once-Only Reveals & Fine-Pointer Primitives */}
       <ShowcaseInteractionRuntime />
