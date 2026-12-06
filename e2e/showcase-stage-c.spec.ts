@@ -11,7 +11,7 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     await page.goto('/');
 
     // Click top-nav "Preview" anchor to scroll into Section 07
-    await page.getByRole('link', { name: 'Preview' }).click();
+    await page.getByRole('link', { name: 'Preview', exact: true }).click();
 
     const stage = page.getByTestId('live-console-stage');
     await expect(stage).toBeVisible({ timeout: 10_000 });

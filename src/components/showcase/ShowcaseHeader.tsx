@@ -285,44 +285,26 @@ export function ShowcaseHeader() {
       setScrolled(y > 24);
       if (y < 240) {
         setActiveSection('');
+        return;
+      }
+
+      const probeY = window.innerHeight * 0.36;
+      let current = '';
+      for (const sec of SECTION_ANCHORS) {
+        const el = document.getElementById(sec.id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0 && rect.top <= probeY) {
+          current = sec.id;
+        }
+      }
+      if (current) {
+        setActiveSection(current);
       }
     };
     handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
-
-    if (typeof IntersectionObserver !== 'function') {
-      return () => window.removeEventListener('scroll', handleScroll);
-    }
-
-    const elements = SECTION_ANCHORS.map((s) =>
-      document.getElementById(s.id)
-    ).filter((el): el is HTMLElement => Boolean(el));
-
-    if (elements.length === 0) {
-      return () => window.removeEventListener('scroll', handleScroll);
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (visible[0]?.target.id) {
-          setActiveSection(visible[0].target.id);
-        }
-      },
-      {
-        rootMargin: '-25% 0px -55% 0px',
-        threshold: [0.1, 0.3, 0.6],
-      }
-    );
-
-    for (const el of elements) {
-      observer.observe(el);
-    }
-
     return () => {
-      observer.disconnect();
       window.removeEventListener('scroll', handleScroll);
     };
   }, []);
