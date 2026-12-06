@@ -249,26 +249,32 @@ function StaticScene01Poster() {
     >
       {/* Top Control Strip */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-nowrap items-center gap-1 overflow-hidden">
-          {DEMO_SCENES.map((scene, idx) => (
-            <span
-              key={scene.id}
-              className={cn(
-                'inline-flex min-h-[34px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium',
-                idx === 0
-                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                  : 'border-transparent text-[var(--text-secondary)]'
-              )}
-            >
-              <span className="tabular-nums text-[var(--text-muted)]">
-                0{idx + 1}
+        <div className="relative min-w-0 flex-1">
+          <div className="flex flex-nowrap items-center gap-1 overflow-hidden pb-1 pr-6 md:pr-0">
+            {DEMO_SCENES.map((scene, idx) => (
+              <span
+                key={scene.id}
+                className={cn(
+                  'inline-flex min-h-[40px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium sm:min-h-[36px]',
+                  idx === 0
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)]'
+                )}
+              >
+                <span className="tabular-nums text-[var(--text-muted)]">
+                  0{idx + 1}
+                </span>
+                <span>{scene.shortLabel}</span>
               </span>
-              <span>{scene.shortLabel}</span>
-            </span>
-          ))}
+            ))}
+          </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-subtle)] via-[var(--bg-subtle)]/80 to-transparent md:hidden"
+          />
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
+        <div className="flex min-h-[32px] shrink-0 items-center justify-between gap-2 md:justify-end">
           <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-medium text-[var(--text-primary)]">
             <Pause className="size-3 text-[var(--accent-primary)]" />
             <span>Pause</span>
@@ -298,19 +304,6 @@ function StaticScene01Poster() {
             />
           </div>
         ))}
-      </div>
-
-      {/* Matching Mobile Thread Switcher Bar (guarantees 0 CLS on <lg hydration) */}
-      <div
-        aria-hidden="true"
-        className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden"
-      >
-        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
-          Scene
-        </span>
-        <div className="flex h-8 min-w-0 flex-1 items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs font-medium text-[var(--text-primary)]">
-          01 · {scene01.sidebarLabel}
-        </div>
       </div>
 
       {/* Fixed-Height Stage Body */}
@@ -510,9 +503,13 @@ function StageViewportContent({
   });
   const telemetryRef = useRef(settledTelemetry);
 
-  // 2.5s first-visit inactivity takeover invitation (once per session, hides on interaction)
+  // 2.5s first-visit inactivity takeover invitation:
+  // shows once per session, auto-fades after ~6s, and never returns after pointer/key interaction or scene change
   const [showTakeoverCue, setShowTakeoverCue] = useState(false);
+  const [cueFading, setCueFading] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
+  const [initialSceneIndex] = useState(activeSceneIndex);
+  const sceneChanged = activeSceneIndex !== initialSceneIndex;
 
   // Screen reader polite announcement ONLY when a scene completes (never mid-stream)
   const [politeSummary, setPoliteSummary] = useState('');
@@ -529,12 +526,29 @@ function StageViewportContent({
   const markInteracted = useCallback(() => {
     setHasInteracted(true);
     setShowTakeoverCue(false);
+    setCueFading(false);
     try {
       window.sessionStorage.setItem(TAKEOVER_CUE_STORAGE_KEY, '1');
     } catch {
       // ignore
     }
   }, []);
+
+  // Any scene transition permanently dismisses the takeover cue for the rest of the session
+  useEffect(() => {
+    if (!sceneChanged) return;
+    try {
+      window.sessionStorage.setItem(TAKEOVER_CUE_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    const id = window.setTimeout(() => {
+      setHasInteracted(true);
+      setShowTakeoverCue(false);
+      setCueFading(false);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [sceneChanged]);
 
   useEffect(() => {
     const check = () => {
@@ -579,7 +593,7 @@ function StageViewportContent({
       lastScrollY = currentY;
 
       const rect = runway.getBoundingClientRect();
-      const stickyOffset = 84;
+      const stickyOffset = 88;
       const scrollable = Math.max(1, rect.height - window.innerHeight + stickyOffset);
       const passed = stickyOffset - rect.top;
 
@@ -590,9 +604,9 @@ function StageViewportContent({
     });
   }, [applyScrollScrub, runwayRef, scrollSynced]);
 
-  // First-visit 2.5s inactivity takeover cue (once per session, hides on interaction)
+  // First-visit 2.5s inactivity takeover cue (once per session, auto-fades after ~6s, never returns)
   useEffect(() => {
-    if (!inView || takeoverActive || hasInteracted) return;
+    if (!inView || takeoverActive || hasInteracted || sceneChanged) return;
     try {
       if (window.sessionStorage.getItem(TAKEOVER_CUE_STORAGE_KEY) === '1') {
         return;
@@ -601,17 +615,38 @@ function StageViewportContent({
       // ignore
     }
 
-    const timer = window.setTimeout(() => {
-      setShowTakeoverCue(true);
+    let fadeTimer: number | undefined;
+    let hideTimer: number | undefined;
+
+    const showTimer = window.setTimeout(() => {
       try {
+        if (window.sessionStorage.getItem(TAKEOVER_CUE_STORAGE_KEY) === '1') {
+          return;
+        }
         window.sessionStorage.setItem(TAKEOVER_CUE_STORAGE_KEY, '1');
       } catch {
         // ignore
       }
+      setCueFading(false);
+      setShowTakeoverCue(true);
+
+      fadeTimer = window.setTimeout(() => {
+        setCueFading(true);
+      }, 5750);
+
+      hideTimer = window.setTimeout(() => {
+        setShowTakeoverCue(false);
+        setCueFading(false);
+        setHasInteracted(true);
+      }, 6000);
     }, 2500);
 
-    return () => window.clearTimeout(timer);
-  }, [hasInteracted, inView, takeoverActive]);
+    return () => {
+      window.clearTimeout(showTimer);
+      if (fadeTimer !== undefined) window.clearTimeout(fadeTimer);
+      if (hideTimer !== undefined) window.clearTimeout(hideTimer);
+    };
+  }, [hasInteracted, inView, sceneChanged, takeoverActive]);
 
   // Settle telemetry numbers cleanly over ~220ms on scene switch or wake-up
   useEffect(() => {
@@ -961,6 +996,7 @@ function StageViewportContent({
       data-theme-surface
       data-rim-card="true"
       data-in-view={inView ? 'true' : 'false'}
+      onPointerDown={markInteracted}
       onMouseEnter={() => setHoverFocusPause(true)}
       onMouseLeave={() => setHoverFocusPause(false)}
       onFocusCapture={() => setHoverFocusPause(true)}
@@ -971,66 +1007,77 @@ function StageViewportContent({
       }}
       className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
-      {/* Top Control Strip: Sliding Vermilion Tab Underline (240ms) + Utility Row */}
+      {/* Top Control Strip: Single Canonical ARIA Tab Strip (scroll-snap + mobile right-edge fade) + Utility Row */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
-        <div
-          ref={tablistRef}
-          role="tablist"
-          aria-label="Live Console Preview scenes"
-          data-testid="demo-scene-tablist"
-          className="scrollbar-none relative flex flex-nowrap items-center gap-1 overflow-x-auto pb-1 snap-x snap-mandatory"
-        >
-          {scenes.map((scene, idx) => {
-            const selected = idx === activeSceneIndex;
-            return (
-              <button
-                key={scene.id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`demo-tab-${scene.id}`}
-                aria-selected={selected}
-                aria-controls={`demo-panel-${scene.id}`}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => {
-                  markInteracted();
-                  selectScene(idx, true);
-                }}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                data-testid={`demo-scene-tab-${scene.id}`}
-                className={cn(
-                  'inline-flex min-h-[34px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium transition-colors',
-                  selected
-                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                    : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
-                )}
-              >
-                <span className="tabular-nums text-[var(--text-muted)]">
-                  0{idx + 1}
-                </span>
-                <span>{scene.shortLabel}</span>
-              </button>
-            );
-          })}
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={tablistRef}
+            role="tablist"
+            aria-label="Live Console Preview scenes"
+            data-testid="demo-scene-tablist"
+            className="scrollbar-none relative flex flex-nowrap items-center gap-1 overflow-x-auto pb-1 pr-6 snap-x snap-mandatory md:pr-0"
+          >
+            {scenes.map((scene, idx) => {
+              const selected = idx === activeSceneIndex;
+              return (
+                <button
+                  key={scene.id}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`demo-tab-${scene.id}`}
+                  aria-selected={selected}
+                  aria-controls={`demo-panel-${scene.id}`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => {
+                    markInteracted();
+                    selectScene(idx, true);
+                  }}
+                  onKeyDown={(e) => {
+                    markInteracted();
+                    handleTabKeyDown(e, idx);
+                  }}
+                  data-testid={`demo-scene-tab-${scene.id}`}
+                  className={cn(
+                    'inline-flex min-h-[40px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium transition-colors sm:min-h-[36px]',
+                    selected
+                      ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  <span className="tabular-nums text-[var(--text-muted)]">
+                    0{idx + 1}
+                  </span>
+                  <span>{scene.shortLabel}</span>
+                </button>
+              );
+            })}
 
-          {/* Transform-only Sliding Vermilion Tab Underline (240ms, cubic-bezier(0.22,1,0.36,1)) */}
-          {tabUnderline.ready && tabUnderline.width > 0 && (
-            <span
-              aria-hidden="true"
-              data-testid="demo-tab-underline"
-              className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-px origin-left bg-[var(--accent-primary)]"
-              style={{
-                transform: `translate3d(${tabUnderline.x}px, 0, 0) scaleX(${tabUnderline.width})`,
-                transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            />
-          )}
+            {/* Transform-only Sliding Vermilion Tab Underline (240ms, cubic-bezier(0.22,1,0.36,1)) */}
+            {tabUnderline.ready && tabUnderline.width > 0 && (
+              <span
+                aria-hidden="true"
+                data-testid="demo-tab-underline"
+                className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-px origin-left bg-[var(--accent-primary)]"
+                style={{
+                  transform: `translate3d(${tabUnderline.x}px, 0, 0) scaleX(${tabUnderline.width})`,
+                  transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              />
+            )}
+          </div>
+          {/* Subtle mobile right-edge fade cue indicating horizontal scroll-snap tabs */}
+          <span
+            aria-hidden="true"
+            data-testid="demo-tablist-edge-fade"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-subtle)] via-[var(--bg-subtle)]/80 to-transparent md:hidden"
+          />
         </div>
 
         {/* Compact Utility Row: Desktop Pause/Play (hidden below 1024px where tap-to-advance applies) + ONE SIMULATED DEMO badge */}
-        <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
+        <div className="flex min-h-[32px] shrink-0 items-center justify-between gap-2 md:justify-end">
           {isDesktopViewport && !takeoverActive && (
             <button
               type="button"
@@ -1102,32 +1149,6 @@ function StageViewportContent({
         })}
       </div>
 
-      {/* Compact Mobile / Tablet Scene Switcher (tap-to-advance below lg) */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden">
-        <label
-          htmlFor="stage-mobile-thread-select"
-          className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]"
-        >
-          Scene
-        </label>
-        <select
-          id="stage-mobile-thread-select"
-          data-testid="mobile-thread-switcher"
-          value={activeSceneIndex}
-          onChange={(e) => {
-            markInteracted();
-            selectScene(Number(e.target.value), true);
-          }}
-          className="h-8 min-w-0 flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)]"
-        >
-          {scenes.map((scene, idx) => (
-            <option key={scene.id} value={idx}>
-              0{idx + 1} · {scene.sidebarLabel}
-            </option>
-          ))}
-        </select>
-      </div>
-
       {/* Fixed-Height Interactive 3-Zone Console Chrome (CLS = 0 across all 4 scenes) */}
       <div
         ref={stageRef}
@@ -1139,8 +1160,8 @@ function StageViewportContent({
         data-phase={phase}
         onClick={handleStageTakeover}
         onKeyDown={(e) => {
+          markInteracted();
           if (e.key !== 'Tab' && !takeoverActive) {
-            markInteracted();
             triggerTakeover();
           }
         }}
@@ -1727,17 +1748,21 @@ function StageViewportContent({
             </div>
           </div>
 
-          {/* 2.5s First-Visit Inactivity Takeover Cue (once per session, visible focus ring, hides on interaction) */}
-          {showTakeoverCue && !takeoverActive && (
+          {/* 2.5s First-Visit Inactivity Takeover Cue (once per session, auto-fades after ~6s, never returns on interaction or scene change) */}
+          {showTakeoverCue && !takeoverActive && !hasInteracted && !sceneChanged && (
             <div className="mb-2 flex justify-center">
               <button
                 type="button"
                 data-testid="takeover-cue"
+                data-fading={cueFading ? 'true' : 'false'}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleStageTakeover();
                 }}
-                className="loom-scene-enter inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-primary)] shadow-xs transition-colors hover:bg-[var(--bg-subtle)]"
+                className={cn(
+                  'loom-scene-enter inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-primary)] shadow-xs transition-[opacity,background-color] duration-200 hover:bg-[var(--bg-subtle)]',
+                  cueFading && 'opacity-0'
+                )}
               >
                 <Sparkles className="size-3 text-[var(--accent-primary)]" />
                 <span>Click or press any key to take over</span>
@@ -1982,9 +2007,19 @@ export function LiveConsolePreview() {
         <div
           ref={runwayRef}
           data-testid="live-console-runway"
-          className="lg:min-h-[155vh]"
+          className="relative lg:min-h-[155vh]"
         >
-          <div className="lg:sticky lg:top-20">
+          {/* Short top fade scrim under sticky nav so unpinned stage dissolves softly instead of hard-clipping */}
+          <div
+            aria-hidden="true"
+            data-testid="live-console-pin-fade"
+            className="pointer-events-none sticky top-16 z-20 -mx-1 -mb-8 hidden h-8 lg:block"
+            style={{
+              background:
+                'linear-gradient(to bottom, var(--bg-canvas) 0%, color-mix(in srgb, var(--bg-canvas) 82%, transparent) 44%, transparent 100%)',
+            }}
+          />
+          <div className="relative z-10 lg:sticky lg:top-[88px]">
             {nearViewport ? (
               <DemoProvider active={inView} scrollSyncEnabled>
                 <StageViewportContent inView={inView} runwayRef={runwayRef} />

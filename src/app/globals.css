@@ -567,7 +567,7 @@ html.loom-launching footer {
 
 .loom-rhythm-wide {
   padding-top: 56px;
-  padding-bottom: 44px;
+  padding-bottom: var(--rhythm-tight);
 }
 
 @media (min-width: 1024px) {
@@ -583,7 +583,7 @@ html.loom-launching footer {
 
   .loom-rhythm-wide {
     padding-top: calc(var(--rhythm-wide) / 2);
-    padding-bottom: 48px;
+    padding-bottom: var(--rhythm-tight);
   }
 }
 

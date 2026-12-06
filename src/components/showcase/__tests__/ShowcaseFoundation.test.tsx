@@ -80,7 +80,11 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(screen.getByText('Explain recursion two ways')).toBeInTheDocument();
     expect(screen.getByText('Weekly HTML status card')).toBeInTheDocument();
     expect(screen.getByTestId('hero-models-value')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('hero-models-value')).toHaveAttribute('title');
+    expect(screen.getByTestId('hero-models-value')).toHaveAttribute('aria-label');
     expect(screen.getByTestId('hero-fallback-value')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('hero-fallback-value')).toHaveAttribute('title');
+    expect(screen.getByTestId('hero-fallback-value')).toHaveAttribute('aria-label');
     expect(screen.getByTestId('compare-section-prompt')).toHaveTextContent(
       /Compare two ways to explain recursion/i
     );
@@ -182,7 +186,13 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     ).toHaveTextContent(/Zero-history active/i);
 
     // Stage 5 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
+    // Stage 6.6: single canonical ARIA tab strip (redundant mobile dropdown removed) + pin release fade scrim
     const launchLink = await screen.findByTestId('open-in-live-console-link');
+    expect(
+      screen.queryByTestId('mobile-thread-switcher')
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('demo-tablist-edge-fade')).toBeInTheDocument();
+    expect(screen.getByTestId('live-console-pin-fade')).toBeInTheDocument();
     expect(launchLink).toHaveAttribute('data-variant', 'secondary');
     expect(launchLink.getAttribute('href')).toContain('mode=chat');
     expect(launchLink.getAttribute('href')).toContain('Kyoto');
