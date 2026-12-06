@@ -1,75 +1,29 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { subscribeRaf } from '@/lib/showcase/raf-scheduler';
+import {
+  SHOWCASE_SECTIONS,
+  subscribeShowcaseScrollSpy,
+} from '@/lib/showcase/scroll-spy';
 import { cn } from '@/lib/utils';
-
-interface RailSectionSpec {
-  index: string;
-  id: string;
-  name: string;
-  state: string;
-}
-
-const RAIL_SECTIONS: readonly RailSectionSpec[] = [
-  { index: '01', id: 'hero', name: 'HERO', state: 'DRIFT' },
-  { index: '02', id: 'route', name: 'ROUTE', state: 'CONVERGE' },
-  { index: '03', id: 'compare', name: 'COMPARE', state: 'PARALLEL' },
-  { index: '04', id: 'canvas', name: 'CANVAS', state: 'PLANE' },
-  { index: '05', id: 'studio', name: 'STUDIO', state: 'FILMSTRIP' },
-  { index: '06', id: 'control', name: 'CONTROL', state: 'LATTICE' },
-  { index: '07', id: 'live-console-preview', name: 'PREVIEW', state: 'LIVE' },
-] as const;
 
 /**
  * Fixed right-edge Weave Telemetry Rail (>= 1280px ONLY, hidden below xl).
- * Shows 01-07 hairline ticks, a vertical scroll progress bar, clickable jump targets,
- * and a crisp 10px monospace readout (e.g. "03 · COMPARE · PARALLEL").
+ * Shares the single IntersectionObserver scroll-spy source of truth with ShowcaseHeader
+ * so the 01-07 ticks and 10px monospace readout always match the active nav anchor.
  */
 export function WeaveTelemetryRail() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [scrollPct, setScrollPct] = useState(0);
 
   useEffect(() => {
-    let lastScrollY = -1;
-    let lastDocHeight = -1;
-
-    const update = () => {
-      const y = window.scrollY;
-      const docHeight = document.documentElement.scrollHeight;
-      if (y === lastScrollY && docHeight === lastDocHeight) return;
-      lastScrollY = y;
-      lastDocHeight = docHeight;
-
-      const maxScroll = Math.max(1, docHeight - window.innerHeight);
-      const pct = Math.min(1, Math.max(0, y / maxScroll));
+    return subscribeShowcaseScrollSpy(({ activeIndex, scrollPct: pct }) => {
+      setActiveIdx(activeIndex);
       setScrollPct(pct);
-
-      const probeY = window.innerHeight * 0.36;
-      let current = 0;
-      if (y > 4) {
-        for (let i = 0; i < RAIL_SECTIONS.length; i++) {
-          const el = document.getElementById(RAIL_SECTIONS[i].id);
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          if (rect.height > 0 && rect.top <= probeY) {
-            current = i;
-          }
-        }
-      }
-      setActiveIdx(current);
-    };
-
-    update();
-    const unsub = subscribeRaf(update);
-    window.addEventListener('resize', update, { passive: true });
-    return () => {
-      unsub();
-      window.removeEventListener('resize', update);
-    };
+    });
   }, []);
 
-  const active = RAIL_SECTIONS[activeIdx] ?? RAIL_SECTIONS[0];
+  const active = SHOWCASE_SECTIONS[activeIdx] ?? SHOWCASE_SECTIONS[0];
   const readout = `${active.index} · ${active.name} · ${active.state}`;
 
   return (
@@ -92,7 +46,7 @@ export function WeaveTelemetryRail() {
           />
         </div>
 
-        {RAIL_SECTIONS.map((sec, idx) => {
+        {SHOWCASE_SECTIONS.map((sec, idx) => {
           const isCurrent = idx === activeIdx;
           return (
             <a

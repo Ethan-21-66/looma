@@ -13,6 +13,7 @@ import { Show, SignInButton, useClerk, useUser } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import { ArrowUpRight, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import { subscribeShowcaseScrollSpy } from '@/lib/showcase/scroll-spy';
 import { cn } from '@/lib/utils';
 import { syncThemePreference } from '@/stores/useWorkspaceStore';
 import { ShowcaseAccountMenu } from './ShowcaseAccountMenu';
@@ -280,32 +281,19 @@ export function ShowcaseHeader() {
   }, [activeSection, updateIndicator]);
 
   useEffect(() => {
-    const handleScroll = () => {
-      const y = window.scrollY;
-      setScrolled(y > 24);
-      if (y < 240) {
-        setActiveSection('');
-        return;
-      }
-
-      const probeY = window.innerHeight * 0.36;
-      let current = '';
-      for (const sec of SECTION_ANCHORS) {
-        const el = document.getElementById(sec.id);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.height > 0 && rect.top <= probeY) {
-          current = sec.id;
-        }
-      }
-      if (current) {
-        setActiveSection(current);
-      }
+    const handleScrolled = () => {
+      setScrolled(window.scrollY > 24);
     };
-    handleScroll();
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScrolled();
+    window.addEventListener('scroll', handleScrolled, { passive: true });
+
+    const unsubSpy = subscribeShowcaseScrollSpy(({ activeId }) => {
+      setActiveSection(activeId === 'hero' ? '' : activeId);
+    });
+
     return () => {
-      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scroll', handleScrolled);
+      unsubSpy();
     };
   }, []);
 
