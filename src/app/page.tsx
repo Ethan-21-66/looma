@@ -91,22 +91,14 @@ export default function ShowcasePage() {
         <section
           id="hero"
           aria-label="Hero"
-          className="mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20 sm:pb-24 lg:px-8 lg:pt-24"
+          className="mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pt-12 pb-12 text-center sm:px-6 sm:pt-16 sm:pb-16 lg:px-8 lg:pt-20 lg:pb-20"
         >
           <div
             data-readable="true"
             className="flex w-full max-w-4xl flex-col items-center"
           >
-            {/* Eyebrow (mono index-label decode, no static orange dot) */}
-            <div className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5">
-              <IndexLabelDecode
-                text="LOOMA · MULTI-MODEL AI WORKSPACE & CONSOLE"
-                className="text-[10.5px] tracking-[0.12em] text-[var(--text-secondary)] sm:text-xs sm:tracking-[0.14em]"
-              />
-            </div>
-
             {/* Server-Rendered Display Headline with 700ms Line-Masked Reveal & Signal Vermilion Final Period */}
-            <h1 className="mt-6 max-w-4xl text-[44px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[66px] lg:text-[80px]">
+            <h1 className="max-w-4xl text-[44px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[66px] lg:text-[80px]">
               <span className="loom-line-mask">
                 <span className="loom-line-reveal">Every model.</span>
               </span>

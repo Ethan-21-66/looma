@@ -280,12 +280,15 @@ export function RouteSection() {
             </div>
 
             {/* Node 2: Classifier */}
-            <div className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div className="min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>02 · Classifier</span>
                 <Cpu className="size-3.5 text-[var(--accent-primary)]" />
               </div>
-              <div className="mt-2 font-mono text-xs font-semibold text-[var(--text-primary)]">
+              <div
+                title="gemini-3.5-flash-lite"
+                className="mt-2 truncate whitespace-nowrap font-mono text-xs font-semibold text-[var(--text-primary)]"
+              >
                 gemini-3.5-flash-lite
               </div>
               <div className="mt-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
@@ -353,7 +356,10 @@ export function RouteSection() {
                     : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-muted)] line-through'
                 )}
               >
-                <span className="truncate font-semibold">
+                <span
+                  title={activePolicy.primaryModel}
+                  className="truncate whitespace-nowrap font-semibold"
+                >
                   {activePolicy.primaryModel}
                 </span>
                 <span
@@ -384,7 +390,10 @@ export function RouteSection() {
               >
                 <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
                   <ArrowRight className="size-3 shrink-0 text-[var(--accent-primary)]" />
-                  <span className="truncate font-semibold">
+                  <span
+                    title={activePolicy.fallbackModel}
+                    className="truncate whitespace-nowrap font-semibold"
+                  >
                     {activePolicy.fallbackModel}
                   </span>
                 </span>

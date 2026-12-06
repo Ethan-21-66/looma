@@ -27,38 +27,40 @@ import {
 import { cn } from '@/lib/utils';
 
 const COMPARE_STREAM_MS = 3400;
+const COMPARE_PROMPT =
+  'Compare two ways to explain recursion to a beginner: one visual analogy, one minimal code example.';
 
 const LANE_A_SEGMENTS: readonly StreamSegment[] = [
-  { text: 'Enforces ', style: 'plain' },
-  { text: 'bounded channel backpressure', style: 'bold' },
-  { text: ' per tenant stream with ', style: 'plain' },
-  { text: 'MAX_STREAMS = 2', style: 'code' },
+  { text: 'Picture opening a ', style: 'plain' },
+  { text: 'nested wooden Matryoshka doll', style: 'bold' },
   {
-    text: ' leases and deterministic cleanup inside ',
+    text: ' to find a smaller copy of the exact same shape inside. You repeat one rule until you reach the tiniest solid doll — the ',
     style: 'plain',
   },
-  { text: 'cancel()', style: 'code' },
+  { text: 'base case', style: 'code' },
   {
-    text: '. Tail latency stays flat under slow clients.',
+    text: ' that stops the loop and lets every layer close back up cleanly.',
     style: 'plain',
   },
 ];
 
 const LANE_B_SEGMENTS: readonly StreamSegment[] = [
-  { text: 'Combines ', style: 'plain' },
-  { text: 'token-bucket edge admission', style: 'bold' },
-  { text: ' with deterministic ', style: 'plain' },
-  { text: '429 + Retry-After', style: 'code' },
-  { text: ' rejection and ', style: 'plain' },
-  { text: '15s', style: 'code' },
+  { text: 'Start with a tiny ', style: 'plain' },
+  { text: 'countdown(n)', style: 'code' },
+  { text: ' function: check ', style: 'plain' },
+  { text: 'if (n === 0) return;', style: 'code' },
+  { text: ' first, print ', style: 'plain' },
+  { text: 'n', style: 'code' },
+  { text: ', then call ', style: 'plain' },
+  { text: 'countdown(n - 1)', style: 'code' },
   {
-    text: ' SSE keep-alive pings to absorb burst traffic cleanly.',
+    text: '. Calling countdown(3) prints 3, 2, 1 and stops cleanly at zero.',
     style: 'plain',
   },
 ];
 
-const LANE_A_DIFF = 'Bounded in-flight memory + cancel() lease release';
-const LANE_B_DIFF = 'Burst smoothing + deterministic edge 429 Retry-After';
+const LANE_A_DIFF = 'Visual mental model first · intuitive everyday object';
+const LANE_B_DIFF = 'Concrete 3-line trace · shows stopping rule directly';
 
 export function CompareSection() {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -281,6 +283,19 @@ export function CompareSection() {
             </div>
           </div>
 
+          {/* Prompt Context Strip Above Both Lanes */}
+          <div
+            data-testid="compare-section-prompt"
+            className="mt-4 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
+          >
+            <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
+              YOU · PROMPT
+            </span>
+            <p className="text-[15px] leading-[1.45] text-[var(--text-primary)]">
+              {COMPARE_PROMPT}
+            </p>
+          </div>
+
           {/* Two Parallel Lanes */}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {/* Lane A */}
@@ -296,8 +311,9 @@ export function CompareSection() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 font-mono text-xs">
                   <span
                     key={isMasked ? 'a-masked' : 'a-revealed'}
+                    title={isMasked ? 'Model A · Masked' : 'gemini-4-hydrogen'}
                     className={cn(
-                      'font-semibold text-[var(--text-primary)]',
+                      'truncate whitespace-nowrap font-semibold text-[var(--text-primary)]',
                       !isMasked && 'loom-clip-wipe'
                     )}
                   >
@@ -329,7 +345,7 @@ export function CompareSection() {
                   className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
                 >
                   <div className="flex items-center justify-between text-[var(--text-secondary)]">
-                    <span>AI Judge · Architecture &amp; Clarity</span>
+                    <span>AI Judge · Intuition &amp; Clarity</span>
                     <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                       9.4 / 10
                     </span>
@@ -357,8 +373,9 @@ export function CompareSection() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 font-mono text-xs">
                   <span
                     key={isMasked ? 'b-masked' : 'b-revealed'}
+                    title={isMasked ? 'Model B · Masked' : 'openai/gpt-oss-120b'}
                     className={cn(
-                      'font-semibold text-[var(--text-primary)]',
+                      'truncate whitespace-nowrap font-semibold text-[var(--text-primary)]',
                       !isMasked && 'loom-clip-wipe'
                     )}
                   >
@@ -390,7 +407,7 @@ export function CompareSection() {
                   className="mt-4 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
                 >
                   <div className="flex items-center justify-between text-[var(--text-secondary)]">
-                    <span>AI Judge · Burst &amp; Resilience</span>
+                    <span>AI Judge · Precision &amp; Brevity</span>
                     <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                       9.1 / 10
                     </span>

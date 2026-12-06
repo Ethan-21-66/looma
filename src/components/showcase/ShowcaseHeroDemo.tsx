@@ -52,31 +52,31 @@ interface SimulatedRouteResult {
 
 const SUGGESTION_CHIPS = [
   {
-    id: 'compare-queue',
-    label: 'Compare models on a multi-tenant queue',
+    id: 'kyoto-walk',
+    label: '3-day Kyoto architecture walk',
     prompt:
-      'Compare Gemini 4 Hydrogen vs GPT-OSS 120B on designing a multi-tenant SSE streaming queue with backpressure.',
+      'Plan a 3-day Kyoto architectural walking itinerary with transit timing and quiet coffee stops.',
   },
   {
-    id: 'canvas-widget',
-    label: 'Build a telemetry widget in Living Canvas',
+    id: 'compare-recursion',
+    label: 'Explain recursion two ways',
     prompt:
-      'Build a sandboxed HTML telemetry widget showing per-model token throughput and cost breakdown in Living Canvas.',
+      'Compare two ways to explain recursion to a beginner: one visual analogy, one minimal code example.',
   },
   {
-    id: 'fast-rls',
-    label: 'Audit a Postgres RLS policy fast',
+    id: 'canvas-status',
+    label: 'Weekly HTML status card',
     prompt:
-      'Draft a concise Postgres Row-Level Security audit checklist for multi-tenant workspace threads and BYOK keys.',
+      'Turn this weekly project update into a clean, interactive one-page HTML status card.',
   },
 ] as const;
 
 function classifySimulatedPrompt(input: string): SimulatedRouteResult {
   const lower = input.toLowerCase();
 
-  if (/\b(compare|vs\.?|versus|benchmark|arena|side-by-side)\b/.test(lower)) {
+  if (/\b(compare|vs\.?|versus|two ways|recursion|analogy|arena|side-by-side)\b/.test(lower)) {
     return {
-      intent: 'Multi-Model Compare',
+      intent: 'Parallel Compare',
       surface: 'Split Arena',
       policy: 'Balanced · 2.5s cap',
       targetModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
@@ -87,35 +87,32 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
         label: 'Lane A',
         model: 'gemini-4-hydrogen',
         latencyMs: 38,
-        tokens: 54,
+        tokens: 58,
         segments: [
-          { text: 'Enforces ', style: 'plain' },
-          { text: 'bounded channel backpressure', style: 'bold' },
-          { text: ' with per-tenant leases (', style: 'plain' },
-          { text: 'MAX_STREAMS = 2', style: 'code' },
+          { text: 'Picture nested ', style: 'plain' },
+          { text: 'Matryoshka wooden dolls', style: 'bold' },
           {
-            text: ') and deterministic cleanup inside ',
+            text: ': opening each doll reveals a smaller copy until the tiniest solid piece (the ',
             style: 'plain',
           },
-          { text: 'cancel()', style: 'code' },
-          { text: '.', style: 'plain' },
+          { text: 'base case', style: 'code' },
+          { text: ') stops the sequence.', style: 'plain' },
         ],
       },
       laneB: {
         label: 'Lane B',
         model: 'openai/gpt-oss-120b',
-        latencyMs: 52,
-        tokens: 49,
+        latencyMs: 51,
+        tokens: 54,
         segments: [
-          { text: 'Pairs ', style: 'plain' },
-          { text: 'token-bucket admission', style: 'bold' },
-          { text: ' with ', style: 'plain' },
-          { text: '15s', style: 'code' },
-          {
-            text: ' SSE keep-alive heartbeats and instant pre-first-token failover on ',
-            style: 'plain',
-          },
-          { text: '429 / 5xx', style: 'code' },
+          { text: 'Write ', style: 'plain' },
+          { text: 'countdown(n)', style: 'code' },
+          { text: ': stop immediately when ', style: 'plain' },
+          { text: 'n === 0', style: 'code' },
+          { text: ', otherwise print ', style: 'plain' },
+          { text: 'n', style: 'code' },
+          { text: ' and call ', style: 'plain' },
+          { text: 'countdown(n - 1)', style: 'code' },
           { text: '.', style: 'plain' },
         ],
       },
@@ -123,7 +120,7 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
   }
 
   if (
-    /\b(canvas|widget|dashboard|html|react|ui|chart|diagram|prototype)\b/.test(
+    /\b(canvas|status card|widget|weekly|dashboard|html|react|ui|chart|diagram|prototype)\b/.test(
       lower
     )
   ) {
@@ -141,26 +138,26 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
         latencyMs: 44,
         tokens: 61,
         segments: [
-          { text: 'Opens ', style: 'plain' },
-          { text: 'Living Canvas', style: 'bold' },
-          { text: ' inside a strict ', style: 'plain' },
+          { text: 'Builds a ', style: 'plain' },
+          { text: 'Weekly Q2 Status Card', style: 'bold' },
+          { text: ' inside a sealed ', style: 'plain' },
           { text: 'CSP sandbox', style: 'code' },
           {
-            text: ' with live HTML telemetry counters, versioned snapshots, and one-click export.',
+            text: ' with shipped milestones, open blockers, and versioned snapshots.',
             style: 'plain',
           },
         ],
       },
       laneB: {
-        label: 'Companion Verification',
+        label: 'Layout Check',
         model: 'gemini-3.5-flash',
         latencyMs: 29,
-        tokens: 34,
+        tokens: 36,
         segments: [
-          { text: 'Validates ', style: 'plain' },
+          { text: 'Checks ', style: 'plain' },
           { text: 'tabular-nums', style: 'code' },
           {
-            text: ' ledger alignment, zero inline external requests, and shareable snapshot state.',
+            text: ' alignment, responsive spacing, and clean one-click HTML export.',
             style: 'plain',
           },
         ],
@@ -169,40 +166,46 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
   }
 
   return {
-    intent: 'Fast Technical Audit',
+    intent: 'Planning & Travel',
     surface: 'Auto-Route Console',
-    policy: 'Fastest · Pre-token failover',
-    targetModels: ['gemini-3.5-flash', 'command-a-03-2025'],
-    fallbackChain: 'gemini-4-hydrogen → openai/gpt-oss-20b',
+    policy: 'Balanced · 2.5s cap',
+    targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
+    fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
     modeParam: 'chat',
     openCanvas: false,
     laneA: {
-      label: 'Primary Synthesis',
-      model: 'gemini-3.5-flash',
-      latencyMs: 29,
-      tokens: 46,
+      label: 'Primary Route',
+      model: 'gemini-4-hydrogen',
+      latencyMs: 34,
+      tokens: 62,
       segments: [
-        { text: '1. Scope every user table to ', style: 'plain' },
-        { text: 'TO authenticated', style: 'code' },
-        { text: ' with ', style: 'plain' },
-        { text: 'requesting_user_id()', style: 'code' },
-        { text: '.  2. Revoke ', style: 'plain' },
-        { text: 'anon EXECUTE', style: 'code' },
-        { text: ' on RPCs.', style: 'plain' },
+        { text: 'Day 1: ', style: 'bold' },
+        { text: 'Kyoto City Kyocera Museum of Art (', style: 'plain' },
+        { text: 'Tozai Line', style: 'code' },
+        {
+          text: '), Nanzen-ji red-brick aqueduct, and espresso at ',
+          style: 'plain',
+        },
+        { text: 'Weekenders Coffee', style: 'bold' },
+        { text: '.', style: 'plain' },
       ],
     },
     laneB: {
-      label: 'Grounded Cross-Check',
-      model: 'command-a-03-2025',
-      latencyMs: 41,
-      tokens: 38,
+      label: 'Transit & Pacing',
+      model: 'gemini-3.5-flash',
+      latencyMs: 26,
+      tokens: 44,
       segments: [
-        { text: 'Verifies ', style: 'plain' },
-        { text: 'AES-256-GCM', style: 'bold' },
+        { text: 'Pairs ', style: 'plain' },
+        { text: 'Karasuma Line', style: 'code' },
         {
-          text: ' server-side BYOK storage and negative User-B isolation probes before release.',
+          text: ' north-south hops from Tadao Ando’s Garden of Fine Arts to Kengo Kuma’s ',
           style: 'plain',
         },
+        { text: 'ShinPuhKan', style: 'bold' },
+        { text: ' and ', style: 'plain' },
+        { text: 'Kaikado Café', style: 'bold' },
+        { text: '.', style: 'plain' },
       ],
     },
   };
@@ -506,12 +509,12 @@ export function ShowcaseHeroDemo() {
               </div>
             </div>
 
-            {/* Chip 2: Models */}
+            {/* Chip 2: Models (strict whitespace-nowrap + truncate + tooltip — never splits inside a model token) */}
             <div
               data-testid="hero-chip-models"
               data-lit={modelsLit ? 'true' : 'false'}
               className={cn(
-                'flex h-full flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
+                'flex h-full min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] px-3.5 py-3 transition-colors duration-200',
                 modelsLit
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -531,13 +534,15 @@ export function ShowcaseHeroDemo() {
               </div>
               <div
                 title={modelsLabel}
-                className="mt-1.5 break-words font-mono text-xs leading-snug font-semibold text-[var(--text-primary)]"
+                data-testid="hero-models-value"
+                className="mt-1.5 truncate whitespace-nowrap font-mono text-xs leading-snug font-semibold text-[var(--text-primary)]"
               >
                 {modelsLabel}
               </div>
               <div
                 title={`fallback: ${routeResult.fallbackChain}`}
-                className="mt-1 break-words font-mono text-xs leading-snug text-[var(--text-muted)]"
+                data-testid="hero-fallback-value"
+                className="mt-1 truncate whitespace-nowrap font-mono text-xs leading-snug text-[var(--text-muted)]"
               >
                 fallback: {routeResult.fallbackChain}
               </div>
@@ -592,14 +597,17 @@ export function ShowcaseHeroDemo() {
             className="grid gap-3 md:grid-cols-2"
           >
             {/* Lane A */}
-            <div className="flex min-h-[126px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
-                <span className="font-semibold text-[var(--text-primary)]">
+            <div className="flex min-h-[126px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
+                <span
+                  title={`${routeResult.laneA.label} · ${routeResult.laneA.model}`}
+                  className="min-w-0 truncate whitespace-nowrap font-semibold text-[var(--text-primary)]"
+                >
                   {routeResult.laneA.label} · {routeResult.laneA.model}
                 </span>
                 <span
                   data-testid="simulated-telemetry-latency"
-                  className="tabular-nums text-[var(--text-secondary)]"
+                  className="shrink-0 whitespace-nowrap tabular-nums text-[var(--text-secondary)]"
                 >
                   {laneALatencyNow}ms · ~{laneATokensNow} tok
                 </span>
@@ -621,12 +629,15 @@ export function ShowcaseHeroDemo() {
             </div>
 
             {/* Lane B (Offset Start) */}
-            <div className="flex min-h-[126px] flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
-                <span className="font-semibold text-[var(--text-primary)]">
+            <div className="flex min-h-[126px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs">
+                <span
+                  title={`${routeResult.laneB.label} · ${routeResult.laneB.model}`}
+                  className="min-w-0 truncate whitespace-nowrap font-semibold text-[var(--text-primary)]"
+                >
                   {routeResult.laneB.label} · {routeResult.laneB.model}
                 </span>
-                <span className="tabular-nums text-[var(--text-secondary)]">
+                <span className="shrink-0 whitespace-nowrap tabular-nums text-[var(--text-secondary)]">
                   {laneBLatencyNow}ms · ~{laneBTokensNow} tok
                 </span>
               </div>

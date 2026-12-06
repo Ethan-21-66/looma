@@ -19,9 +19,9 @@ import {
 import { cn } from '@/lib/utils';
 
 const SAMPLE_THREADS = [
-  'SSE backpressure audit',
-  'Postgres RLS policy review',
-  'Living Canvas usage card v3',
+  'Kyoto architectural walk',
+  'Recursion visual vs. code',
+  'Weekly Q2 status card v3',
 ] as const;
 
 export function ControlSection() {
