@@ -49,7 +49,7 @@ export function TokenizedStreamView({
           return (
             <h3
               key={idx}
-              className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
+              className="font-mono text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
             >
               <TokenizedSegments segments={block.segments} />
             </h3>

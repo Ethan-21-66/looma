@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   EyeOff,
   GitBranch,
   KeyRound,
+  Loader2,
   Lock,
   MousePointer2,
   PanelRight,
@@ -35,7 +36,9 @@ import { Badge } from '@/components/ui/badge';
 import {
   buildWorkspaceLaunchUrl,
   MAX_SHOWCASE_PROMPT_LENGTH,
+  savePendingLaunchIntent,
 } from '@/lib/showcase/launch-intent';
+import { subscribeRaf } from '@/lib/showcase/raf-scheduler';
 import {
   countBlocksChars,
   sliceStreamBlocks,
@@ -44,21 +47,22 @@ import {
 import { cn } from '@/lib/utils';
 import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-const STAGE_HEIGHT_CLASS = 'h-[540px] sm:h-[520px] lg:h-[512px]';
+const STAGE_HEIGHT_CLASS = 'h-[568px] sm:h-[548px] lg:h-[536px]';
+const TAKEOVER_CUE_STORAGE_KEY = 'looma-stage-takeover-cue-seen';
 
 function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
-  const snippet = prompt.length > 88 ? `${prompt.slice(0, 88)}…` : prompt;
+  const snippet = prompt.length > 84 ? `${prompt.slice(0, 84)}…` : prompt;
   return [
     {
       type: 'heading',
-      segments: [{ text: 'Orchestrated Route Plan', style: 'plain' }],
+      segments: [{ text: 'Tailored Route Plan', style: 'plain' }],
     },
     {
       type: 'ordered-list',
       items: [
         [
-          { text: 'Intent classified:', style: 'bold' },
-          { text: ` Routed "${snippet}" via `, style: 'plain' },
+          { text: 'Classified intent:', style: 'bold' },
+          { text: ` Matched "${snippet}" via `, style: 'plain' },
           { text: 'gemini-3.5-flash-lite', style: 'code' },
           { text: ' under ', style: 'plain' },
           { text: 'Balanced', style: 'bold' },
@@ -67,23 +71,18 @@ function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
           { text: ').', style: 'plain' },
         ],
         [
-          { text: 'Pre-stream guard:', style: 'bold' },
+          { text: 'Structured outline:', style: 'bold' },
           {
-            text: ' Verified per-tenant concurrency lease and daily/monthly USD spend caps before opening the stream.',
+            text: ' Organizes key priorities, timing, and clear next steps tailored directly to your prompt.',
             style: 'plain',
           },
         ],
         [
-          { text: 'Failover ready:', style: 'bold' },
-          { text: ' Armed pre-first-token ', style: 'plain' },
-          { text: '12s', style: 'code' },
-          { text: ' failover chain on HTTP ', style: 'plain' },
-          { text: '429', style: 'code' },
-          { text: ', ', style: 'plain' },
-          { text: '402', style: 'code' },
-          { text: ', or ', style: 'plain' },
-          { text: '5xx', style: 'code' },
-          { text: '.', style: 'plain' },
+          { text: 'Ready for live workspace:', style: 'bold' },
+          {
+            text: ' Launch carries this exact prompt into the live console composer as a prefill without auto-sending.',
+            style: 'plain',
+          },
         ],
       ],
     },
@@ -94,13 +93,13 @@ function buildCustomCompareBlocks(prompt: string): {
   laneA: StreamBlock[];
   laneB: StreamBlock[];
 } {
-  const topic = prompt.length > 68 ? `${prompt.slice(0, 68)}…` : prompt;
+  const topic = prompt.length > 64 ? `${prompt.slice(0, 64)}…` : prompt;
   return {
     laneA: [
       {
         type: 'paragraph',
         segments: [
-          { text: 'Approach A · Structured Architecture', style: 'bold' },
+          { text: 'Approach A · Clear & Visual Framing', style: 'bold' },
         ],
       },
       {
@@ -108,19 +107,19 @@ function buildCustomCompareBlocks(prompt: string): {
         items: [
           [
             {
-              text: `Breaks down "${topic}" into deterministic, low-latency stages.`,
+              text: `Frames "${topic}" with an intuitive mental model before introducing details.`,
               style: 'plain',
             },
           ],
           [
             {
-              text: 'Prioritizes strict concurrency bounds and predictable rollback semantics.',
+              text: 'Highlights core tradeoffs clearly so newcomers grasp the big picture fast.',
               style: 'plain',
             },
           ],
           [
             {
-              text: 'Ideal when tail latency and failure isolation matter most.',
+              text: 'Strong fit when clarity and readability come first.',
               style: 'plain',
             },
           ],
@@ -130,26 +129,28 @@ function buildCustomCompareBlocks(prompt: string): {
     laneB: [
       {
         type: 'paragraph',
-        segments: [{ text: 'Approach B · Adaptive Throughput', style: 'bold' }],
+        segments: [
+          { text: 'Approach B · Minimal & Direct Example', style: 'bold' },
+        ],
       },
       {
         type: 'bullet-list',
         items: [
           [
             {
-              text: `Evaluates "${topic}" with burst-tolerant buffering and phased cutover.`,
+              text: `Walks through "${topic}" using a compact, step-by-step concrete example.`,
               style: 'plain',
             },
           ],
           [
             {
-              text: 'Emphasizes zero-downtime observability and incremental verification gates.',
+              text: 'Keeps every detail immediately verifiable with zero extra filler.',
               style: 'plain',
             },
           ],
           [
             {
-              text: 'Complements Lane A when balancing peak bursts with safety.',
+              text: 'Pairs well with Lane A when comparing explanations side by side.',
               style: 'plain',
             },
           ],
@@ -160,18 +161,71 @@ function buildCustomCompareBlocks(prompt: string): {
 }
 
 function buildCustomCanvasCode(prompt: string): string {
-  const safeTitle = prompt.replace(/[<>]/g, '').slice(0, 34).toUpperCase();
-  return `<section class="looma-artifact">
+  const safeTitle = prompt.replace(/[<>]/g, '').slice(0, 28).toUpperCase();
+  return `<section class="status-card">
   <header>
-    <span>${safeTitle || 'CUSTOM ARTIFACT'}</span>
+    <span>${safeTitle || 'CUSTOM STATUS CARD'}</span>
     <span>CSP SANDBOX · v3</span>
   </header>
   <dl class="metrics">
+    <div><dt>Status</dt><dd>On Track</dd></div>
     <div><dt>Mode</dt><dd>Interactive</dd></div>
-    <div><dt>Status</dt><dd>Ready</dd></div>
-    <div><dt>Billed</dt><dd>$0.0000</dd></div>
+    <div><dt>Export</dt><dd>Ready</dd></div>
   </dl>
 </section>`;
+}
+
+/**
+ * Local Sandbox badge with calm green pulse + hover/focus tooltip.
+ */
+function LocalSandboxBadge() {
+  const [tipOpen, setTipOpen] = useState(false);
+
+  return (
+    <div
+      className="relative"
+      onMouseEnter={() => setTipOpen(true)}
+      onMouseLeave={() => setTipOpen(false)}
+    >
+      <button
+        type="button"
+        onFocus={() => setTipOpen(true)}
+        onBlur={() => setTipOpen(false)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setTipOpen((v) => !v);
+        }}
+        aria-describedby={tipOpen ? 'local-sandbox-tooltip' : undefined}
+        data-testid="local-sandbox-badge"
+        className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-left font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)]"
+      >
+        <div className="flex items-center justify-between gap-1.5 text-[var(--text-primary)]">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <span
+              aria-hidden="true"
+              className="loom-live-pulse inline-block size-2 shrink-0 rounded-full bg-[var(--status-live)]"
+            />
+            <span>LOCAL SANDBOX</span>
+          </span>
+          <ShieldCheck className="size-3.5 shrink-0 text-[var(--status-live)]" />
+        </div>
+        <div className="mt-1 text-xs text-[var(--text-muted)]">
+          Zero network · No keys
+        </div>
+      </button>
+
+      {tipOpen && (
+        <div
+          id="local-sandbox-tooltip"
+          role="tooltip"
+          data-testid="local-sandbox-tooltip"
+          className="loom-scene-enter pointer-events-none absolute right-0 bottom-full left-0 z-20 mb-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] shadow-sm"
+        >
+          Zero network · No keys · Launch prefills only
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -200,9 +254,9 @@ function StaticScene01Poster() {
             <span
               key={scene.id}
               className={cn(
-                'inline-flex min-h-[32px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium',
+                'inline-flex min-h-[34px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium',
                 idx === 0
-                  ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                   : 'border-transparent text-[var(--text-secondary)]'
               )}
             >
@@ -215,13 +269,13 @@ function StaticScene01Poster() {
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)]">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-medium text-[var(--text-primary)]">
             <Pause className="size-3 text-[var(--accent-primary)]" />
             <span>Pause</span>
           </span>
           <Badge
             variant="outline"
-            className="border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] font-mono text-[10px] font-semibold tracking-wider uppercase text-[var(--accent-text)]"
+            className="border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] font-mono text-xs font-semibold tracking-wider uppercase text-[var(--accent-text)]"
           >
             SIMULATED DEMO
           </Badge>
@@ -251,10 +305,10 @@ function StaticScene01Poster() {
         aria-hidden="true"
         className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden"
       >
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-          Thread
+        <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+          Scene
         </span>
-        <div className="flex h-7 min-w-0 flex-1 items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)]">
+        <div className="flex h-8 min-w-0 flex-1 items-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs font-medium text-[var(--text-primary)]">
           01 · {scene01.sidebarLabel}
         </div>
       </div>
@@ -262,7 +316,7 @@ function StaticScene01Poster() {
       {/* Fixed-Height Stage Body */}
       <div
         className={cn(
-          'grid bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]',
+          'grid bg-[var(--bg-canvas)] lg:grid-cols-[216px_minmax(0,1fr)]',
           STAGE_HEIGHT_CLASS
         )}
       >
@@ -278,14 +332,14 @@ function StaticScene01Poster() {
             </div>
 
             <div className="space-y-1">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 Threads
               </div>
               {DEMO_SCENES.map((scene, idx) => (
                 <div
                   key={scene.id}
                   className={cn(
-                    'rounded-md px-2 py-1.5 text-[11px] font-medium whitespace-nowrap',
+                    'rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap',
                     idx === 0
                       ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)]'
@@ -297,13 +351,13 @@ function StaticScene01Poster() {
             </div>
           </div>
 
-          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10px] text-[var(--text-secondary)]">
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-xs text-[var(--text-secondary)]">
             <div className="flex items-center justify-between text-[var(--text-primary)]">
               <span className="font-semibold">LOCAL SANDBOX</span>
-              <ShieldCheck className="size-3 text-[var(--status-live)]" />
+              <ShieldCheck className="size-3.5 text-[var(--status-live)]" />
             </div>
-            <div className="mt-1 text-[var(--text-muted)]">
-              Zero network · Prefill only
+            <div className="mt-1 text-xs text-[var(--text-muted)]">
+              Zero network · No keys
             </div>
           </div>
         </aside>
@@ -311,13 +365,13 @@ function StaticScene01Poster() {
         <div className="flex h-full min-h-0 min-w-0 flex-col p-3.5 sm:p-5">
           {/* Subheader */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 md:flex-nowrap">
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-[11px] text-[var(--text-secondary)]">
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-xs text-[var(--text-secondary)]">
               <Route className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
               <span className="truncate font-semibold text-[var(--text-primary)]">
                 {scene01.tabLabel}
               </span>
             </div>
-            <div className="shrink-0 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
+            <div className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-[var(--text-secondary)]">
               sim · {scene01.simLatencyMs}ms · ~{scene01.simTokens} tok · $0.0000
             </div>
           </div>
@@ -329,14 +383,14 @@ function StaticScene01Poster() {
             aria-label="Console preview output"
             className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 focus-visible:rounded-md"
           >
-            <div className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]">
-              <div className="mb-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]">
+              <div className="mb-0.5 font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 You
               </div>
               {scene01.defaultPrompt}
             </div>
 
-            <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-[10.5px] text-[var(--text-secondary)]">
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-xs text-[var(--text-secondary)]">
               <Sparkles className="size-3 text-[var(--accent-primary)]" />
               <span>{scene01.policyLabel}</span>
             </div>
@@ -359,12 +413,22 @@ function StaticScene01Poster() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                Local preview — launch prefills the live console without sending.
+              <span className="font-mono text-xs text-[var(--text-muted)]">
+                Simulated demo — no network, no keys
               </span>
               <Link
                 href={launchHref}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)]"
+                onClick={() =>
+                  savePendingLaunchIntent({
+                    mode: scene01.mode,
+                    prompt: scene01.defaultPrompt,
+                    openCanvas: false,
+                    fromShowcase: true,
+                    startTour: false,
+                    autoSend: false,
+                  })
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)]"
               >
                 <Terminal className="size-3.5 text-[var(--accent-text)]" />
                 <span>Open in Live Console</span>
@@ -380,7 +444,13 @@ function StaticScene01Poster() {
 
 type GhostTargetId = 'simulate' | 'vote-a' | 'reveal' | 'canvas-v3' | null;
 
-function StageViewportContent() {
+function StageViewportContent({
+  inView,
+  runwayRef,
+}: {
+  inView: boolean;
+  runwayRef: React.RefObject<HTMLDivElement | null>;
+}) {
   const {
     scenes,
     activeSceneIndex,
@@ -389,13 +459,17 @@ function StageViewportContent() {
     isPaused,
     isHoveredOrFocused,
     takeoverActive,
+    isSimulatingPulse,
     reducedMotion,
+    isDesktopViewport,
+    scrollSynced,
     customPrompt,
     submittedCustomPrompt,
     blindVote,
     modelsRevealed,
     canvasVersion,
     selectScene,
+    applyScrollScrub,
     togglePaused,
     resumeAutoTour,
     setHoverFocusPause,
@@ -405,10 +479,12 @@ function StageViewportContent() {
     castBlindVote,
     toggleModelsRevealed,
     setCanvasVersion,
+    persistLaunchIntent,
     launchUrl,
   } = useDemoStage();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const tablistRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const simulateBtnRef = useRef<HTMLButtonElement | null>(null);
   const voteABtnRef = useRef<HTMLButtonElement | null>(null);
@@ -417,6 +493,31 @@ function StageViewportContent() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const autoActionFiredRef = useRef<string>('');
 
+  // Sliding active-tab underline metrics (transform-only: translate3d + scaleX)
+  const [tabUnderline, setTabUnderline] = useState<{
+    x: number;
+    width: number;
+    ready: boolean;
+  }>({ x: 0, width: 0, ready: false });
+
+  // Settling tabular-nums telemetry on scene switch
+  const [settledTelemetry, setSettledTelemetry] = useState<{
+    latency: number;
+    tokens: number;
+  }>({
+    latency: activeScene.simLatencyMs,
+    tokens: activeScene.simTokens,
+  });
+  const telemetryRef = useRef(settledTelemetry);
+
+  // 2.5s first-visit inactivity takeover invitation (once per session, hides on interaction)
+  const [showTakeoverCue, setShowTakeoverCue] = useState(false);
+  const [hasInteracted, setHasInteracted] = useState(false);
+
+  // Screen reader polite announcement ONLY when a scene completes (never mid-stream)
+  const [politeSummary, setPoliteSummary] = useState('');
+  const lastAnnouncedRef = useRef('');
+
   const [isDesktopPointer, setIsDesktopPointer] = useState(false);
   const [ghostCoords, setGhostCoords] = useState<{
     x: number;
@@ -424,6 +525,16 @@ function StageViewportContent() {
     visible: boolean;
     pressed: boolean;
   }>({ x: 0, y: 0, visible: false, pressed: false });
+
+  const markInteracted = useCallback(() => {
+    setHasInteracted(true);
+    setShowTakeoverCue(false);
+    try {
+      window.sessionStorage.setItem(TAKEOVER_CUE_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     const check = () => {
@@ -438,22 +549,122 @@ function StageViewportContent() {
     return () => window.removeEventListener('resize', check);
   }, []);
 
+  // Measure active tab position for transform-only 240ms sliding vermilion underline
+  useEffect(() => {
+    const measure = () => {
+      const btn = tabRefs.current[activeSceneIndex];
+      const list = tablistRef.current;
+      if (!btn || !list) return;
+      setTabUnderline({
+        x: btn.offsetLeft,
+        width: btn.offsetWidth,
+        ready: true,
+      });
+    };
+    measure();
+    window.addEventListener('resize', measure, { passive: true });
+    return () => window.removeEventListener('resize', measure);
+  }, [activeSceneIndex]);
+
+  // Desktop sticky scroll-sync via shared rAF loop (fallback & precision sync paired with CSS scroll rail)
+  useEffect(() => {
+    if (!scrollSynced) return;
+    let lastScrollY = -1;
+
+    return subscribeRaf(() => {
+      const runway = runwayRef.current;
+      if (!runway) return;
+      const currentY = window.scrollY;
+      if (currentY === lastScrollY) return;
+      lastScrollY = currentY;
+
+      const rect = runway.getBoundingClientRect();
+      const stickyOffset = 84;
+      const scrollable = Math.max(1, rect.height - window.innerHeight + stickyOffset);
+      const passed = stickyOffset - rect.top;
+
+      if (passed >= -24 && passed <= scrollable + 24) {
+        const fraction = Math.min(1, Math.max(0, passed / scrollable));
+        applyScrollScrub(fraction);
+      }
+    });
+  }, [applyScrollScrub, runwayRef, scrollSynced]);
+
+  // First-visit 2.5s inactivity takeover cue (once per session, hides on interaction)
+  useEffect(() => {
+    if (!inView || takeoverActive || hasInteracted) return;
+    try {
+      if (window.sessionStorage.getItem(TAKEOVER_CUE_STORAGE_KEY) === '1') {
+        return;
+      }
+    } catch {
+      // ignore
+    }
+
+    const timer = window.setTimeout(() => {
+      setShowTakeoverCue(true);
+      try {
+        window.sessionStorage.setItem(TAKEOVER_CUE_STORAGE_KEY, '1');
+      } catch {
+        // ignore
+      }
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [hasInteracted, inView, takeoverActive]);
+
+  // Settle telemetry numbers cleanly over ~220ms on scene switch or wake-up
+  useEffect(() => {
+    if (!inView) return;
+    const targetLatency = activeScene.simLatencyMs;
+    const targetTokens = activeScene.simTokens;
+
+    if (reducedMotion) {
+      const next = { latency: targetLatency, tokens: targetTokens };
+      telemetryRef.current = next;
+      const id = window.setTimeout(() => setSettledTelemetry(next), 0);
+      return () => window.clearTimeout(id);
+    }
+
+    const from = telemetryRef.current;
+    const start = performance.now();
+    let unsub: (() => void) | null = null;
+    unsub = subscribeRaf((now) => {
+      const t = Math.min(1, (now - start) / 220);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = {
+        latency: Math.round(from.latency + (targetLatency - from.latency) * eased),
+        tokens: Math.round(from.tokens + (targetTokens - from.tokens) * eased),
+      };
+      telemetryRef.current = next;
+      setSettledTelemetry(next);
+      if (t >= 1) {
+        unsub?.();
+        unsub = null;
+      }
+    });
+
+    return () => unsub?.();
+  }, [activeScene.simLatencyMs, activeScene.simTokens, inView, reducedMotion]);
+
   // Strict chronological animation timeline (never stream before typing completes):
   //   0.00 -> 0.06 : Quiet standby + active composer caret
-  //   0.06 -> 0.33 : Prompt types cleanly from 0% -> 100% (output strictly standby)
-  //   0.33 -> 0.41 : Ghost cursor clicks measured Simulate -> user prompt bubble + routing tick
+  //   0.06 -> 0.33 : Prompt types cleanly from 0% -> 100%
+  //   0.33 -> 0.41 : Routing pulse -> user prompt bubble + classifier step
   //   0.41 -> 0.94 : Assistant streams pre-tokenized segments + telemetry increments
-  //   0.94 -> 1.00 : Complete hold beat before advancing scene
-  const instantFull = takeoverActive || reducedMotion;
-  const phase: 'focus' | 'typing' | 'routing' | 'streaming' = instantFull
-    ? 'streaming'
-    : progress < 0.06
-      ? 'focus'
-      : progress < 0.33
-        ? 'typing'
-        : progress < 0.41
-          ? 'routing'
-          : 'streaming';
+  //   0.94 -> 1.00 : Complete hold beat
+  const instantFull = takeoverActive || reducedMotion || !isDesktopViewport;
+  const phase: 'focus' | 'typing' | 'routing' | 'streaming' = isSimulatingPulse
+    ? 'routing'
+    : instantFull
+      ? 'streaming'
+      : progress < 0.06
+        ? 'focus'
+        : progress < 0.33
+          ? 'typing'
+          : progress < 0.41
+            ? 'routing'
+            : 'streaming';
 
   const typingRatio = instantFull
     ? 1
@@ -461,20 +672,42 @@ function StageViewportContent() {
       ? 0
       : Math.min(1, (progress - 0.06) / 0.27);
 
-  const streamRatio = instantFull
-    ? 1
-    : progress < 0.41
-      ? 0
-      : Math.min(1, (progress - 0.41) / 0.51);
+  const streamRatio = isSimulatingPulse
+    ? 0
+    : instantFull
+      ? 1
+      : progress < 0.41
+        ? 0
+        : Math.min(1, (progress - 0.41) / 0.51);
 
-  const laneARatio = instantFull ? 1 : Math.min(1, streamRatio * 1.18);
-  const laneBRatio = instantFull
-    ? 1
-    : Math.min(1, Math.max(0, (streamRatio - 0.08) * 1.08));
+  const laneARatio = isSimulatingPulse
+    ? 0
+    : instantFull
+      ? 1
+      : Math.min(1, streamRatio * 1.18);
+  const laneBRatio = isSimulatingPulse
+    ? 0
+    : instantFull
+      ? 1
+      : Math.min(1, Math.max(0, (streamRatio - 0.08) * 1.08));
 
-  // Determine if the ghost cursor should briefly target a REAL measured control
+  // Announce ONLY completed scene summaries politely to assistive tech (never rapid tokens)
+  useEffect(() => {
+    if (!inView || streamRatio < 0.98) return;
+    const key = `${activeScene.id}:${submittedCustomPrompt ?? 'default'}`;
+    if (lastAnnouncedRef.current === key) return;
+    lastAnnouncedRef.current = key;
+    const msg = submittedCustomPrompt
+      ? `${activeScene.tabLabel} simulated response ready for your prompt.`
+      : activeScene.srSummary;
+    const id = window.setTimeout(() => setPoliteSummary(msg), 0);
+    return () => window.clearTimeout(id);
+  }, [activeScene.id, activeScene.srSummary, activeScene.tabLabel, inView, streamRatio, submittedCustomPrompt]);
+
+  // Measured-control desktop ghost cursor (suppressed during scroll-sync, takeover, pause, or mobile)
   const allowGhost =
     isDesktopPointer &&
+    !scrollSynced &&
     !takeoverActive &&
     !isPaused &&
     !isHoveredOrFocused &&
@@ -502,9 +735,8 @@ function StageViewportContent() {
     }
   }
 
-  // Trigger real UI state changes exactly when ghost cursor presses a real control during autoplay
   useEffect(() => {
-    if (takeoverActive || reducedMotion) {
+    if (takeoverActive || reducedMotion || !isDesktopViewport) {
       autoActionFiredRef.current = '';
       return;
     }
@@ -542,6 +774,7 @@ function StageViewportContent() {
   }, [
     activeScene.id,
     castBlindVote,
+    isDesktopViewport,
     progress,
     reducedMotion,
     setCanvasVersion,
@@ -549,11 +782,13 @@ function StageViewportContent() {
     toggleModelsRevealed,
   ]);
 
-  // Measure target button bounds relative to stage container whenever ghostTarget changes
   useEffect(() => {
     if (!ghostTarget || !stageRef.current) {
       const id = window.setTimeout(
-        () => setGhostCoords((prev) => (prev.visible ? { ...prev, visible: false, pressed: false } : prev)),
+        () =>
+          setGhostCoords((prev) =>
+            prev.visible ? { ...prev, visible: false, pressed: false } : prev
+          ),
         0
       );
       return () => window.clearTimeout(id);
@@ -597,7 +832,7 @@ function StageViewportContent() {
           )
         : activeScene.defaultPrompt;
 
-  // Pre-tokenized blocks (guaranteed zero raw **, *, or ` mid-stream!)
+  // Pre-tokenized blocks (guaranteed zero raw **, *, or ` mid-stream)
   const routeBlocksFull = useMemo(
     () =>
       submittedCustomPrompt
@@ -657,11 +892,14 @@ function StageViewportContent() {
   const simLatencyNow =
     streamRatio <= 0
       ? 0
-      : Math.round(activeScene.simLatencyMs * Math.min(1, streamRatio * 1.35));
+      : Math.round(
+          settledTelemetry.latency * Math.min(1, streamRatio * 1.35)
+        );
   const simTokensNow =
-    streamRatio <= 0 ? 0 : Math.round(activeScene.simTokens * streamRatio);
+    streamRatio <= 0 ? 0 : Math.round(settledTelemetry.tokens * streamRatio);
 
   const handleStageTakeover = () => {
+    markInteracted();
     if (!takeoverActive) {
       triggerTakeover();
       window.setTimeout(() => {
@@ -673,22 +911,26 @@ function StageViewportContent() {
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
+      markInteracted();
       const next = (idx + 1) % scenes.length;
-      selectScene(next);
+      selectScene(next, true);
       tabRefs.current[next]?.focus();
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      markInteracted();
       const prev = (idx - 1 + scenes.length) % scenes.length;
-      selectScene(prev);
+      selectScene(prev, true);
       tabRefs.current[prev]?.focus();
     } else if (e.key === 'Home') {
       e.preventDefault();
-      selectScene(0);
+      markInteracted();
+      selectScene(0, true);
       tabRefs.current[0]?.focus();
     } else if (e.key === 'End') {
       e.preventDefault();
+      markInteracted();
       const last = scenes.length - 1;
-      selectScene(last);
+      selectScene(last, true);
       tabRefs.current[last]?.focus();
     }
   };
@@ -704,10 +946,21 @@ function StageViewportContent() {
     ? null
     : activeScene.illustrativeModels.join(' × ');
 
+  // Scene 01 active executing step index (0: Classify, 1: Route & Guard, 2: Stream)
+  const routeActiveStep =
+    phase === 'focus' || phase === 'typing'
+      ? 0
+      : phase === 'routing'
+        ? 1
+        : streamRatio < 0.99
+          ? 2
+          : 3;
+
   return (
     <div
       data-theme-surface
       data-rim-card="true"
+      data-in-view={inView ? 'true' : 'false'}
       onMouseEnter={() => setHoverFocusPause(true)}
       onMouseLeave={() => setHoverFocusPause(false)}
       onFocusCapture={() => setHoverFocusPause(true)}
@@ -718,13 +971,14 @@ function StageViewportContent() {
       }}
       className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
-      {/* Top Control Strip: Single-Row Scroll-Snap Tabs on 390px + Compact Utility Row (NO duplicate theme toggle) */}
+      {/* Top Control Strip: Sliding Vermilion Tab Underline (240ms) + Utility Row */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
         <div
+          ref={tablistRef}
           role="tablist"
           aria-label="Live Console Preview scenes"
           data-testid="demo-scene-tablist"
-          className="scrollbar-none flex flex-nowrap items-center gap-1 overflow-x-auto snap-x snap-mandatory"
+          className="scrollbar-none relative flex flex-nowrap items-center gap-1 overflow-x-auto pb-1 snap-x snap-mandatory"
         >
           {scenes.map((scene, idx) => {
             const selected = idx === activeSceneIndex;
@@ -740,13 +994,16 @@ function StageViewportContent() {
                 aria-selected={selected}
                 aria-controls={`demo-panel-${scene.id}`}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => selectScene(idx, true)}
+                onClick={() => {
+                  markInteracted();
+                  selectScene(idx, true);
+                }}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 data-testid={`demo-scene-tab-${scene.id}`}
                 className={cn(
-                  'inline-flex min-h-[32px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
+                  'inline-flex min-h-[34px] shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-xs font-medium transition-colors',
                   selected
-                    ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
                     : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
                 )}
               >
@@ -757,30 +1014,36 @@ function StageViewportContent() {
               </button>
             );
           })}
+
+          {/* Transform-only Sliding Vermilion Tab Underline (240ms, cubic-bezier(0.22,1,0.36,1)) */}
+          {tabUnderline.ready && tabUnderline.width > 0 && (
+            <span
+              aria-hidden="true"
+              data-testid="demo-tab-underline"
+              className="pointer-events-none absolute bottom-0 left-0 h-[2px] w-px origin-left bg-[var(--accent-primary)]"
+              style={{
+                transform: `translate3d(${tabUnderline.x}px, 0, 0) scaleX(${tabUnderline.width})`,
+                transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )}
         </div>
 
-        {/* Compact Utility Row: Pause/Resume + ONE SIMULATED DEMO badge */}
+        {/* Compact Utility Row: Desktop Pause/Play (hidden below 1024px where tap-to-advance applies) + ONE SIMULATED DEMO badge */}
         <div className="flex shrink-0 items-center justify-between gap-2 md:justify-end">
-          {takeoverActive ? (
+          {isDesktopViewport && !takeoverActive && (
             <button
               type="button"
-              onClick={resumeAutoTour}
-              data-testid="resume-auto-tour"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
-            >
-              <RotateCcw className="size-3 text-[var(--accent-text)]" />
-              <span>Resume Auto-Tour</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={togglePaused}
+              onClick={() => {
+                markInteracted();
+                togglePaused();
+              }}
               aria-pressed={isPaused}
               aria-label={
                 isPaused ? 'Play scene autoplay' : 'Pause scene autoplay'
               }
               data-testid="demo-autoplay-toggle"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
             >
               {isPaused ? (
                 <>
@@ -796,21 +1059,31 @@ function StageViewportContent() {
             </button>
           )}
 
+          {!isDesktopViewport && !takeoverActive && (
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              Tap tabs to explore
+            </span>
+          )}
+
           <Badge
             variant="outline"
             data-testid="stage-c-simulated-badge"
-            className="border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] font-mono text-[10px] font-semibold tracking-wider uppercase text-[var(--accent-text)]"
+            className="border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] font-mono text-xs font-semibold tracking-wider uppercase text-[var(--accent-text)]"
           >
             SIMULATED DEMO
           </Badge>
         </div>
       </div>
 
-      {/* Segmented 4-Scene Progress Rail */}
+      {/* Segmented 4-Scene Progress Rail (scrubbed to scroll on desktop sticky runway + CSS scroll-driven indicator) */}
       <div
         aria-hidden="true"
-        className="grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
+        data-scroll-synced={scrollSynced ? 'true' : 'false'}
+        className="relative grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
       >
+        {scrollSynced && (
+          <div className="loom-scroll-rail-css pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[var(--accent-primary)]/50" />
+        )}
         {scenes.map((scene, idx) => {
           const fillPct =
             idx < activeSceneIndex
@@ -824,28 +1097,31 @@ function StageViewportContent() {
               className="h-1.5 overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
             >
               <div
-                className="h-full bg-[var(--accent-fill-strong)] transition-[width] duration-75"
-                style={{ width: `${fillPct}%` }}
+                className="h-full origin-left bg-[var(--accent-fill-strong)] transition-transform duration-75"
+                style={{ transform: `scaleX(${Math.max(0, fillPct / 100)})` }}
               />
             </div>
           );
         })}
       </div>
 
-      {/* Compact Mobile / Tablet Scene-Thread Switcher (visible when desktop sidebar is hidden below lg) */}
+      {/* Compact Mobile / Tablet Scene Switcher (tap-to-advance below lg) */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden">
         <label
           htmlFor="stage-mobile-thread-select"
-          className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]"
+          className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]"
         >
-          Thread
+          Scene
         </label>
         <select
           id="stage-mobile-thread-select"
           data-testid="mobile-thread-switcher"
           value={activeSceneIndex}
-          onChange={(e) => selectScene(Number(e.target.value), true)}
-          className="h-7 min-w-0 flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+          onChange={(e) => {
+            markInteracted();
+            selectScene(Number(e.target.value), true);
+          }}
+          className="h-8 min-w-0 flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)]"
         >
           {scenes.map((scene, idx) => (
             <option key={scene.id} value={idx}>
@@ -867,11 +1143,12 @@ function StageViewportContent() {
         onClick={handleStageTakeover}
         onKeyDown={(e) => {
           if (e.key !== 'Tab' && !takeoverActive) {
+            markInteracted();
             triggerTakeover();
           }
         }}
         className={cn(
-          'relative grid bg-[var(--bg-canvas)] lg:grid-cols-[204px_minmax(0,1fr)]',
+          'relative grid bg-[var(--bg-canvas)] lg:grid-cols-[216px_minmax(0,1fr)]',
           STAGE_HEIGHT_CLASS
         )}
       >
@@ -891,7 +1168,7 @@ function StageViewportContent() {
             </div>
 
             <div className="space-y-1">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 Threads
               </div>
               {scenes.map((scene, idx) => (
@@ -900,10 +1177,11 @@ function StageViewportContent() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    markInteracted();
                     selectScene(idx, true);
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11px] font-medium whitespace-nowrap transition-colors',
+                    'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs font-medium whitespace-nowrap transition-colors',
                     idx === activeSceneIndex
                       ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                       : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-primary)]'
@@ -915,18 +1193,7 @@ function StageViewportContent() {
             </div>
           </div>
 
-          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[10px] text-[var(--text-secondary)]">
-            <div className="flex items-center justify-between text-[var(--text-primary)]">
-              <span className="font-semibold">LOCAL SANDBOX</span>
-              <ShieldCheck className="size-3 text-[var(--status-live)]" />
-            </div>
-            <div className="mt-1 text-[var(--text-muted)]">
-              Zero network · No keys
-            </div>
-            <div className="mt-0.5 text-[var(--text-muted)]">
-              Launch prefills only
-            </div>
-          </div>
+          <LocalSandboxBadge />
         </aside>
 
         {/* Center Stage (Internally Scrollable) + Pinned Bottom Composer Dock */}
@@ -935,7 +1202,7 @@ function StageViewportContent() {
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 md:flex-nowrap">
             <div
               data-testid="stage-c-subheader-title"
-              className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-[11px] text-[var(--text-secondary)]"
+              className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-xs text-[var(--text-secondary)]"
             >
               {activeScene.id === 'route' && (
                 <Route className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
@@ -961,7 +1228,7 @@ function StageViewportContent() {
 
             <div
               data-testid="stage-c-telemetry"
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-xs tabular-nums text-[var(--text-secondary)]"
             >
               <span>sim · {simLatencyNow}ms</span>
               <span aria-hidden="true">·</span>
@@ -971,7 +1238,7 @@ function StageViewportContent() {
               {takeoverActive && (
                 <span
                   data-testid="takeover-active-pill"
-                  className="ml-0.5 rounded border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]"
+                  className="ml-0.5 rounded border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-xs font-semibold text-[var(--accent-text)]"
                 >
                   Interactive
                 </span>
@@ -979,424 +1246,511 @@ function StageViewportContent() {
             </div>
           </div>
 
-          {/* Screen-reader static text alternative for current scene */}
-          <p className="sr-only">{activeScene.srSummary}</p>
+          {/* Polite Screen-Reader Completed-Scene Announcer ONLY (never rapid token churn) */}
+          <p className="sr-only" aria-live="polite" aria-atomic="true">
+            {politeSummary}
+          </p>
 
-          {/* Internally Scrollable Transcript / Preview Body */}
+          {/* Internally Scrollable Transcript / Preview Body (cross-fades & slides on scene switch) */}
           <div
             role="region"
             aria-live="off"
             tabIndex={0}
             aria-label="Console preview output"
-            className="my-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5 focus-visible:rounded-md"
+            className="my-3 min-h-0 flex-1 overflow-y-auto pr-0.5 focus-visible:rounded-md"
           >
-            {showPromptBubble ? (
-              <>
-                {/* User Prompt Bubble — full-width on 390px (zero left indent), right-aligned on sm+ */}
-                <div
-                  data-testid="stage-c-user-bubble"
-                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]"
-                >
-                  <div className="mb-0.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                    <span>You</span>
-                    <span>
-                      {submittedCustomPrompt ? 'Custom Prompt' : 'Prompt'}
-                    </span>
-                  </div>
-                  <p>{activeThreadPrompt}</p>
-                </div>
-
-                {/* Routing Policy Chip */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    data-testid="stage-c-route-chip"
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[10.5px] transition-colors',
-                      phase === 'routing'
-                        ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                    )}
+            <div key={activeScene.id} className="loom-scene-enter space-y-2.5">
+              {showPromptBubble ? (
+                <>
+                  {/* User Prompt Bubble — full-width on 390px, right-aligned on sm+ */}
+                  <div
+                    data-testid="stage-c-user-bubble"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]"
                   >
-                    <Sparkles className="size-3 shrink-0 text-[var(--accent-primary)]" />
-                    <span>
-                      {phase === 'routing'
-                        ? 'Classifying intent via gemini-3.5-flash-lite…'
-                        : activeScene.policyLabel}
-                    </span>
-                  </span>
-                </div>
-              </>
-            ) : (
-              /* Quiet Architectural Standby State (1px loom standby line, zero meta-debug copy) */
-              <div
-                data-testid="stage-c-standby"
-                className="flex h-full min-h-[168px] flex-col items-center justify-center px-6"
-              >
-                <div className="relative flex w-full max-w-md items-center">
-                  <div className="h-px w-full bg-[var(--border-hairline)]" />
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-1/2 h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-[var(--accent-primary)]"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Scene Output — rendered ONLY once streaming phase starts */}
-            {phase === 'streaming' && (
-              <>
-                {activeScene.id === 'route' && (
-                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
-                    <TokenizedStreamView blocks={visibleRouteBlocks} />
-                  </div>
-                )}
-
-                {activeScene.id === 'compare' && (
-                  <div className="space-y-2.5">
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                      {/* Lane 1 */}
-                      <div
-                        className={cn(
-                          'rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
-                          blindVote === 'A'
-                            ? 'border-[var(--accent-primary)]'
-                            : 'border-[var(--border-hairline)]'
-                        )}
-                      >
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            {modelsRevealed
-                              ? activeScene.compareLaneA?.revealedModel
-                              : 'Model A · Masked'}
-                          </span>
-                          <span className="tabular-nums text-[var(--text-secondary)]">
-                            {activeScene.compareLaneA?.latencyLabel} ·{' '}
-                            {activeScene.compareLaneA?.speedLabel}
-                          </span>
-                        </div>
-                        <TokenizedStreamView blocks={visibleLaneABlocks} />
-                      </div>
-
-                      {/* Lane 2 */}
-                      <div
-                        className={cn(
-                          'rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
-                          blindVote === 'B'
-                            ? 'border-[var(--accent-primary)]'
-                            : 'border-[var(--border-hairline)]'
-                        )}
-                      >
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            {modelsRevealed
-                              ? activeScene.compareLaneB?.revealedModel
-                              : 'Model B · Masked'}
-                          </span>
-                          <span className="tabular-nums text-[var(--text-secondary)]">
-                            {activeScene.compareLaneB?.latencyLabel} ·{' '}
-                            {activeScene.compareLaneB?.speedLabel}
-                          </span>
-                        </div>
-                        <TokenizedStreamView blocks={visibleLaneBBlocks} />
-                      </div>
+                    <div className="mb-0.5 flex items-center justify-between gap-2 font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                      <span>You</span>
+                      <span>
+                        {submittedCustomPrompt ? 'Custom Prompt' : 'Prompt'}
+                      </span>
                     </div>
+                    <p>{activeThreadPrompt}</p>
+                  </div>
 
-                    {/* Blind Vote + Reveal Models Bar */}
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[10.5px]"
+                  {/* Routing Policy Chip + Scene 01 Active Executing Step Highlight */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      data-testid="stage-c-route-chip"
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs transition-colors',
+                        phase === 'routing'
+                          ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      )}
                     >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          ref={voteABtnRef}
-                          type="button"
-                          onClick={() => castBlindVote('A')}
-                          aria-pressed={blindVote === 'A'}
-                          data-testid="compare-vote-a"
-                          data-ghost-pressed={
-                            ghostTarget === 'vote-a' && ghostPressed
-                              ? 'true'
-                              : undefined
-                          }
+                      {phase === 'routing' ? (
+                        <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--accent-primary)]" />
+                      ) : (
+                        <Sparkles className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                      )}
+                      <span>
+                        {phase === 'routing'
+                          ? 'Classifying intent via gemini-3.5-flash-lite…'
+                          : activeScene.policyLabel}
+                      </span>
+                    </span>
+
+                    {activeScene.id === 'route' && (
+                      <div
+                        data-testid="scene-route-steps"
+                        className="flex flex-wrap items-center gap-1.5 font-mono text-xs"
+                      >
+                        {[
+                          { idx: 0, label: '01 Classify' },
+                          { idx: 1, label: '02 Route' },
+                          { idx: 2, label: '03 Stream' },
+                        ].map((step) => {
+                          const state =
+                            routeActiveStep > step.idx
+                              ? 'done'
+                              : routeActiveStep === step.idx
+                                ? 'active'
+                                : 'pending';
+                          return (
+                            <span
+                              key={step.label}
+                              data-step-state={state}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded border px-2 py-0.5 transition-colors',
+                                state === 'active'
+                                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--accent-text)]'
+                                  : state === 'done'
+                                    ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                              )}
+                            >
+                              {state === 'done' && (
+                                <Check className="size-3 text-[var(--status-live)]" />
+                              )}
+                              <span>{step.label}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                /* Quiet Architectural Standby State (1px loom standby line) */
+                <div
+                  data-testid="stage-c-standby"
+                  className="flex h-full min-h-[168px] flex-col items-center justify-center px-6"
+                >
+                  <div className="relative flex w-full max-w-md items-center">
+                    <div className="h-px w-full bg-[var(--border-hairline)]" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-1/2 h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-[var(--accent-primary)]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Scene Output — rendered ONLY once streaming phase starts */}
+              {phase === 'streaming' && (
+                <>
+                  {activeScene.id === 'route' && (
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+                      <TokenizedStreamView blocks={visibleRouteBlocks} />
+                    </div>
+                  )}
+
+                  {activeScene.id === 'compare' && (
+                    <div className="space-y-2.5">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {/* Lane 1 */}
+                        <div
                           className={cn(
-                            'inline-flex h-7 items-center gap-1 rounded border px-2 font-medium transition-colors',
-                            blindVote === 'A' ||
-                              (ghostTarget === 'vote-a' && ghostPressed)
-                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                            'min-w-0 rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
+                            blindVote === 'A'
+                              ? 'border-[var(--accent-primary)]'
+                              : 'border-[var(--border-hairline)]'
                           )}
                         >
-                          {blindVote === 'A' && (
-                            <Check className="size-3 text-[var(--accent-text)]" />
-                          )}
-                          <span>Vote A</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => castBlindVote('B')}
-                          aria-pressed={blindVote === 'B'}
-                          data-testid="compare-vote-b"
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {modelsRevealed
+                                ? activeScene.compareLaneA?.revealedModel
+                                : 'Model A · Masked'}
+                            </span>
+                            <span className="tabular-nums text-[var(--text-secondary)]">
+                              {activeScene.compareLaneA?.latencyLabel} ·{' '}
+                              {activeScene.compareLaneA?.speedLabel}
+                            </span>
+                          </div>
+                          <TokenizedStreamView blocks={visibleLaneABlocks} />
+                        </div>
+
+                        {/* Lane 2 */}
+                        <div
                           className={cn(
-                            'inline-flex h-7 items-center gap-1 rounded border px-2 font-medium transition-colors',
+                            'min-w-0 rounded-lg border bg-[var(--bg-surface)] p-3 transition-colors',
                             blindVote === 'B'
-                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                              ? 'border-[var(--accent-primary)]'
+                              : 'border-[var(--border-hairline)]'
                           )}
                         >
-                          {blindVote === 'B' && (
-                            <Check className="size-3 text-[var(--accent-text)]" />
-                          )}
-                          <span>Vote B</span>
-                        </button>
-                        <span className="inline-flex items-center gap-1 px-1.5 text-[var(--text-muted)]">
-                          <Scale className="size-3 text-[var(--accent-primary)]" />
-                          <span>AI Judge ready</span>
-                        </span>
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {modelsRevealed
+                                ? activeScene.compareLaneB?.revealedModel
+                                : 'Model B · Masked'}
+                            </span>
+                            <span className="tabular-nums text-[var(--text-secondary)]">
+                              {activeScene.compareLaneB?.latencyLabel} ·{' '}
+                              {activeScene.compareLaneB?.speedLabel}
+                            </span>
+                          </div>
+                          <TokenizedStreamView blocks={visibleLaneBBlocks} />
+                        </div>
                       </div>
 
-                      <button
-                        ref={revealBtnRef}
-                        type="button"
-                        onClick={() => toggleModelsRevealed()}
-                        data-testid="compare-reveal-models"
-                        data-ghost-pressed={
-                          ghostTarget === 'reveal' && ghostPressed
-                            ? 'true'
-                            : undefined
-                        }
-                        className={cn(
-                          'inline-flex h-7 items-center gap-1.5 rounded border px-2.5 font-medium text-[var(--text-primary)] transition-colors',
-                          ghostTarget === 'reveal' && ghostPressed
-                            ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
-                            : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]'
-                        )}
-                      >
-                        {modelsRevealed ? (
-                          <>
-                            <EyeOff className="size-3 text-[var(--accent-primary)]" />
-                            <span>Hide Identities</span>
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="size-3 text-[var(--accent-primary)]" />
-                            <span>Reveal Models</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {activeScene.id === 'canvas' && (
-                  <div className="grid gap-2.5 md:grid-cols-2">
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                      {/* Blind Vote + Reveal Models Bar */}
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs"
                       >
-                        <div className="flex items-center gap-1">
-                          <GitBranch className="size-3 text-[var(--accent-primary)]" />
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
+                            ref={voteABtnRef}
                             type="button"
-                            onClick={() => setCanvasVersion('v2')}
-                            className={cn(
-                              'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
-                              canvasVersion === 'v2'
-                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
-                                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                            )}
-                          >
-                            v2
-                          </button>
-                          <button
-                            ref={canvasV3BtnRef}
-                            type="button"
-                            onClick={() => setCanvasVersion('v3')}
-                            data-testid="canvas-version-v3"
+                            onClick={() => {
+                              markInteracted();
+                              castBlindVote('A');
+                            }}
+                            aria-pressed={blindVote === 'A'}
+                            data-testid="compare-vote-a"
                             data-ghost-pressed={
-                              ghostTarget === 'canvas-v3' && ghostPressed
+                              ghostTarget === 'vote-a' && ghostPressed
                                 ? 'true'
                                 : undefined
                             }
                             className={cn(
-                              'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
-                              canvasVersion === 'v3' ||
-                                (ghostTarget === 'canvas-v3' && ghostPressed)
-                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
-                                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                              'inline-flex h-7 items-center gap-1 rounded border px-2 font-medium transition-colors',
+                              blindVote === 'A' ||
+                                (ghostTarget === 'vote-a' && ghostPressed)
+                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                             )}
                           >
-                            v3
+                            {blindVote === 'A' && (
+                              <Check className="size-3 text-[var(--accent-text)]" />
+                            )}
+                            <span>Vote A</span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markInteracted();
+                              castBlindVote('B');
+                            }}
+                            aria-pressed={blindVote === 'B'}
+                            data-testid="compare-vote-b"
+                            className={cn(
+                              'inline-flex h-7 items-center gap-1 rounded border px-2 font-medium transition-colors',
+                              blindVote === 'B'
+                                ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                            )}
+                          >
+                            {blindVote === 'B' && (
+                              <Check className="size-3 text-[var(--accent-text)]" />
+                            )}
+                            <span>Vote B</span>
+                          </button>
+                          <span className="inline-flex items-center gap-1 px-1.5 text-[var(--text-muted)]">
+                            <Scale className="size-3 text-[var(--accent-primary)]" />
+                            <span>AI Judge ready</span>
+                          </span>
                         </div>
-                        <span className="flex items-center gap-1 text-[var(--status-live)]">
-                          <Lock className="size-3" />
-                          CSP Sandbox
-                        </span>
-                      </div>
-                      <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                        <code>
-                          {canvasCodeFull.slice(
-                            0,
-                            Math.max(
-                              28,
-                              Math.round(canvasCodeFull.length * streamRatio)
-                            )
-                          )}
-                        </code>
-                      </pre>
-                    </div>
-                    <div className="flex flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
-                      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-                        <span>Usage Ledger</span>
-                        <span>AES-256-GCM Vault</span>
-                      </div>
-                      <div className="my-3 grid grid-cols-3 gap-2 text-center font-mono">
-                        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            Input
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                            {Math.round(
-                              (canvasVersion === 'v2' ? 1040 : 1240) *
-                                streamRatio
-                            ).toLocaleString()}
-                          </div>
-                        </div>
-                        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            Cached
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                            {Math.round(
-                              (canvasVersion === 'v2' ? 0 : 820) * streamRatio
-                            ).toLocaleString()}
-                          </div>
-                        </div>
-                        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            Billed
-                          </div>
-                          <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--accent-text)]">
-                            $0.0000
-                          </div>
-                        </div>
-                      </div>
-                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                        Sandboxed preview · Versioned snapshots · Share link ready
-                      </div>
-                    </div>
-                  </div>
-                )}
 
-                {activeScene.id === 'studio' && (
-                  <div className="grid gap-2.5 md:grid-cols-2">
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
-                      <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          Kling Queue · kling-v1.6
-                        </span>
-                        <span className="text-[var(--text-muted)]">
-                          Idempotent
-                        </span>
+                        <button
+                          ref={revealBtnRef}
+                          type="button"
+                          onClick={() => {
+                            markInteracted();
+                            toggleModelsRevealed();
+                          }}
+                          data-testid="compare-reveal-models"
+                          data-ghost-pressed={
+                            ghostTarget === 'reveal' && ghostPressed
+                              ? 'true'
+                              : undefined
+                          }
+                          className={cn(
+                            'inline-flex h-7 items-center gap-1.5 rounded border px-2.5 font-medium text-[var(--text-primary)] transition-colors',
+                            ghostTarget === 'reveal' && ghostPressed
+                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                              : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]'
+                          )}
+                        >
+                          {modelsRevealed ? (
+                            <>
+                              <EyeOff className="size-3 text-[var(--accent-primary)]" />
+                              <span>Hide Identities</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="size-3 text-[var(--accent-primary)]" />
+                              <span>Reveal Models</span>
+                            </>
+                          )}
+                        </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
-                        {[
-                          {
-                            label: 'Frame 01 · T2I',
-                            variant: 0 as const,
-                            readyAt: 0.25,
-                          },
-                          {
-                            label: 'Frame 02 · I2V',
-                            variant: 1 as const,
-                            readyAt: 0.65,
-                          },
-                        ].map((item) => {
-                          const ready = streamRatio >= item.readyAt;
-                          return (
-                            <div
-                              key={item.label}
-                              className="space-y-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2"
+                    </div>
+                  )}
+
+                  {activeScene.id === 'canvas' && (
+                    <div className="grid gap-2.5 md:grid-cols-2">
+                      <div className="min-w-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs"
+                        >
+                          <div className="flex items-center gap-1">
+                            <GitBranch className="size-3 text-[var(--accent-primary)]" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markInteracted();
+                                setCanvasVersion('v2');
+                              }}
+                              className={cn(
+                                'rounded border px-1.5 py-0.5 text-xs transition-colors',
+                                canvasVersion === 'v2'
+                                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                              )}
                             >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[var(--text-primary)]">
-                                  {item.label}
-                                </span>
-                                <span
-                                  className={
-                                    ready
-                                      ? 'text-[var(--status-live)]'
-                                      : 'text-[var(--text-muted)]'
-                                  }
-                                >
-                                  {ready ? 'Ready' : 'Queued'}
-                                </span>
+                              v2
+                            </button>
+                            <button
+                              ref={canvasV3BtnRef}
+                              type="button"
+                              onClick={() => {
+                                markInteracted();
+                                setCanvasVersion('v3');
+                              }}
+                              data-testid="canvas-version-v3"
+                              data-ghost-pressed={
+                                ghostTarget === 'canvas-v3' && ghostPressed
+                                  ? 'true'
+                                  : undefined
+                              }
+                              className={cn(
+                                'rounded border px-1.5 py-0.5 text-xs transition-colors',
+                                canvasVersion === 'v3' ||
+                                  (ghostTarget === 'canvas-v3' && ghostPressed)
+                                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                              )}
+                            >
+                              v3
+                            </button>
+                          </div>
+                          <span className="flex items-center gap-1 text-[var(--status-live)]">
+                            <Lock className="size-3" />
+                            CSP Sandbox
+                          </span>
+                        </div>
+                        <pre
+                          tabIndex={0}
+                          className="overflow-x-auto font-mono text-xs leading-relaxed text-[var(--text-secondary)]"
+                        >
+                          <code>
+                            {canvasCodeFull.slice(
+                              0,
+                              Math.max(
+                                28,
+                                Math.round(canvasCodeFull.length * streamRatio)
+                              )
+                            )}
+                          </code>
+                        </pre>
+                      </div>
+
+                      <div className="flex min-w-0 flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+                        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2 font-mono text-xs uppercase tracking-wider text-[var(--text-secondary)]">
+                          <span className="truncate font-semibold text-[var(--text-primary)]">
+                            {submittedCustomPrompt
+                              ? 'Custom Status Card'
+                              : 'Weekly Status · Q2'}
+                          </span>
+                          <span className="shrink-0 font-semibold text-[var(--status-live)]">
+                            {canvasVersion === 'v2' ? 'DRAFT · v2' : 'ON TRACK'}
+                          </span>
+                        </div>
+                        <div className="my-3 grid grid-cols-3 gap-2 text-center font-mono">
+                          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+                            <div className="text-xs text-[var(--text-muted)]">
+                              Shipped
+                            </div>
+                            <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                              {canvasVersion === 'v2' ? '3 / 5' : '4 / 5'}
+                            </div>
+                          </div>
+                          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+                            <div className="text-xs text-[var(--text-muted)]">
+                              Blockers
+                            </div>
+                            <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                              {canvasVersion === 'v2' ? '1 Open' : '0 Open'}
+                            </div>
+                          </div>
+                          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+                            <div className="text-xs text-[var(--text-muted)]">
+                              Check-in
+                            </div>
+                            <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--accent-text)]">
+                              Fri 10:00
+                            </div>
+                          </div>
+                        </div>
+                        <div className="font-mono text-xs text-[var(--text-muted)]">
+                          Sandboxed HTML preview · Versioned snapshots · Share ready
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeScene.id === 'studio' && (
+                    <div className="grid gap-2.5 md:grid-cols-2">
+                      <div className="min-w-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                        <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            Kling Queue · kling-v1.6
+                          </span>
+                          <span className="text-[var(--text-muted)]">
+                            Storyboard
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                          {[
+                            {
+                              label: 'Frame 01 · T2I',
+                              variant: 0 as const,
+                              readyAt: 0.25,
+                            },
+                            {
+                              label: 'Frame 02 · I2V',
+                              variant: 1 as const,
+                              readyAt: 0.65,
+                            },
+                          ].map((item) => {
+                            const ready = streamRatio >= item.readyAt;
+                            return (
+                              <div
+                                key={item.label}
+                                className="min-w-0 space-y-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="truncate text-[var(--text-primary)]">
+                                    {item.label}
+                                  </span>
+                                  <span
+                                    className={
+                                      ready
+                                        ? 'shrink-0 text-[var(--status-live)]'
+                                        : 'shrink-0 text-[var(--text-muted)]'
+                                    }
+                                  >
+                                    {ready ? 'Ready' : 'Queued'}
+                                  </span>
+                                </div>
+                                <StudioStoryboardThumb
+                                  variant={item.variant}
+                                  className="aspect-[2/1] w-full"
+                                  showTimecode={false}
+                                />
                               </div>
-                              <StudioStoryboardThumb
-                                variant={item.variant}
-                                className="h-14 w-full"
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex min-w-0 flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
+                          <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                            <KeyRound className="size-3.5 text-[var(--accent-primary)]" />
+                            BYOK Vault
+                          </span>
+                          <span className="flex items-center gap-1 text-[var(--status-live)]">
+                            <ShieldCheck className="size-3.5" />
+                            AES-256-GCM
+                          </span>
+                        </div>
+
+                        <div className="space-y-2 font-mono text-xs">
+                          <div className="flex items-center justify-between gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
+                            <span className="tabular-nums text-[var(--text-primary)]">
+                              gsk_••••••••4a9f
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-xs font-semibold text-[var(--status-live)]">
+                              <Check className="size-3" />
+                              Tested
+                            </span>
+                          </div>
+
+                          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-[var(--text-secondary)]">
+                                Daily USD Cap
+                              </span>
+                              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                                $1.42 / $10.00
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+                              <div
+                                className="h-full origin-left bg-[var(--accent-fill-strong)] transition-transform duration-150"
+                                style={{
+                                  transform: `scaleX(${Math.max(0.14, 0.142 * streamRatio)})`,
+                                }}
                               />
                             </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-[10.5px]">
-                        <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                          <KeyRound className="size-3 text-[var(--accent-primary)]" />
-                          BYOK Vault
-                        </span>
-                        <span className="flex items-center gap-1 text-[var(--status-live)]">
-                          <ShieldCheck className="size-3" />
-                          Server-side encrypted
-                        </span>
-                      </div>
-
-                      <div className="space-y-2 font-mono text-[10.5px]">
-                        <div className="flex items-center justify-between gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
-                          <span className="tabular-nums text-[var(--text-primary)]">
-                            gsk_••••••••4a9f
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--status-live)]">
-                            <Check className="size-2.5" />
-                            Tested
-                          </span>
-                        </div>
-
-                        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2">
-                          <div className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="text-[var(--text-secondary)]">
-                              Daily USD Cap
-                            </span>
-                            <span className="tabular-nums font-semibold text-[var(--text-primary)]">
-                              $1.42 / $10.00
-                            </span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                            <div
-                              className="h-full bg-[var(--accent-fill-strong)] transition-[width] duration-150"
-                              style={{
-                                width: `${Math.max(14, Math.round(14.2 * streamRatio))}%`,
-                              }}
-                            />
                           </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              )}
+            </div>
           </div>
+
+          {/* 2.5s First-Visit Inactivity Takeover Cue (once per session, visible focus ring, hides on interaction) */}
+          {showTakeoverCue && !takeoverActive && (
+            <div className="mb-2 flex justify-center">
+              <button
+                type="button"
+                data-testid="takeover-cue"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleStageTakeover();
+                }}
+                className="loom-scene-enter inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-primary)] shadow-xs transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                <Sparkles className="size-3 text-[var(--accent-primary)]" />
+                <span>Click or press any key to take over</span>
+              </button>
+            </div>
+          )}
 
           {/* Pinned Bottom Composer Dock */}
           <div className="shrink-0 space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                markInteracted();
                 runTakeoverPrompt();
               }}
               className="flex flex-col gap-2 sm:flex-row sm:items-center"
@@ -1412,22 +1766,25 @@ function StageViewportContent() {
                   maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
                   value={displayedInputValue}
                   onFocus={() => {
+                    markInteracted();
                     if (!takeoverActive) triggerTakeover();
                   }}
                   onChange={(e) => {
+                    markInteracted();
                     if (!takeoverActive) triggerTakeover();
                     setCustomPrompt(e.target.value);
                   }}
                   placeholder="Click or type to take over the console..."
                   data-testid="stage-c-composer-input"
                   className={cn(
-                    'h-10 w-full min-w-0 overflow-hidden text-ellipsis rounded-lg border bg-[var(--bg-surface)] pr-7 pl-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none',
+                    'h-10 w-full min-w-0 overflow-hidden text-ellipsis rounded-lg border bg-[var(--bg-surface)] pr-7 pl-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-[border-color,box-shadow] focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]/25',
                     phase === 'focus' || phase === 'typing'
                       ? 'border-[var(--accent-primary)]'
                       : 'border-[var(--border-hairline)]'
                   )}
                 />
-                {(phase === 'focus' || phase === 'typing') &&
+                {inView &&
+                  (phase === 'focus' || phase === 'typing') &&
                   !takeoverActive &&
                   !reducedMotion && (
                     <span
@@ -1446,37 +1803,87 @@ function StageViewportContent() {
                 }
                 className={cn(
                   'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors',
-                  phase === 'routing' ||
+                  isSimulatingPulse ||
+                    phase === 'routing' ||
                     (ghostTarget === 'simulate' && ghostPressed)
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
                 )}
               >
-                <span>Simulate</span>
-                <CornerDownLeft className="size-3.5 text-[var(--accent-primary)]" />
+                {isSimulatingPulse ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin text-[var(--accent-primary)]" />
+                    <span>Routing…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Simulate</span>
+                    <CornerDownLeft className="size-3.5 text-[var(--accent-primary)]" />
+                  </>
+                )}
               </button>
             </form>
 
-            {/* One Quiet Footer Note + Secondary-Accent Launch Contract */}
+            {/* Footer: Honest Note + Resume Auto-Tour (on takeover) + Open in Live Console (bordered secondary -> filled vermilion after takeover) */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                Local preview — launch prefills the live console without sending.
+              <span className="font-mono text-xs text-[var(--text-muted)]">
+                Simulated demo — no network, no keys
               </span>
-              <Link
-                href={launchUrl}
-                onClick={(e) => e.stopPropagation()}
-                data-testid="open-in-live-console-link"
-                className="loom-btn loom-btn-secondary inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              >
-                <Terminal className="size-3.5 text-[var(--accent-text)]" />
-                <span>Open in Live Console</span>
-                <ArrowRight className="loom-btn-arrow size-3.5 text-[var(--accent-text)]" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {takeoverActive && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      resumeAutoTour();
+                    }}
+                    data-testid="resume-auto-tour"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  >
+                    <RotateCcw className="size-3 text-[var(--accent-text)]" />
+                    <span>Resume Auto-Tour</span>
+                  </button>
+                )}
+
+                <Link
+                  href={launchUrl}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    persistLaunchIntent();
+                  }}
+                  data-testid="open-in-live-console-link"
+                  data-variant={takeoverActive ? 'primary' : 'secondary'}
+                  className={cn(
+                    'loom-btn inline-flex min-h-[36px] items-center gap-1.5 border px-3 py-1 text-xs font-semibold transition-colors',
+                    takeoverActive
+                      ? 'border-transparent bg-[var(--accent-fill-strong)] text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]'
+                      : 'loom-btn-secondary border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]'
+                  )}
+                >
+                  <Terminal
+                    className={cn(
+                      'size-3.5',
+                      takeoverActive
+                        ? 'text-[var(--accent-ink)]'
+                        : 'text-[var(--accent-text)]'
+                    )}
+                  />
+                  <span>Open in Live Console</span>
+                  <ArrowRight
+                    className={cn(
+                      'loom-btn-arrow size-3.5',
+                      takeoverActive
+                        ? 'text-[var(--accent-ink)]'
+                        : 'text-[var(--accent-text)]'
+                    )}
+                  />
+                </Link>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Desktop Non-Touch Measured-Control Ghost Cursor (fades immediately to opacity 0 after pressing real control) */}
+        {/* Desktop Non-Touch Measured-Control Ghost Cursor */}
         {isDesktopPointer && !reducedMotion && (
           <div
             aria-hidden="true"
@@ -1502,24 +1909,43 @@ function StageViewportContent() {
 
 export function LiveConsolePreview() {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const runwayRef = useRef<HTMLDivElement | null>(null);
   const [nearViewport, setNearViewport] = useState(false);
+  const [inView, setInView] = useState(false);
 
+  // Hydrate early (800px rootMargin) while rendering pixel-identical static Scene 01 shell before hydration (CLS = 0)
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setNearViewport(true), 0);
+      const id = window.setTimeout(() => {
+        setNearViewport(true);
+        setInView(true);
+      }, 0);
       return () => window.clearTimeout(id);
     }
 
-    const observer = new IntersectionObserver(
+    const hydrateObserver = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
-        setNearViewport(Boolean(entry?.isIntersecting));
+        if (entries[0]?.isIntersecting) {
+          setNearViewport(true);
+        }
       },
       { rootMargin: '800px 0px 800px 0px', threshold: 0.01 }
     );
-    observer.observe(el);
-    return () => observer.disconnect();
+
+    const wakeObserver = new IntersectionObserver(
+      (entries) => {
+        setInView(Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0.15 }
+    );
+
+    hydrateObserver.observe(el);
+    wakeObserver.observe(el);
+    return () => {
+      hydrateObserver.disconnect();
+      wakeObserver.disconnect();
+    };
   }, []);
 
   return (
@@ -1544,21 +1970,30 @@ export function LiveConsolePreview() {
             >
               Test the console before signing in.
             </h2>
-            <p className="mt-3 max-w-[62ch] text-sm leading-[1.58] text-[var(--text-secondary)] sm:text-[15px]">
-              Cycle through Auto-Route, Parallel Compare, Living Canvas, and Media
-              Studio — or click anywhere inside to take over, type your own prompt,
-              and carry it directly into the live console.
+            <p className="mt-3 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+              Scroll or switch through Auto-Route, Parallel Compare, Living
+              Canvas, and Media Studio — or click inside to take over with your
+              own prompt and carry it straight into the live workspace.
             </p>
           </div>
         </div>
 
-        {nearViewport ? (
-          <DemoProvider active={nearViewport}>
-            <StageViewportContent />
-          </DemoProvider>
-        ) : (
-          <StaticScene01Poster />
-        )}
+        {/* Modest Desktop Sticky Runway (>= 1024px ONLY; single pinned showcase on page; never hijacks native scroll) */}
+        <div
+          ref={runwayRef}
+          data-testid="live-console-runway"
+          className="lg:min-h-[185vh]"
+        >
+          <div className="lg:sticky lg:top-20">
+            {nearViewport ? (
+              <DemoProvider active={inView} scrollSyncEnabled>
+                <StageViewportContent inView={inView} runwayRef={runwayRef} />
+              </DemoProvider>
+            ) : (
+              <StaticScene01Poster />
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );

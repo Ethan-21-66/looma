@@ -22,6 +22,14 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     // Verify ONLY ONE theme toggle exists on the page (top nav only)
     await expect(page.getByTestId('showcase-theme-toggle')).toHaveCount(1);
 
+    // Before takeover, "Open in Live Console" is a crisp secondary bordered action (never competes with final CTA)
+    const launchLink = page.getByTestId('open-in-live-console-link');
+    await expect(launchLink).toHaveAttribute('data-variant', 'secondary');
+    const routeHref = await launchLink.getAttribute('href');
+    expect(routeHref).toContain('mode=chat');
+    expect(routeHref).toContain('Kyoto');
+    expect(routeHref).toContain('from=showcase');
+
     // Switch to Parallel Model Compare scene tab -> Blind Mode MUST mask subheader model IDs
     await page.getByTestId('demo-scene-tab-compare').click();
     await expect(page.getByTestId('stage-c-subheader-title')).toContainText(
@@ -34,11 +42,13 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     // Trigger takeover by clicking/typing in the composer input inside the stage
     const stageInput = page.getByTestId('stage-c-composer-input');
     const customPrompt =
-      'Compare Gemini 4 Hydrogen vs GPT-OSS 120B on zero-downtime Postgres migrations';
+      'Compare two concise ways to explain recursion with a visual analogy and code';
     await stageInput.click();
     await expect(page.getByTestId('takeover-active-pill')).toBeVisible();
     await expect(page.getByTestId('resume-auto-tour')).toBeVisible();
     await expect(stage).toHaveAttribute('data-takeover', 'true');
+    // After takeover, "Open in Live Console" upgrades to filled vermilion primary
+    await expect(launchLink).toHaveAttribute('data-variant', 'primary');
 
     await stageInput.fill(customPrompt);
     await page.getByTestId('stage-c-run-demo').click();
@@ -68,7 +78,6 @@ test.describe('Stage C Showcase Interactive Stage & Launch-Intent Contract', () 
     await expect(stage).toContainText('openai/gpt-oss-120b');
 
     // Verify "Open in Live Console" encodes validated launch contract
-    const launchLink = page.getByTestId('open-in-live-console-link');
     const href = await launchLink.getAttribute('href');
     expect(href).toContain('/workspace?');
     expect(href).toContain('mode=compare');

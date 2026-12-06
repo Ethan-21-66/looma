@@ -150,5 +150,41 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(
       screen.getByTestId('control-privacy-confirmation')
     ).toHaveTextContent(/Zero-history active/i);
+
+    // Stage 5 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
+    const launchLink = screen.getByTestId('open-in-live-console-link');
+    expect(launchLink).toHaveAttribute('data-variant', 'secondary');
+    expect(launchLink.getAttribute('href')).toContain('mode=chat');
+    expect(launchLink.getAttribute('href')).toContain('Kyoto');
+    expect(launchLink.getAttribute('href')).toContain('from=showcase');
+
+    // Keyboard arrow navigation switches tablist scenes cleanly
+    const routeTab = screen.getByTestId('demo-scene-tab-route');
+    fireEvent.keyDown(routeTab, { key: 'ArrowRight' });
+    expect(screen.getByTestId('demo-scene-tab-compare')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(launchLink.getAttribute('href')).toContain('mode=compare');
+    expect(launchLink.getAttribute('href')).toContain('recursion');
+
+    fireEvent.click(screen.getByTestId('demo-scene-tab-canvas'));
+    expect(launchLink.getAttribute('href')).toContain('mode=canvas');
+    expect(launchLink.getAttribute('href')).toContain('weekly');
+
+    fireEvent.click(screen.getByTestId('demo-scene-tab-studio'));
+    expect(launchLink.getAttribute('href')).toContain('mode=studio');
+    expect(launchLink.getAttribute('href')).toContain('pavilion');
+
+    // Takeover upgrades Open in Live Console to primary filled vermilion and reveals Resume Auto-Tour
+    fireEvent.focus(screen.getByTestId('stage-c-composer-input'));
+    expect(launchLink).toHaveAttribute('data-variant', 'primary');
+    expect(screen.getByTestId('resume-auto-tour')).toBeInTheDocument();
+
+    // Local Sandbox badge exposes tooltip text on hover/focus
+    fireEvent.focus(screen.getByTestId('local-sandbox-badge'));
+    expect(screen.getByTestId('local-sandbox-tooltip')).toHaveTextContent(
+      'Zero network · No keys · Launch prefills only'
+    );
   });
 });
