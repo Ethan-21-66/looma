@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Compass } from 'lucide-react';
 import { ContinueChip } from '@/components/showcase/ContinueChip';
+import { LaunchWorkspaceButton } from '@/components/showcase/LaunchWorkspaceButton';
 import { LiveConsolePreview } from '@/components/showcase/LiveConsolePreview';
 import { ShowcaseHeader } from '@/components/showcase/ShowcaseHeader';
 import { ShowcaseHeroDemo } from '@/components/showcase/ShowcaseHeroDemo';
@@ -13,17 +14,22 @@ import {
 } from '@/components/showcase/ShowcaseSystemPrimitives';
 import { VerifiedProviderStrip } from '@/components/showcase/VerifiedProviderStrip';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
+import { WeaveTelemetryRail } from '@/components/showcase/WeaveTelemetryRail';
 
 export const metadata: Metadata = {
   title: 'Looma — Every model. One loom.',
   description:
-    'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+    'Route every prompt to the right frontier model with full side-by-side visibility, Living Canvas, Media Studio, and per-token control over your own keys.',
+  alternates: {
+    canonical: '/',
+  },
   openGraph: {
     type: 'website',
     siteName: 'Looma',
+    url: '/',
     title: 'Looma — Every model. One loom.',
     description:
-      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+      'Route every prompt to the right frontier model with full side-by-side visibility, Living Canvas, Media Studio, and per-token control over your own keys.',
     images: [
       {
         url: '/opengraph-image',
@@ -37,7 +43,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Looma — Every model. One loom.',
     description:
-      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+      'Route every prompt to the right frontier model with full side-by-side visibility, Living Canvas, Media Studio, and per-token control over your own keys.',
     images: ['/opengraph-image'],
   },
 };
@@ -59,6 +65,9 @@ export default function ShowcasePage() {
       {/* Single Shared-rAF Runtime for Once-Only Reveals & Fine-Pointer Primitives */}
       <ShowcaseInteractionRuntime />
 
+      {/* Fixed Right-Edge Weave Telemetry Rail (>= 1280px only) */}
+      <WeaveTelemetryRail />
+
       {/* Sticky Near-Opaque Showcase Header */}
       <ShowcaseHeader />
 
@@ -70,8 +79,9 @@ export default function ShowcasePage() {
       >
         {/* 01 · HERO (preview frame scaled & naturally cropped by 1440×900 fold, followed by Verified Provider Strip) */}
         <section
+          id="hero"
           aria-label="Hero"
-          className="mx-auto flex w-full max-w-[1160px] flex-col items-center px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20 sm:pb-24 lg:px-8 lg:pt-24"
+          className="mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20 sm:pb-24 lg:px-8 lg:pt-24"
         >
           <div
             data-readable="true"
@@ -104,16 +114,17 @@ export default function ShowcasePage() {
               side-by-side visibility and per-token control over your own keys.
             </p>
 
-            {/* ONE Primary CTA (magnetic <= 6px) + ONE Quiet Ghost Secondary CTA */}
+            {/* ONE Primary CTA (magnetic <= 6px + 540ms weave-tightening launch) + ONE Quiet Ghost Secondary CTA */}
             <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
-              <Link
+              <LaunchWorkspaceButton
                 href="/workspace"
-                data-magnetic="true"
+                magnetic
+                testId="hero-launch-workspace"
                 className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full max-w-[300px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto sm:max-w-none"
               >
                 <span>Launch Live Workspace</span>
                 <ArrowRight className="loom-btn-arrow size-4" />
-              </Link>
+              </LaunchWorkspaceButton>
 
               <Link
                 href="/workspace?tour=1"
@@ -143,38 +154,42 @@ export default function ShowcasePage() {
         {/* Stage C Interactive Live Console Preview / Quick Launch (07) */}
         <LiveConsolePreview />
 
-        {/* Closing CTA Band (aligned to shared 1160px container, generous vertical separation from Stage C) */}
+        {/* Closing CTA Band (larger architectural stage, clear one-line promise, Launch Live Workspace) */}
         <section
           aria-label="Launch workspace"
-          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8 lg:pb-24"
+          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-8 pb-20 sm:px-6 lg:px-8 lg:pt-12 lg:pb-28"
         >
           <div
             data-rim-card="true"
             data-loom-reveal="true"
-            className="loom-card-rim loom-reveal flex flex-col items-center justify-between gap-4 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-5 py-6 text-center sm:flex-row sm:px-6 sm:text-left"
+            data-testid="final-cta-band"
+            className="loom-card-rim loom-reveal flex flex-col items-center justify-between gap-6 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center sm:px-10 sm:py-12 lg:flex-row lg:text-left"
           >
-            <div>
+            <div className="max-w-2xl">
               <IndexLabelDecode
                 text="READY WHEN YOU ARE"
-                className="text-[10.5px]"
+                className="text-xs"
               />
-              <p className="mt-1 text-base font-semibold tracking-tight text-[var(--text-primary)]">
-                Open the full three-zone console.
-              </p>
+              <h2 className="mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
+                Route, compare, and build across every frontier model — with
+                your own keys.
+              </h2>
             </div>
-            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <Link
+            <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
+              <LaunchWorkspaceButton
                 href="/workspace"
-                className="loom-btn inline-flex min-h-[44px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
+                magnetic
+                testId="final-launch-workspace"
+                className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
               >
                 <span>Launch Live Workspace</span>
-                <ArrowRight className="loom-btn-arrow size-3.5" />
-              </Link>
+                <ArrowRight className="loom-btn-arrow size-4" />
+              </LaunchWorkspaceButton>
               <Link
                 href="/workspace?tour=1"
-                className="loom-btn loom-btn-secondary inline-flex min-h-[44px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[48px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)]"
               >
-                <Compass className="size-3.5 text-[var(--accent-primary)]" />
+                <Compass className="size-4 text-[var(--accent-primary)]" />
                 <span>5-Step Feature Tour</span>
               </Link>
             </div>
@@ -182,11 +197,21 @@ export default function ShowcasePage() {
         </section>
       </main>
 
-      {/* Minimal Architectural Hairline Footer (human-readable labels only, aligned to 1160px) */}
+      {/* Refined Architectural Hairline Footer (real routes only; theme toggle stays in top nav only) */}
       <footer className="relative z-10 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-        <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 py-4 font-mono text-[11px] text-[var(--text-muted)] sm:px-6 lg:px-8">
-          <span>LOOMA WORKSPACE · MULTI-MODEL CONSOLE</span>
-          <nav aria-label="Footer navigation" className="flex items-center gap-5">
+        <div className="mx-auto flex max-w-[1160px] flex-col items-center justify-between gap-4 px-4 py-6 font-mono text-xs text-[var(--text-muted)] sm:flex-row sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:justify-start">
+            <span className="font-semibold text-[var(--text-secondary)]">
+              LOOMA
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>© 2026 Looma. All rights reserved.</span>
+          </div>
+
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap items-center justify-center gap-5"
+          >
             <Link
               href="/workspace"
               className="rounded-sm transition-colors hover:text-[var(--text-primary)]"

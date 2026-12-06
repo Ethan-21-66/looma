@@ -59,7 +59,9 @@ export default function OpenGraphImage() {
             }}
           >
             <span>Every model.</span>
-            <span>One loom.</span>
+            <span>
+              One loom<span style={{ color: '#FF5630' }}>.</span>
+            </span>
           </div>
           <div
             style={{
@@ -69,8 +71,8 @@ export default function OpenGraphImage() {
               maxWidth: '860px',
             }}
           >
-            Route prompts across frontier models, benchmark side-by-side, and
-            shape live artifacts in a single workspace console.
+            Route every prompt to the right frontier model with full
+            side-by-side visibility and per-token control over your own keys.
           </div>
         </div>
 
