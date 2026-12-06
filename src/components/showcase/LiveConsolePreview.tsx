@@ -47,7 +47,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-const STAGE_HEIGHT_CLASS = 'h-[568px] sm:h-[548px] lg:h-[536px]';
+const STAGE_HEIGHT_CLASS = 'h-[584px] sm:h-[568px] lg:h-[568px]';
 const TAKEOVER_CUE_STORAGE_KEY = 'looma-stage-takeover-cue-seen';
 
 function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
@@ -1198,11 +1198,11 @@ function StageViewportContent({
 
         {/* Center Stage (Internally Scrollable) + Pinned Bottom Composer Dock */}
         <div className="flex h-full min-h-0 min-w-0 flex-col p-3.5 sm:p-5">
-          {/* Scene Subheader: Single-Row at 1024px+ (md:flex-nowrap) + Blind Mode Masked Header */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5 md:flex-nowrap">
+          {/* Scene Subheader: Clean single-row at 1024px+, graceful wrap on 390px (never collapses title) */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--border-hairline)] pb-2 md:flex-nowrap">
             <div
               data-testid="stage-c-subheader-title"
-              className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-mono text-xs text-[var(--text-secondary)]"
+              className="flex min-w-[180px] flex-1 items-center gap-2 overflow-hidden font-mono text-xs text-[var(--text-secondary)]"
             >
               {activeScene.id === 'route' && (
                 <Route className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
@@ -1220,7 +1220,7 @@ function StageViewportContent({
                 {subheaderTitle}
               </span>
               {subheaderModels && (
-                <span className="hidden truncate text-[var(--text-muted)] lg:inline">
+                <span className="hidden truncate text-[var(--text-muted)] xl:inline">
                   · {subheaderModels}
                 </span>
               )}

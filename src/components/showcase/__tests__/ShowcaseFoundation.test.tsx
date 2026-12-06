@@ -59,7 +59,7 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     });
   });
 
-  it('renders B.2 micro-fixes and Stage C Live Console Preview cleanly', () => {
+  it('renders B.2 micro-fixes and Stage C Live Console Preview cleanly', async () => {
     render(<ShowcasePage />);
 
     expect(
@@ -152,7 +152,7 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     ).toHaveTextContent(/Zero-history active/i);
 
     // Stage 5 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
-    const launchLink = screen.getByTestId('open-in-live-console-link');
+    const launchLink = await screen.findByTestId('open-in-live-console-link');
     expect(launchLink).toHaveAttribute('data-variant', 'secondary');
     expect(launchLink.getAttribute('href')).toContain('mode=chat');
     expect(launchLink.getAttribute('href')).toContain('Kyoto');
