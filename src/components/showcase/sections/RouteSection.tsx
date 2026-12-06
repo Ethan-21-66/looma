@@ -73,67 +73,104 @@ type FailoverPhase = 'nominal' | 'fault' | 'rerouted';
 
 export function RouteSection() {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const [hasEntered, setHasEntered] = useState(false);
   const [policyIdx, setPolicyIdx] = useState(0);
-  const [edgePulseKey, setEdgePulseKey] = useState(0);
+  const [runId, setRunId] = useState(0);
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(4);
   const [failoverPhase, setFailoverPhase] = useState<FailoverPhase>('nominal');
-  const timerRef = useRef<number | null>(null);
+  const stepTimersRef = useRef<number[]>([]);
+  const failoverTimerRef = useRef<number | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const activePolicy = POLICY_ROUTES[policyIdx] ?? POLICY_ROUTES[0];
 
-  // Trigger initial pipeline edge pulse only once section arrives in view
+  const clearStepTimers = useCallback(() => {
+    for (const id of stepTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    stepTimersRef.current = [];
+  }, []);
+
+  // Trigger guided 4-step walkthrough ONLY once Deck 02 arrives in view
   useEffect(() => {
     const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') return;
+    if (!el || typeof IntersectionObserver !== 'function') {
+      const id = window.setTimeout(() => setHasEntered(true), 0);
+      return () => window.clearTimeout(id);
+    }
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setEdgePulseKey((k) => k + 1);
+          setHasEntered(true);
           observer.disconnect();
         }
       },
-      { threshold: 0.45 }
+      { threshold: 0.32 }
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  const handleReplay = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+  // Strict causal sequence: 1) Prompt enters -> 2) Classifier tags intent -> 3) Policy gate selects model -> 4) Stream begins
+  useEffect(() => {
+    if (!hasEntered) return;
+    clearStepTimers();
+
+    if (isStaticMotionPreferred()) {
+      const id = window.setTimeout(() => setActiveStep(4), 0);
+      stepTimersRef.current = [id];
+      return clearStepTimers;
     }
-    setFailoverPhase('nominal');
-    setEdgePulseKey((k) => k + 1);
-  }, []);
+
+    const t0 = window.setTimeout(() => setActiveStep(1), 0);
+    const t1 = window.setTimeout(() => setActiveStep(2), 850);
+    const t2 = window.setTimeout(() => setActiveStep(3), 1750);
+    const t3 = window.setTimeout(() => setActiveStep(4), 2650);
+    stepTimersRef.current = [t0, t1, t2, t3];
+
+    return clearStepTimers;
+  }, [clearStepTimers, hasEntered, policyIdx, runId]);
 
   useEffect(() => {
     return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
+      clearStepTimers();
+      if (failoverTimerRef.current !== null) {
+        window.clearTimeout(failoverTimerRef.current);
       }
     };
+  }, [clearStepTimers]);
+
+  const handleReplay = useCallback(() => {
+    if (failoverTimerRef.current !== null) {
+      window.clearTimeout(failoverTimerRef.current);
+      failoverTimerRef.current = null;
+    }
+    setFailoverPhase('nominal');
+    setRunId((r) => r + 1);
   }, []);
 
   const selectPolicy = useCallback((idx: number) => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+    if (failoverTimerRef.current !== null) {
+      window.clearTimeout(failoverTimerRef.current);
+      failoverTimerRef.current = null;
     }
     setPolicyIdx(idx);
     setFailoverPhase('nominal');
-    setEdgePulseKey((k) => k + 1);
+    setRunId((r) => r + 1);
   }, []);
 
   const handleSimulateFailover = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+    if (failoverTimerRef.current !== null) {
+      window.clearTimeout(failoverTimerRef.current);
+      failoverTimerRef.current = null;
     }
+    clearStepTimers();
+    setActiveStep(4);
 
     if (failoverPhase === 'rerouted') {
       setFailoverPhase('nominal');
-      setEdgePulseKey((k) => k + 1);
+      setRunId((r) => r + 1);
       return;
     }
 
@@ -143,12 +180,11 @@ export function RouteSection() {
     }
 
     setFailoverPhase('fault');
-    timerRef.current = window.setTimeout(() => {
+    failoverTimerRef.current = window.setTimeout(() => {
       setFailoverPhase('rerouted');
-      setEdgePulseKey((k) => k + 1);
-      timerRef.current = null;
+      failoverTimerRef.current = null;
     }, 600);
-  }, [failoverPhase]);
+  }, [clearStepTimers, failoverPhase]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === 'ArrowRight') {
@@ -173,33 +209,48 @@ export function RouteSection() {
     }
   };
 
+  const stepCaption =
+    failoverPhase === 'fault'
+      ? `Fault injected · HTTP 429 received before first token — switching thread to ${activePolicy.fallbackModel}…`
+      : failoverPhase === 'rerouted'
+        ? `Recovered in 600ms · Stream resumed on ${activePolicy.fallbackModel} without dropping context.`
+        : activeStep === 1
+          ? 'Step 1 of 4 · Prompt enters the router — inspecting task complexity and latency budget.'
+          : activeStep === 2
+            ? `Step 2 of 4 · Classifier (gemini-3.5-flash-lite) tags intent as "${activePolicy.intent}" inside a 2.5s cap.`
+            : activeStep === 3
+              ? `Step 3 of 4 · ${activePolicy.label} policy picks ${activePolicy.primaryModel} (${activePolicy.gateNote.toLowerCase()}) and arms ${activePolicy.fallbackModel}.`
+              : `Step 4 of 4 · Streaming from ${activePolicy.primaryModel} (${activePolicy.latencyMs}ms TTFT) with pre-first-token failover armed.`;
+
   return (
-    <>
-      <LoomDivider />
-      <section
-        ref={sectionRef}
-        id="route"
-        data-choreo-section="true"
-        aria-labelledby="section-route-heading"
-        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
+    <section
+      ref={sectionRef}
+      id="route"
+      data-deck-section="true"
+      aria-labelledby="section-route-heading"
+      className="relative z-[11] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+    >
+      <div
+        data-deck-stage="true"
+        className="loom-deck-stage loom-deck-sticky"
       >
+        <LoomDivider className="mb-10" />
+
         {/* Split Header Above Wide Horizontal Pipeline Rail */}
         <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
           <div data-readable="true">
             <IndexLabelDecode text="02 · ROUTE" />
             <h2
               id="section-route-heading"
-              className="loom-line-mask mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-choreo-headline">
-                Every prompt finds its fastest, smartest path.
-              </span>
+              Every prompt finds its fastest, smartest path.
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Looma&apos;s orchestrator classifies intent inside a 2.5s timeout
             with deterministic heuristic fallback, applies your Balanced,
@@ -212,14 +263,10 @@ export function RouteSection() {
         <div
           data-weave-anchor="route"
           data-rim-card="true"
-          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          <div className="loom-parallax-inner">
-            {/* Control Bar: Policy Tabs + Simulate Failover Button */}
-            <div
-              style={{ ['--choreo-i' as string]: 0 }}
-              className="loom-choreo-item flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between"
-            >
+          {/* Control Bar: Policy Tabs + Replay + Simulate Failover */}
+          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
             <div
               role="tablist"
               aria-label="Orchestrator routing policies"
@@ -253,18 +300,16 @@ export function RouteSection() {
               })}
             </div>
 
-            <div
-              style={{ ['--choreo-i' as string]: 5 }}
-              className="loom-choreo-item flex items-center gap-2"
-            >
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleReplay}
                 aria-label="Replay route pipeline animation"
                 data-testid="route-replay-btn"
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="size-3.5" />
+                <span>Replay</span>
               </button>
               <button
                 type="button"
@@ -298,29 +343,39 @@ export function RouteSection() {
             </div>
           </div>
 
-          {/* Horizontal Pipeline Rail: SVG stroke-dashoffset rail + 4 staggered nodes */}
-          <div className="relative mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
-            <svg
+          {/* Concrete 1-Line Guided Step Explanation Caption */}
+          <div
+            data-testid="route-step-caption"
+            data-active-step={activeStep}
+            aria-live="polite"
+            className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono text-xs text-[var(--text-primary)]"
+          >
+            <span
               aria-hidden="true"
-              viewBox="0 0 1000 4"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute top-1/2 left-4 right-4 z-0 hidden h-1 -translate-y-1/2 lg:block"
-            >
-              <line
-                x1="0"
-                y1="2"
-                x2="1000"
-                y2="2"
-                stroke="var(--accent-primary)"
-                strokeOpacity="0.4"
-                strokeWidth="1.25"
-                className="loom-route-rail-path"
-              />
-            </svg>
+              className={cn(
+                'size-1.5 shrink-0 rounded-full',
+                failoverPhase === 'fault'
+                  ? 'bg-[var(--accent-primary)]'
+                  : activeStep === 4
+                    ? 'bg-[var(--status-live)]'
+                    : 'bg-[var(--accent-primary)]'
+              )}
+            />
+            <span>{stepCaption}</span>
+          </div>
+
+          {/* Horizontal 4-Step Causal Pipeline Rail */}
+          <div className="relative mt-4 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
             {/* Node 1: Prompt */}
             <div
-              style={{ ['--choreo-i' as string]: 1 }}
-              className="loom-choreo-item min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              data-testid="route-node-1"
+              data-step-active={activeStep === 1 ? 'true' : 'false'}
+              className={cn(
+                'min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-colors duration-200',
+                activeStep === 1
+                  ? 'border-[var(--accent-primary)]'
+                  : 'border-[var(--border-hairline)]'
+              )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>01 · Prompt</span>
@@ -330,25 +385,37 @@ export function RouteSection() {
                 &ldquo;Design a resilient multi-tenant SSE stream.&rdquo;
               </p>
               <div className="mt-1.5 font-mono text-xs text-[var(--text-muted)]">
-                Intent: {activePolicy.intent}
+                {activeStep >= 2
+                  ? `Intent: ${activePolicy.intent}`
+                  : 'Inspecting prompt…'}
               </div>
             </div>
 
-            {/* Hairline Connector 1 */}
+            {/* Hairline Connector 1 (1 -> 2) */}
             <div
               aria-hidden="true"
               className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
             >
-              <span
-                key={`e1-${edgePulseKey}`}
-                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-              />
+              {activeStep >= 2 && (
+                <span
+                  key={`e1-${runId}-${policyIdx}`}
+                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+                />
+              )}
             </div>
 
             {/* Node 2: Classifier */}
             <div
-              style={{ ['--choreo-i' as string]: 2 }}
-              className="loom-choreo-item min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              data-testid="route-node-2"
+              data-step-active={activeStep === 2 ? 'true' : 'false'}
+              className={cn(
+                'min-w-0 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                activeStep === 2
+                  ? 'border-[var(--accent-primary)] opacity-100'
+                  : activeStep > 2
+                    ? 'border-[var(--border-hairline)] opacity-100'
+                    : 'border-[var(--border-hairline)] opacity-55'
+              )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>02 · Classifier</span>
@@ -361,26 +428,37 @@ export function RouteSection() {
                 gemini-3.5-flash-lite
               </div>
               <div className="mt-1.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                2.5s cap · heuristic fallback
+                {activeStep >= 2
+                  ? `Tagged: ${activePolicy.intent}`
+                  : 'Waiting for prompt…'}
               </div>
             </div>
 
-            {/* Hairline Connector 2 */}
+            {/* Hairline Connector 2 (2 -> 3) */}
             <div
               aria-hidden="true"
               className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
             >
-              <span
-                key={`e2-${edgePulseKey}`}
-                style={{ animationDelay: '90ms' }}
-                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-              />
+              {activeStep >= 3 && (
+                <span
+                  key={`e2-${runId}-${policyIdx}`}
+                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+                />
+              )}
             </div>
 
             {/* Node 3: Policy Gate */}
             <div
-              style={{ ['--choreo-i' as string]: 3 }}
-              className="loom-choreo-item rounded-[var(--radius-control)] border border-[var(--accent-primary)] bg-[var(--bg-canvas)] p-3.5"
+              data-testid="route-node-3"
+              data-step-active={activeStep === 3 ? 'true' : 'false'}
+              className={cn(
+                'rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                activeStep === 3
+                  ? 'border-[var(--accent-primary)] opacity-100'
+                  : activeStep > 3
+                    ? 'border-[var(--border-hairline)] opacity-100'
+                    : 'border-[var(--border-hairline)] opacity-55'
+              )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>03 · Policy Gate</span>
@@ -399,25 +477,32 @@ export function RouteSection() {
               </div>
             </div>
 
-            {/* Hairline Connector 3 */}
+            {/* Hairline Connector 3 (3 -> 4) */}
             <div
               aria-hidden="true"
               className="hidden h-px w-full bg-[var(--border-hairline)] lg:relative lg:block"
             >
-              <span
-                key={`e3-${edgePulseKey}`}
-                style={{ animationDelay: '180ms' }}
-                className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
-              />
+              {activeStep >= 4 && (
+                <span
+                  key={`e3-${runId}-${policyIdx}-${failoverPhase}`}
+                  className="loom-edge-pulse absolute inset-0 block bg-[var(--accent-primary)]"
+                />
+              )}
             </div>
 
-            {/* Node 4: Active Model + Automatic Failover Stack */}
+            {/* Node 4: Execution Target + Failover Stack */}
             <div
-              style={{ ['--choreo-i' as string]: 4 }}
-              className="loom-choreo-item min-w-0 space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              data-testid="route-node-4"
+              data-step-active={activeStep === 4 ? 'true' : 'false'}
+              className={cn(
+                'min-w-0 space-y-2 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3.5 transition-all duration-200',
+                activeStep === 4
+                  ? 'border-[var(--border-strong)] opacity-100'
+                  : 'border-[var(--border-hairline)] opacity-55'
+              )}
             >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
-                <span>04 · Execution Target</span>
+                <span>04 · Stream Target</span>
                 <Route className="size-3.5 text-[var(--accent-primary)]" />
               </div>
 
@@ -426,9 +511,11 @@ export function RouteSection() {
                 data-testid="route-primary-node"
                 className={cn(
                   'flex items-center justify-between gap-2 rounded border px-2.5 py-2 font-mono text-xs transition-colors',
-                  failoverPhase === 'nominal'
+                  activeStep === 4 && failoverPhase === 'nominal'
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-muted)] line-through'
+                    : failoverPhase !== 'nominal'
+                      ? 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-muted)] line-through'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 )}
               >
                 <span
@@ -440,16 +527,20 @@ export function RouteSection() {
                 <span
                   className={cn(
                     'shrink-0 whitespace-nowrap font-semibold no-underline',
-                    failoverPhase === 'nominal'
-                      ? 'text-[var(--status-live)]'
-                      : 'text-[var(--accent-text)]'
+                    activeStep < 4
+                      ? 'text-[var(--text-muted)]'
+                      : failoverPhase === 'nominal'
+                        ? 'text-[var(--status-live)]'
+                        : 'text-[var(--accent-text)]'
                   )}
                 >
-                  {failoverPhase === 'nominal'
-                    ? 'Active'
-                    : failoverPhase === 'fault'
-                      ? '429 Fault'
-                      : 'Bypassed'}
+                  {activeStep < 4
+                    ? 'Pending'
+                    : failoverPhase === 'nominal'
+                      ? 'Streaming'
+                      : failoverPhase === 'fault'
+                        ? '429 Fault'
+                        : 'Bypassed'}
                 </span>
               </div>
 
@@ -493,25 +584,17 @@ export function RouteSection() {
             </div>
           </div>
 
-          {/* Footer: Status readout + ONE honest simulated note */}
-          <div
-            style={{ ['--choreo-i' as string]: 5 }}
-            className="loom-choreo-item mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
-          >
+          {/* Footer: Honest simulated note */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs">
             <span className="text-[var(--text-secondary)]">
-              {failoverPhase === 'fault'
-                ? 'Detected pre-first-token 429 — promoting fallback chain…'
-                : failoverPhase === 'rerouted'
-                  ? `Rerouted to ${activePolicy.fallbackModel} in 600ms with zero dropped context.`
-                  : 'Auto-failover armed for HTTP 429, 402, 5xx, or 12s pre-first-token timeout.'}
+              2.5s classifier cap · heuristic fallback · pre-token retry guard
             </span>
             <span className="text-[var(--text-muted)]">
               Simulated demo — no network, no keys
             </span>
           </div>
-          </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

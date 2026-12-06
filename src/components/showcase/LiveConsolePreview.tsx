@@ -1988,65 +1988,48 @@ export function LiveConsolePreview() {
   }, []);
 
   return (
-    <div className="relative z-10 mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8">
-      <LoomDivider />
+    <div className="relative z-[16] mx-auto w-full max-w-[1160px] px-4 sm:px-6 lg:px-8">
       <section
         ref={sectionRef}
         id="live-console-preview"
+        data-deck-section="true"
         aria-labelledby="section-console-preview-heading"
-        className="loom-rhythm-wide scroll-mt-20"
+        className="scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
       >
-        {/* Modest Desktop Sticky Runway (>= 1024px ONLY; header + stage fit cleanly within <= 760px on 1440x900 with zero top clipping or CTA collision) */}
         <div
           ref={runwayRef}
-          data-testid="live-console-runway"
-          className="relative lg:min-h-[155vh]"
+          data-deck-stage="true"
+          data-testid="live-console-sticky-frame"
+          className="loom-deck-stage loom-deck-sticky"
         >
-          {/* Short top fade scrim under sticky nav so unpinned stage dissolves softly instead of hard-clipping */}
-          <div
-            aria-hidden="true"
-            data-testid="live-console-pin-fade"
-            className="pointer-events-none sticky top-16 z-20 -mx-1 -mb-6 hidden h-6 lg:block"
-            style={{
-              background:
-                'linear-gradient(to bottom, var(--bg-canvas) 0%, color-mix(in srgb, var(--bg-canvas) 82%, transparent) 44%, transparent 100%)',
-            }}
-          />
-          <div
-            data-testid="live-console-sticky-frame"
-            className="relative z-10 lg:sticky lg:top-[80px] lg:max-h-[760px]"
-          >
-            <div
-              data-loom-reveal="true"
-              className="loom-reveal mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end lg:gap-8"
-            >
-              <div data-readable="true">
-                <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
-                <h2
-                  id="section-console-preview-heading"
-                  className="mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
-                >
-                  Test the console before signing in.
-                </h2>
-              </div>
-              <p
-                data-readable="true"
-                className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
-              >
-                Scroll or switch through Auto-Route, Parallel Compare, Living
-                Canvas, and Media Studio — or click inside to take over with
-                your own prompt.
-              </p>
-            </div>
+          <LoomDivider className="mb-10" />
 
-            {nearViewport ? (
-              <DemoProvider active={inView} scrollSyncEnabled>
-                <StageViewportContent inView={inView} runwayRef={runwayRef} />
-              </DemoProvider>
-            ) : (
-              <StaticScene01Poster />
-            )}
+          <div className="mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end lg:gap-8">
+            <div data-readable="true">
+              <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
+              <h2
+                id="section-console-preview-heading"
+                className="mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
+              >
+                Test the console before signing in.
+              </h2>
+            </div>
+            <p
+              data-readable="true"
+              className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
+            >
+              Switch through Auto-Route, Parallel Compare, Living Canvas, and
+              Media Studio — or click inside to take over with your own prompt.
+            </p>
           </div>
+
+          {nearViewport ? (
+            <DemoProvider active={inView} scrollSyncEnabled={false}>
+              <StageViewportContent inView={inView} runwayRef={runwayRef} />
+            </DemoProvider>
+          ) : (
+            <StaticScene01Poster />
+          )}
         </div>
       </section>
     </div>

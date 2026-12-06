@@ -146,33 +146,44 @@ export function StudioSection() {
     }, 1800);
   };
 
+  const studioCaption =
+    progress < 0.42
+      ? 'Frame 01 generating (Text to Image) — Frames 02 & 03 queued idempotently.'
+      : progress < 0.74
+        ? 'Frame 01 ready · Frame 02 generating (Image to Video) with reusable camera preset.'
+        : progress < 0.98
+          ? 'Frames 01–02 ready · Frame 03 generating (Camera Dolly) for thread handoff.'
+          : 'All 3 storyboard frames ready — send directly to Chat or open inside Living Canvas.';
+
   return (
-    <>
-      <LoomDivider />
-      <section
-        ref={sectionRef}
-        id="studio"
-        data-choreo-section="true"
-        aria-labelledby="section-studio-heading"
-        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
+    <section
+      ref={sectionRef}
+      id="studio"
+      data-deck-section="true"
+      aria-labelledby="section-studio-heading"
+      className="relative z-[14] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+    >
+      <div
+        data-deck-stage="true"
+        className="loom-deck-stage loom-deck-sticky"
       >
+        <LoomDivider className="mb-10" />
+
         {/* Split Header Above Full-Width Architectural Filmstrip */}
         <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12">
           <div data-readable="true">
             <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
-              className="loom-line-mask mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-choreo-headline">
-                Async image and video generation, wired straight into your thread.
-              </span>
+              Async image and video generation, wired straight into your thread.
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
             (kling-v1.6) with idempotent submissions, reusable settings,
@@ -184,14 +195,10 @@ export function StudioSection() {
         <div
           data-weave-anchor="studio"
           data-rim-card="true"
-          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          <div className="loom-parallax-inner">
-            {/* Filmstrip Header */}
-            <div
-              style={{ ['--choreo-i' as string]: 0 }}
-              className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5"
-            >
+          {/* Filmstrip Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
             <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               <Video className="size-4 text-[var(--accent-primary)]" />
               <span>Kling AI Filmstrip · kling-v1.6</span>
@@ -204,6 +211,7 @@ export function StudioSection() {
               <button
                 type="button"
                 onClick={() => setRunId((r) => r + 1)}
+                data-testid="studio-replay-btn"
                 className="inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="size-3.5" />
@@ -212,10 +220,18 @@ export function StudioSection() {
             </div>
           </div>
 
-          {/* Top Film-Strip Perforation Ticks (shift horizontally like celluloid on entry) */}
+          {/* 1-Line Guided Queue Status Caption */}
+          <p
+            data-testid="studio-caption"
+            className="mt-3 font-mono text-xs text-[var(--text-secondary)]"
+          >
+            {studioCaption}
+          </p>
+
+          {/* Top Film-Strip Perforation Ticks */}
           <div
             aria-hidden="true"
-            className="loom-studio-perfs mt-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="mt-3 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span
@@ -225,9 +241,9 @@ export function StudioSection() {
             ))}
           </div>
 
-          {/* 3 Blueprint Storyboard Frames (advance horizontally like celluloid) */}
+          {/* 3 Blueprint Storyboard Frames (Queued -> Generating + scanline -> Ready) */}
           <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-            {FRAMES.map((item, idx) => {
+            {FRAMES.map((item) => {
               const rawLocal =
                 (progress - item.startAt) /
                 Math.max(0.01, item.endAt - item.startAt);
@@ -245,8 +261,12 @@ export function StudioSection() {
                   key={item.id}
                   data-testid={`studio-${item.id}`}
                   data-status={status.toLowerCase()}
-                  style={{ ['--choreo-i' as string]: idx }}
-                  className="loom-studio-film-frame flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                  className={cn(
+                    'flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-3 transition-colors duration-200',
+                    status === 'Generating'
+                      ? 'border-[var(--accent-primary)]'
+                      : 'border-[var(--border-hairline)]'
+                  )}
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="font-semibold text-[var(--text-primary)]">
@@ -266,18 +286,26 @@ export function StudioSection() {
                     </span>
                   </div>
 
-                  <StudioStoryboardThumb
-                    variant={item.variant}
-                    className="aspect-[2/1] w-full"
-                    showTimecode
-                  />
+                  <div className="relative overflow-hidden rounded-[6px]">
+                    <StudioStoryboardThumb
+                      variant={item.variant}
+                      className="aspect-[2/1] w-full"
+                      showTimecode
+                    />
+                    {status === 'Generating' && (
+                      <span
+                        aria-hidden="true"
+                        className="loom-studio-scanline pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-[var(--accent-primary)]"
+                      />
+                    )}
+                  </div>
 
                   <div className="flex items-center justify-between font-mono text-xs text-[var(--text-muted)]">
                     <span>{item.mode}</span>
                     <span className="tabular-nums">{fillPct}%</span>
                   </div>
 
-                  {/* Thin Progress-Bar Shimmer ONLY while Generating (never whole-card) */}
+                  {/* Thin Progress-Bar Shimmer ONLY while Generating */}
                   <div className="relative h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
                     <div
                       className={cn(
@@ -303,7 +331,7 @@ export function StudioSection() {
           {/* Bottom Film-Strip Perforation Ticks */}
           <div
             aria-hidden="true"
-            className="loom-studio-perfs mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
           >
             {Array.from({ length: 24 }).map((_, i) => (
               <span
@@ -399,9 +427,8 @@ export function StudioSection() {
               Simulated demo — no network, no keys
             </span>
           </div>
-          </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

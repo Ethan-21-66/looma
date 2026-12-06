@@ -96,18 +96,18 @@ export function ControlSection() {
     const initId = window.setTimeout(() => {
       if (!cancelled) {
         setCapProgress(0);
-        setVaultPhase('veiled');
+        setVaultPhase('testing');
       }
     }, 0);
 
     const vaultId = window.setTimeout(() => {
       if (!cancelled) setVaultPhase('tested');
-    }, 420);
+    }, 520);
 
     let unsub: (() => void) | null = null;
     unsub = subscribeRaf((now) => {
       if (cancelled) return;
-      const ratio = Math.min(1, (now - start) / 760);
+      const ratio = Math.min(1, (now - start) / 920);
       const eased = 1 - Math.pow(1 - ratio, 3);
       setCapProgress(eased);
       if (ratio >= 1) {
@@ -150,34 +150,36 @@ export function ControlSection() {
   const monthlyRatio = Math.max(0.02, 0.191 * capProgress);
 
   return (
-    <>
-      <LoomDivider />
-      <section
-        ref={sectionRef}
-        id="control"
-        data-choreo-section="true"
-        aria-labelledby="section-control-heading"
-        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
+    <section
+      ref={sectionRef}
+      id="control"
+      data-deck-section="true"
+      aria-labelledby="section-control-heading"
+      className="relative z-[15] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+    >
+      <div
+        data-deck-stage="true"
+        className="loom-deck-stage loom-deck-sticky"
       >
+        <LoomDivider className="mb-10" />
+
         {/* Split Header Above 3-Column Hairline Ledger */}
         <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
           <div data-readable="true">
             <IndexLabelDecode text="06 · CONTROL" />
             <h2
               id="section-control-heading"
-              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-choreo-headline">
-                Your keys.
-                <br className="hidden lg:inline" /> Your budget.
-                <br className="hidden lg:inline" /> Your history.
-              </span>
+              Your keys.
+              <br className="hidden lg:inline" /> Your budget.
+              <br className="hidden lg:inline" /> Your history.
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
             Encrypt BYOK provider keys server-side with AES-256-GCM, enforce
             daily and monthly USD spend caps before streaming, toggle
@@ -190,24 +192,11 @@ export function ControlSection() {
         <div
           data-weave-anchor="control"
           data-rim-card="true"
-          className="loom-card-rim loom-choreo-card mt-8 overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+          className="loom-card-rim mt-8 overflow-visible border border-[var(--border-strong)] bg-[var(--bg-surface)]"
         >
-          <div className="loom-parallax-inner">
-            <div className="relative grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-y-0">
-              {/* Drawing 1px vertical column hairlines on desktop */}
-              <span
-                aria-hidden="true"
-                className="loom-control-hairline pointer-events-none absolute top-0 bottom-0 left-1/3 hidden w-px bg-[var(--border-hairline)] lg:block"
-              />
-              <span
-                aria-hidden="true"
-                className="loom-control-hairline pointer-events-none absolute top-0 bottom-0 left-2/3 hidden w-px bg-[var(--border-hairline)] lg:block"
-              />
-              {/* Column 1: AES-256-GCM Vault */}
-              <div
-                style={{ ['--choreo-i' as string]: 0 }}
-                className="loom-control-col flex min-w-0 flex-col justify-between p-5"
-              >
+          <div className="relative grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+            {/* Column 1: AES-256-GCM Vault */}
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -272,10 +261,7 @@ export function ControlSection() {
             </div>
 
             {/* Column 2: Daily & Monthly Spend Caps */}
-            <div
-              style={{ ['--choreo-i' as string]: 1 }}
-              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
-            >
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -297,6 +283,17 @@ export function ControlSection() {
                   onMouseEnter={() => setCapTooltipOpen(true)}
                   onMouseLeave={() => setCapTooltipOpen(false)}
                 >
+                  {capTooltipOpen && (
+                    <div
+                      role="tooltip"
+                      data-testid="control-cap-tooltip"
+                      className="pointer-events-none absolute right-0 bottom-full left-0 z-20 mb-2 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)] shadow-md"
+                    >
+                      Blocks over-cap requests pre-stream with HTTP 429
+                      QUOTA_EXCEEDED.
+                    </div>
+                  )}
+
                   <div>
                     <div className="flex items-center justify-between font-mono text-xs">
                       <span className="text-[var(--text-secondary)]">
@@ -333,17 +330,6 @@ export function ControlSection() {
                       />
                     </div>
                   </div>
-
-                  {capTooltipOpen && (
-                    <div
-                      role="tooltip"
-                      data-testid="control-cap-tooltip"
-                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]"
-                    >
-                      Blocks over-cap requests pre-stream with HTTP 429
-                      QUOTA_EXCEEDED.
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -353,6 +339,7 @@ export function ControlSection() {
                   onClick={() => setCapTooltipOpen((o) => !o)}
                   onFocus={() => setCapTooltipOpen(true)}
                   onBlur={() => setCapTooltipOpen(false)}
+                  data-testid="control-inspect-429"
                   className="font-mono text-xs text-[var(--accent-text)] underline-offset-2 hover:underline"
                 >
                   Inspect 429 quota guard
@@ -361,10 +348,7 @@ export function ControlSection() {
             </div>
 
             {/* Column 3: Privacy Mode Tactile Toggle */}
-            <div
-              style={{ ['--choreo-i' as string]: 2 }}
-              className="loom-control-col flex min-w-0 flex-col justify-between p-5"
-            >
+            <div className="flex min-w-0 flex-col justify-between p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -448,11 +432,8 @@ export function ControlSection() {
             </div>
           </div>
 
-          {/* Ledger Footer with subtle Replay + ONE honest simulated note */}
-          <div
-            style={{ ['--choreo-i' as string]: 3 }}
-            className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 font-mono text-xs text-[var(--text-muted)]"
-          >
+          {/* Ledger Footer with Replay + ONE honest simulated note */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-[inherit] border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 font-mono text-xs text-[var(--text-muted)]">
             <div className="flex items-center gap-2.5">
               <span>Per-token &amp; cached usage · Strict Postgres RLS</span>
               <button
@@ -460,16 +441,16 @@ export function ControlSection() {
                 onClick={() => setRunId((r) => r + 1)}
                 aria-label="Replay control spend caps and vault animation"
                 data-testid="control-replay-btn"
-                className="inline-flex size-7 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               >
                 <RotateCcw className="size-3" />
+                <span>Replay</span>
               </button>
             </div>
             <span>Simulated demo — no network, no keys</span>
           </div>
-          </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

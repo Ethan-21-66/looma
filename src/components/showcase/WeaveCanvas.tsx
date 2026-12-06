@@ -32,7 +32,6 @@ const MIN_POINTS = 96;
 const MIN_THREAD_SCALE = 0.65;
 const POINTER_RADIUS_PX = 180;
 const POINTER_MAX_BOW_PX = 15; // ~14–16px smooth Gaussian bow
-const RIGHT_RAIL_CLEARANCE_PX = 36; // Keep rightmost 36px spotless behind Telemetry Rail (>=1280px)
 const RECT_MEASURE_THROTTLE_MS = 48;
 const WATCHDOG_BOOT_GRACE_MS = 1600;
 const WATCHDOG_FRAME_BUDGET_MS = 20;
@@ -436,8 +435,8 @@ export function WeaveCanvas() {
         nextReadables.push({
           cx: r.left + r.width * 0.5,
           cy: r.top + r.height * 0.5,
-          rx: Math.max(96, r.width * 0.68 + 40),
-          ry: Math.max(54, r.height * 0.78 + 30),
+          rx: Math.max(140, r.width * 0.78 + 70),
+          ry: Math.max(76, r.height * 0.96 + 48),
         });
         if (nextReadables.length >= READABLE_MAX) break;
       }
@@ -547,15 +546,8 @@ export function WeaveCanvas() {
         }
       }
 
-      // First-deck smooth downward draw-in (160–680ms after mount; immediate 1.0 under reduced-motion or after scroll)
-      let drawDownRatio = 1;
-      if (!staticComposed && window.scrollY < 40) {
-        const sinceMountMs = nowMs - mountTimeMs;
-        if (sinceMountMs < 680) {
-          const rawDraw = clamp((sinceMountMs - 160) / 520, 0, 1);
-          drawDownRatio = 1 - Math.pow(1 - rawDraw, 3);
-        }
-      }
+      // Render full silk threads immediately on frame 0 (00:00 clean first paint, zero delayed draw-in flash)
+      const drawDownRatio = 1;
 
       let tightenVal = 0;
       if (!staticComposed && tightenStartMs >= 0) {
@@ -570,9 +562,8 @@ export function WeaveCanvas() {
       const nPts = pointCount;
       const isDark = isDarkRef.current;
 
-      // Reserve rightmost 36px gutter behind fixed Telemetry Rail (>= 1280px)
-      const rightRailActive = w >= 1280;
-      const maxX = rightRailActive ? w - (RIGHT_RAIL_CLEARANCE_PX + 6) : w - 8;
+      // Symmetric full-width framing across both left and right edges (right rail removed)
+      const maxX = w - 8;
 
       const wRoute = smoothAnchorWeights[0];
       const wCompare = smoothAnchorWeights[1];
@@ -589,9 +580,9 @@ export function WeaveCanvas() {
 
       const baseRgb = isDark ? '232, 228, 218' : '38, 34, 30';
       const accentRgb = isDark ? '255, 86, 48' : '212, 58, 26';
-      const baseAlphaInner = isDark ? 0.16 : 0.18;
-      const baseAlphaEdge = isDark ? 0.30 : 0.34;
-      const accentBaseAlpha = isDark ? 0.38 : 0.44;
+      const baseAlphaInner = isDark ? 0.11 : 0.12;
+      const baseAlphaEdge = isDark ? 0.28 : 0.30;
+      const accentBaseAlpha = isDark ? 0.36 : 0.42;
 
       const activeThreads = getActiveThreadList();
       const yPad = 14;
@@ -869,8 +860,7 @@ export function WeaveCanvas() {
             }
           }
 
-          // Strictly keep weave threads clear of rightmost 36px Telemetry Rail gutter on >= 1280px
-          if (rightRailActive && xPx > maxX) {
+          if (xPx > maxX) {
             xPx = maxX;
           }
 
@@ -983,20 +973,20 @@ export function WeaveCanvas() {
         traceSmoothSpline(ctx, xs, ys, nPts, drawDownRatio);
       }
 
-      // 1. Soft feathered radial center legibility mask (NO hard rectangular cutout box!)
+      // 1. Wide, soft feathered radial center legibility mask (<= 5–6% alpha behind center copy, crisp margins)
       ctx.save();
       ctx.globalCompositeOperation = 'destination-out';
       const cx = w * 0.5;
       const cy = h * 0.48;
-      const rx = Math.max(220, w * 0.44);
-      const ry = Math.max(220, h * 0.54);
+      const rx = Math.max(280, w * 0.47);
+      const ry = Math.max(280, h * 0.60);
       ctx.translate(cx, cy);
       ctx.scale(1, ry / rx);
       const maskGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-      maskGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.72)');
-      maskGrad.addColorStop(0.38, 'rgba(0, 0, 0, 0.56)');
-      maskGrad.addColorStop(0.68, 'rgba(0, 0, 0, 0.22)');
-      maskGrad.addColorStop(0.88, 'rgba(0, 0, 0, 0.05)');
+      maskGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.86)');
+      maskGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0.72)');
+      maskGrad.addColorStop(0.74, 'rgba(0, 0, 0, 0.30)');
+      maskGrad.addColorStop(0.92, 'rgba(0, 0, 0, 0.08)');
       maskGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = maskGrad;
       ctx.beginPath();
@@ -1004,7 +994,7 @@ export function WeaveCanvas() {
       ctx.fill();
       ctx.restore();
 
-      // 2. Soft elliptical [data-readable] attenuation (keeps right-aligned copy in 06 Control & 07 Preview <= 6–8% alpha)
+      // 2. Soft elliptical [data-readable] attenuation (keeps threads <= 5–6% alpha behind ALL headings & paragraphs)
       if (visibleReadables.length > 0) {
         ctx.save();
         ctx.globalCompositeOperation = 'destination-out';
@@ -1014,9 +1004,9 @@ export function WeaveCanvas() {
           ctx.translate(reg.cx, reg.cy);
           ctx.scale(1, reg.ry / reg.rx);
           const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, reg.rx);
-          rg.addColorStop(0.0, 'rgba(0, 0, 0, 0.78)');
-          rg.addColorStop(0.55, 'rgba(0, 0, 0, 0.58)');
-          rg.addColorStop(0.82, 'rgba(0, 0, 0, 0.18)');
+          rg.addColorStop(0.0, 'rgba(0, 0, 0, 0.94)');
+          rg.addColorStop(0.58, 'rgba(0, 0, 0, 0.86)');
+          rg.addColorStop(0.84, 'rgba(0, 0, 0, 0.35)');
           rg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = rg;
           ctx.beginPath();
@@ -1024,28 +1014,6 @@ export function WeaveCanvas() {
           ctx.fill();
           ctx.restore();
         }
-        ctx.restore();
-      }
-
-      // 3. Spotless rightmost 36px gutter behind fixed Telemetry Rail (>= 1280px)
-      if (rightRailActive) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        const railGrad = ctx.createLinearGradient(
-          w - (RIGHT_RAIL_CLEARANCE_PX + 14),
-          0,
-          w - RIGHT_RAIL_CLEARANCE_PX,
-          0
-        );
-        railGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        railGrad.addColorStop(1, 'rgba(0, 0, 0, 1)');
-        ctx.fillStyle = railGrad;
-        ctx.fillRect(
-          w - (RIGHT_RAIL_CLEARANCE_PX + 14),
-          0,
-          RIGHT_RAIL_CLEARANCE_PX + 14,
-          h
-        );
         ctx.restore();
       }
 

@@ -162,42 +162,29 @@ export function ShowcaseInteractionRuntime() {
     if (typeof window === 'undefined') return;
     if (isStaticMotionPreferred()) {
       document.documentElement.classList.remove('reveal-ready');
+      const staticDecks = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-deck-section="true"]')
+      );
+      for (const deck of staticDecks) {
+        deck.setAttribute('data-deck-entered', 'true');
+        const stage =
+          deck.querySelector<HTMLElement>('[data-deck-stage="true"]') ?? deck;
+        stage.style.transform = '';
+        stage.style.opacity = '';
+      }
       return;
     }
 
-    const supportsViewTimeline =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('animation-timeline: view()');
-
-    const choreoSections = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-choreo-section="true"]')
+    const deckSections = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-deck-section="true"]')
     );
     const revealNodes = Array.from(
       document.querySelectorAll<HTMLElement>(
         '[data-loom-reveal="true"], [data-loom-divider="true"]'
       )
     );
-    const parallaxNodes = supportsViewTimeline
-      ? []
-      : Array.from(
-          document.querySelectorAll<HTMLElement>('.loom-parallax-inner')
-        );
 
     const vhInit = Math.max(1, window.innerHeight);
-
-    // Initialize section choreography states cleanly from current scroll position (fast-scroll & deep-link safe)
-    // Trigger threshold: card top reaches ~84% of viewport height (82-85% band)
-    for (const section of choreoSections) {
-      const rect = section.getBoundingClientRect();
-      if (rect.bottom < vhInit * 0.16) {
-        section.setAttribute('data-choreo-state', 'passed');
-      } else if (rect.top <= vhInit * 0.84) {
-        section.setAttribute('data-choreo-state', 'entered');
-      } else {
-        section.setAttribute('data-choreo-state', 'pending');
-      }
-    }
 
     for (const node of revealNodes) {
       const rect = node.getBoundingClientRect();
@@ -208,45 +195,59 @@ export function ShowcaseInteractionRuntime() {
       }
     }
 
-    let lastScrollY = window.scrollY;
-    let jumpUntilMs = 0;
-
-    const markJumpWindow = () => {
-      jumpUntilMs = performance.now() + 900;
-    };
+    const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
     const reconcilePositions = () => {
-      const now = performance.now();
-      const currentY = window.scrollY;
       const vh = Math.max(1, window.innerHeight);
+      const isDesktop = window.innerWidth >= 1024;
 
-      if (Math.abs(currentY - lastScrollY) > vh * 0.85) {
-        jumpUntilMs = now + 900;
-      }
-      lastScrollY = currentY;
-      const isJump = now <= jumpUntilMs;
+      const deckRects = deckSections.map((sec) => sec.getBoundingClientRect());
 
-      for (const section of choreoSections) {
-        const current = section.getAttribute('data-choreo-state');
-        if (current !== 'pending') continue;
+      for (let i = 0; i < deckSections.length; i++) {
+        const sec = deckSections[i];
+        const rect = deckRects[i];
+        const stage =
+          sec.querySelector<HTMLElement>('[data-deck-stage="true"]') ?? sec;
 
-        const rect = section.getBoundingClientRect();
-        if (rect.bottom < vh * 0.22) {
-          // Skipped above viewport during jump -> final state immediately, zero flash
-          section.setAttribute('data-choreo-state', 'passed');
-          section.dispatchEvent(
-            new CustomEvent('looma:choreo-enter', {
-              detail: { mode: 'passed' },
-            })
-          );
-        } else if (rect.top <= vh * 0.84) {
-          const mode = isJump ? 'settled' : 'entered';
-          section.setAttribute('data-choreo-state', mode);
-          section.dispatchEvent(
-            new CustomEvent('looma:choreo-enter', {
-              detail: { mode },
-            })
-          );
+        // Mark entered once when deck top arrives in view
+        if (
+          sec.getAttribute('data-deck-entered') !== 'true' &&
+          rect.top <= vh * 0.78
+        ) {
+          sec.setAttribute('data-deck-entered', 'true');
+          sec.dispatchEvent(new CustomEvent('looma:deck-enter'));
+        }
+
+        // Unified Deck Arrival (GPU transform + opacity only, never hijacks native scroll)
+        const enterRaw = clamp01((vh * 0.98 - rect.top) / (vh * 0.62));
+        const enterEased = 1 - Math.pow(1 - enterRaw, 3);
+        let translateY = (1 - enterEased) * 28;
+        let scale = 0.982 + 0.018 * enterEased;
+        let opacity = 0.62 + 0.38 * enterEased;
+
+        // Gentle recede on desktop as the next deck arrives over the lower viewport
+        if (isDesktop && i < deckSections.length - 1) {
+          const nextRect = deckRects[i + 1];
+          const recedeRaw = clamp01((vh * 0.92 - nextRect.top) / (vh * 0.52));
+          if (recedeRaw > 0) {
+            const recedeEased = recedeRaw * recedeRaw * (3 - 2 * recedeRaw);
+            translateY -= recedeEased * 14;
+            scale -= recedeEased * 0.026;
+            opacity *= 1 - recedeEased * 0.86;
+          }
+        }
+
+        // Settle cleanly with identity transform when fully focused
+        if (
+          Math.abs(translateY) < 0.25 &&
+          Math.abs(scale - 1) < 0.0005 &&
+          opacity > 0.995
+        ) {
+          stage.style.transform = 'translate3d(0, 0, 0) scale(1)';
+          stage.style.opacity = '1';
+        } else {
+          stage.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+          stage.style.opacity = opacity.toFixed(3);
         }
       }
 
@@ -257,21 +258,9 @@ export function ShowcaseInteractionRuntime() {
           node.setAttribute('data-reveal-state', 'visible');
         }
       }
-
-      // Fallback 10px inner parallax (+5px -> -5px) only when CSS animation-timeline: view() is unsupported
-      if (parallaxNodes.length > 0) {
-        for (const node of parallaxNodes) {
-          const rect = node.getBoundingClientRect();
-          if (rect.bottom < -40 || rect.top > vh + 40) continue;
-          const ratio = Math.min(
-            1,
-            Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height))
-          );
-          const offsetY = 5 - ratio * 10;
-          node.style.setProperty('--loom-parallax-y', `${offsetY.toFixed(2)}px`);
-        }
-      }
     };
+
+    reconcilePositions();
 
     let scrollCheckScheduled = false;
     let unsubScrollCheck: (() => void) | null = null;
@@ -286,30 +275,17 @@ export function ShowcaseInteractionRuntime() {
       });
     };
 
-    // Safari-safe IntersectionObserver triggering when card top enters ~84% viewport height
     let revealObserver: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === 'function') {
       revealObserver = new IntersectionObserver(
         (entries) => {
-          let anyIntersecting = false;
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              anyIntersecting = true;
-              break;
-            }
-          }
-          if (anyIntersecting) {
+          if (entries.some((e) => e.isIntersecting)) {
             reconcilePositions();
           }
         },
-        { rootMargin: '0px 0px -16% 0px', threshold: [0.01, 0.12] }
+        { rootMargin: '0px 0px -12% 0px', threshold: [0.01, 0.12] }
       );
 
-      for (const section of choreoSections) {
-        if (section.getAttribute('data-choreo-state') === 'pending') {
-          revealObserver.observe(section);
-        }
-      }
       for (const node of revealNodes) {
         if (node.getAttribute('data-reveal-state') === 'pending') {
           revealObserver.observe(node);
@@ -321,14 +297,12 @@ export function ShowcaseInteractionRuntime() {
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest<HTMLAnchorElement>('a[href^="#"]');
       if (anchor) {
-        markJumpWindow();
         window.setTimeout(reconcilePositions, 120);
         window.setTimeout(reconcilePositions, 420);
       }
     };
 
     const handleHashChange = () => {
-      markJumpWindow();
       scheduleReconcile();
     };
 

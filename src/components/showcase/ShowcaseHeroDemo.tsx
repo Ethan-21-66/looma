@@ -30,7 +30,7 @@ import type { HeroProviderId } from './HeroLoomHead';
 import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 5200;
-const INITIAL_HERO_LAND_DELAY_MS = 880; // Matches ~900ms first-deck choreography: datum/anchors (0–280ms) -> warp draw-in (160–680ms) -> headline (260–800ms) -> subhead/CTAs/console (500–880ms)
+const INITIAL_HERO_LAND_DELAY_MS = 320; // Clean immediate first paint at 00:00, gentle beat before typing begins
 
 interface HeroLanePreview {
   label: string;
@@ -398,7 +398,7 @@ export function ShowcaseHeroDemo() {
   return (
     <section
       aria-label="Interactive prompt-to-route preview"
-      className="mx-auto mt-7 w-full max-w-[960px] text-left sm:mt-8"
+      className="mx-auto w-full max-w-[960px] text-left"
     >
       <div
         data-theme-surface

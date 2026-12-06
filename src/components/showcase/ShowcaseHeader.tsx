@@ -13,6 +13,7 @@ import { Show, SignInButton, useClerk, useUser } from '@clerk/nextjs';
 import { useTheme } from 'next-themes';
 import { ArrowUpRight, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
+import { subscribeRaf } from '@/lib/showcase/raf-scheduler';
 import { subscribeShowcaseScrollSpy } from '@/lib/showcase/scroll-spy';
 import { cn } from '@/lib/utils';
 import { syncThemePreference } from '@/stores/useWorkspaceStore';
@@ -21,12 +22,15 @@ import { ShowcaseAccountMenu } from './ShowcaseAccountMenu';
 const emptySubscribe = () => () => {};
 
 const SECTION_ANCHORS = [
-  { id: 'route', href: '#route', label: 'Route' },
-  { id: 'compare', href: '#compare', label: 'Compare' },
-  { id: 'canvas', href: '#canvas', label: 'Canvas' },
-  { id: 'studio', href: '#studio', label: 'Studio' },
-  { id: 'control', href: '#control', label: 'Control' },
-  { id: 'live-console-preview', href: '#live-console-preview', label: 'Preview' },
+  { id: 'route', href: '#route', label: 'Route', num: '02' },
+  { id: 'compare', href: '#compare', label: 'Compare', num: '03' },
+  { id: 'canvas', href: '#canvas', label: 'Canvas', num: '04' },
+  {
+    id: 'live-console-preview',
+    href: '#live-console-preview',
+    label: 'Preview',
+    num: '07',
+  },
 ] as const;
 
 export function SegmentedThemeControl({
@@ -247,6 +251,7 @@ export function ShowcaseHeader() {
 
   const navRef = useRef<HTMLElement | null>(null);
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
   const [indicator, setIndicator] = useState<{
     x: number;
     w: number;
@@ -281,18 +286,45 @@ export function ShowcaseHeader() {
   }, [activeSection, updateIndicator]);
 
   useEffect(() => {
-    const handleScrolled = () => {
-      setScrolled(window.scrollY > 24);
+    let rafPending = false;
+    let unsubOnce: (() => void) | null = null;
+
+    const updateScrollState = () => {
+      const y = window.scrollY;
+      setScrolled(y > 24);
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const progress = Math.min(1, Math.max(0, y / maxScroll));
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
     };
-    handleScrolled();
-    window.addEventListener('scroll', handleScrolled, { passive: true });
+
+    const scheduleScrollUpdate = () => {
+      if (rafPending) return;
+      rafPending = true;
+      unsubOnce = subscribeRaf(() => {
+        rafPending = false;
+        unsubOnce?.();
+        unsubOnce = null;
+        updateScrollState();
+      });
+    };
+
+    updateScrollState();
+    window.addEventListener('scroll', scheduleScrollUpdate, { passive: true });
+    window.addEventListener('resize', scheduleScrollUpdate, { passive: true });
 
     const unsubSpy = subscribeShowcaseScrollSpy(({ activeId }) => {
       setActiveSection(activeId === 'hero' ? '' : activeId);
     });
 
     return () => {
-      window.removeEventListener('scroll', handleScrolled);
+      window.removeEventListener('scroll', scheduleScrollUpdate);
+      window.removeEventListener('resize', scheduleScrollUpdate);
+      unsubOnce?.();
       unsubSpy();
     };
   }, []);
@@ -441,6 +473,19 @@ export function ShowcaseHeader() {
         </div>
       </div>
 
+      {/* Razor-thin 1px Signal Vermilion scroll-progress hairline tucked along the bottom header border */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-[-1px] h-px overflow-hidden"
+      >
+        <div
+          ref={progressBarRef}
+          data-testid="header-scroll-progress"
+          className="h-full w-full origin-left bg-[var(--accent-primary)] will-change-transform"
+          style={{ transform: 'scaleX(0)' }}
+        />
+      </div>
+
       {/* Full-Height Mobile Navigation Sheet (< 1120px) with Staggered Link Reveal */}
       {mobileMenuOpen && (
         <div
@@ -467,7 +512,7 @@ export function ShowcaseHeader() {
                 >
                   <span>{item.label}</span>
                   <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    0{idx + 2}
+                    {item.num}
                   </span>
                 </a>
               );

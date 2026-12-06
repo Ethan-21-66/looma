@@ -299,17 +299,24 @@ export function CanvasSection() {
   );
   const syncedInput = Math.round(snapshot.inputTokens * streamProgress);
   const syncedCached = Math.round(snapshot.cachedTokens * streamProgress);
+  const ledgerHeaderReady = streamProgress >= 0.25;
+  const ledgerMetricsReady = streamProgress >= 0.52;
+  const ledgerComplete = streamProgress >= 0.96;
 
   return (
-    <>
-      <LoomDivider />
-      <section
-        ref={sectionRef}
-        id="canvas"
-        data-choreo-section="true"
-        aria-labelledby="section-canvas-heading"
-        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
+    <section
+      ref={sectionRef}
+      id="canvas"
+      data-deck-section="true"
+      aria-labelledby="section-canvas-heading"
+      className="relative z-[13] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+    >
+      <div
+        data-deck-stage="true"
+        className="loom-deck-stage loom-deck-sticky"
       >
+        <LoomDivider className="mb-10" />
+
         {/* Asymmetric 5 / 7 Split */}
         <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 5 Columns: Tight Copy */}
@@ -317,13 +324,11 @@ export function CanvasSection() {
             <IndexLabelDecode text="04 · CANVAS" />
             <h2
               id="section-canvas-heading"
-              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-choreo-headline">
-                Build live artifacts inside a sealed sandbox.
-              </span>
+              Build live artifacts inside a sealed sandbox.
             </h2>
-            <p className="loom-choreo-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+            <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
               Open the Living Canvas drawer alongside any thread to preview
               HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
               with versioned snapshots, one-click export, and share links.
@@ -334,14 +339,10 @@ export function CanvasSection() {
           <div
             data-weave-anchor="canvas"
             data-rim-card="true"
-            className="loom-card-rim loom-choreo-card min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
+            className="loom-card-rim min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
           >
-            <div className="loom-parallax-inner">
-              {/* Top Toolbar: Version Tabs + Copy + CSP Sandbox Badge (pulses once on entry) */}
-              <div
-                style={{ ['--choreo-i' as string]: 0 }}
-                className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5"
-              >
+            {/* Top Toolbar: Version Tabs + Replay + Copy + CSP Sandbox Seal */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                   <PanelRight className="size-3.5 text-[var(--accent-primary)]" />
@@ -413,11 +414,11 @@ export function CanvasSection() {
                 </button>
 
                 <span
-                  key={hasEntered ? 'csp-entered' : 'csp-idle'}
+                  key={ledgerComplete ? `csp-sealed-${runId}-${versionIdx}` : 'csp-mounting'}
                   data-testid="canvas-csp-badge"
                   className={cn(
                     'inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)]',
-                    hasEntered && 'loom-once-pulse'
+                    ledgerComplete && hasEntered && 'loom-once-pulse'
                   )}
                 >
                   <Lock className="size-3.5 text-[var(--status-live)]" />
@@ -426,16 +427,13 @@ export function CanvasSection() {
               </div>
             </div>
 
-            {/* 250ms Cross-Fade Code + Live Preview Split */}
+            {/* 250ms Cross-Fade Code + Progressive Live Usage Ledger Split */}
             <div
               className="mt-4 grid gap-3 transition-opacity duration-[250ms] sm:grid-cols-2"
               style={{ opacity: fading ? 0.15 : 1 }}
             >
-              {/* Token-Only Syntax Tinted Code Pane */}
-              <div
-                style={{ ['--choreo-i' as string]: 1 }}
-                className="loom-choreo-item flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
-              >
+              {/* Token-Only Syntax Tinted Code Pane (strict whitespace-nowrap per line — zero awkward mid-tag wrap) */}
+              <div className="flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="min-w-0">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
                     <span className="truncate">{snapshot.filename}</span>
@@ -452,6 +450,7 @@ export function CanvasSection() {
                           <div
                             key={lineIdx}
                             style={{ paddingLeft: `${line.indent * 6}px` }}
+                            className="whitespace-nowrap"
                           >
                             {line.tokens.map((tok, tokIdx) => (
                               <span
@@ -467,12 +466,13 @@ export function CanvasSection() {
                                 {tok.text}
                               </span>
                             ))}
-                            {lineIdx === visibleLineCount - 1 && (
-                              <span
-                                aria-hidden="true"
-                                className="loom-caret ml-0.5 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
-                              />
-                            )}
+                            {lineIdx === visibleLineCount - 1 &&
+                              streamProgress < 0.99 && (
+                                <span
+                                  aria-hidden="true"
+                                  className="loom-caret ml-0.5 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
+                                />
+                              )}
                           </div>
                         ))}
                     </code>
@@ -480,9 +480,14 @@ export function CanvasSection() {
                 </div>
               </div>
 
-              {/* Live Sandboxed Preview Synced to Stream & Version (wipes in via clip-path on arrival) */}
-              <div className="loom-canvas-preview-wipe flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
+              {/* Live Sandboxed Preview Mounting Progressively Alongside Code Stream */}
+              <div className="flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div
+                  className={cn(
+                    'flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 transition-opacity duration-300',
+                    ledgerHeaderReady ? 'opacity-100' : 'opacity-25'
+                  )}
+                >
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Usage Ledger
                   </span>
@@ -494,7 +499,12 @@ export function CanvasSection() {
                   </div>
                 </div>
 
-                <div className="my-3 grid grid-cols-3 gap-2 text-center font-mono">
+                <div
+                  className={cn(
+                    'my-3 grid grid-cols-3 gap-2 text-center font-mono transition-opacity duration-300',
+                    ledgerMetricsReady ? 'opacity-100' : 'opacity-25'
+                  )}
+                >
                   <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
                     <div className="text-xs text-[var(--text-muted)]">In</div>
                     <div
@@ -523,24 +533,25 @@ export function CanvasSection() {
                   </div>
                 </div>
 
-                <p className="text-[15px] leading-[1.45] text-[var(--text-secondary)]">
+                <p
+                  className={cn(
+                    'text-[15px] leading-[1.45] text-[var(--text-secondary)] transition-opacity duration-300',
+                    ledgerComplete ? 'opacity-100' : 'opacity-45'
+                  )}
+                >
                   {snapshot.summary}
                 </p>
               </div>
             </div>
 
             {/* Footer */}
-            <div
-              style={{ ['--choreo-i' as string]: 3 }}
-              className="loom-choreo-item mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]"
-            >
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]">
               <span>Versioned snapshots · Export · Share links</span>
               <span>Simulated demo — no network, no keys</span>
             </div>
-            </div>
           </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

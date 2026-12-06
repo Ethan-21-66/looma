@@ -127,31 +127,30 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(avatarMenu).toHaveTextContent('Ada');
     expect(avatarMenu).toHaveTextContent('ada@looma.dev');
 
-    // Control card uses "Server-side encrypted" and CTA band uses the clear one-line promise (no "three-zone console")
+    // Control card uses "Server-side encrypted" and CTA band uses concrete copy (no "frontier model" or "three-zone console")
     expect(screen.getByText(/Server-side encrypted/i)).toBeInTheDocument();
     expect(screen.getByTestId('final-cta-band')).toHaveTextContent(
-      /Route, compare, and build across every frontier model/i
+      /Route, compare, and build across every model/i
     );
+    expect(screen.queryByText(/frontier model/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/three-zone console/i)).not.toBeInTheDocument();
 
-    // Stage 6 Weave Telemetry Rail (>= 1280px) has 01-07 ticks & mono readout + footer Release [G]
-    expect(screen.getByTestId('weave-telemetry-rail')).toBeInTheDocument();
-    expect(screen.getByTestId('weave-telemetry-readout')).toHaveTextContent(
-      '01 · HERO · DRIFT'
-    );
-    expect(screen.getByTestId('rail-tick-07')).toHaveAttribute(
-      'href',
-      '#live-console-preview'
-    );
+    // Peripheral clutter removed: no top provider datum bar, no fixed right 01-07 rail; 1px header scroll-progress hairline present
+    expect(screen.queryByTestId('hero-loom-head')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('weave-telemetry-rail')).not.toBeInTheDocument();
+    expect(screen.getByTestId('header-scroll-progress')).toBeInTheDocument();
     expect(screen.getByTestId('footer-release-toggle')).toHaveTextContent(
       'Release [G]'
     );
 
-    // Stage B/4 5 sections + Stage C 07 Live Console Preview section
+    // Stage B/4 5 sections + Stage C 07 Live Console Preview section + guided step captions
     expect(screen.getByText('02 · ROUTE')).toBeInTheDocument();
+    expect(screen.getByTestId('route-step-caption')).toBeInTheDocument();
     expect(screen.getByText('03 · COMPARE')).toBeInTheDocument();
+    expect(screen.getByTestId('compare-caption')).toBeInTheDocument();
     expect(screen.getByText('04 · CANVAS')).toBeInTheDocument();
     expect(screen.getByText('05 · STUDIO')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-caption')).toBeInTheDocument();
     expect(screen.getByText('06 · CONTROL')).toBeInTheDocument();
     expect(
       screen.getByText('07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH')
@@ -185,14 +184,13 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
       screen.getByTestId('control-privacy-confirmation')
     ).toHaveTextContent(/Zero-history active/i);
 
-    // Stage 5 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
-    // Stage 6.6: single canonical ARIA tab strip (redundant mobile dropdown removed) + pin release fade scrim
+    // Stage 5/7 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
+    // Single canonical ARIA tab strip (redundant mobile dropdown & oversensitive scroll-scrub runway removed)
     const launchLink = await screen.findByTestId('open-in-live-console-link');
     expect(
       screen.queryByTestId('mobile-thread-switcher')
     ).not.toBeInTheDocument();
     expect(screen.getByTestId('demo-tablist-edge-fade')).toBeInTheDocument();
-    expect(screen.getByTestId('live-console-pin-fade')).toBeInTheDocument();
     expect(launchLink).toHaveAttribute('data-variant', 'secondary');
     expect(launchLink.getAttribute('href')).toContain('mode=chat');
     expect(launchLink.getAttribute('href')).toContain('Kyoto');

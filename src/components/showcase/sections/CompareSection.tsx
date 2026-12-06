@@ -194,16 +194,28 @@ export function CompareSection() {
     setRunId((r) => r + 1);
   };
 
+  const compareCaption = !isMasked
+    ? 'Unmasked · Compare model identities, token speed, and AI Judge scores side by side.'
+    : vote
+      ? `Vote recorded for Model ${vote} — click Reveal Models to unmask identities and inspect AI Judge scores.`
+      : progress < 0.96
+        ? 'Streaming two models in parallel at distinct speeds (94 tok/s vs 68 tok/s) with identities masked.'
+        : 'Blind comparison ready · Read both answers without brand bias, vote A or B, then click Reveal Models.';
+
   return (
-    <>
-      <LoomDivider />
-      <section
-        ref={sectionRef}
-        id="compare"
-        data-choreo-section="true"
-        aria-labelledby="section-compare-heading"
-        className="flex flex-col justify-center py-24 scroll-mt-20 lg:min-h-[78vh] lg:py-32"
+    <section
+      ref={sectionRef}
+      id="compare"
+      data-deck-section="true"
+      aria-labelledby="section-compare-heading"
+      className="relative z-[12] scroll-mt-20 py-20 lg:min-h-[94vh] lg:py-28"
+    >
+      <div
+        data-deck-stage="true"
+        className="loom-deck-stage loom-deck-sticky"
       >
+        <LoomDivider className="mb-10" />
+
         {/* Centered Editorial Header */}
         <div
           data-readable="true"
@@ -212,13 +224,11 @@ export function CompareSection() {
           <IndexLabelDecode text="03 · COMPARE" />
           <h2
             id="section-compare-heading"
-            className="loom-line-mask mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
           >
-            <span className="loom-choreo-headline">
-              Compare models side by side without brand bias.
-            </span>
+            Compare models side by side without brand bias.
           </h2>
-          <p className="loom-choreo-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+          <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
             Stream up to four models in parallel inside Split Arena, mask
             identities for Blind A/B/C/D voting, wipe in line-by-line diffs, and
             score answers with an AI Judge.
@@ -229,14 +239,10 @@ export function CompareSection() {
         <div
           data-weave-anchor="compare"
           data-rim-card="true"
-          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          <div className="loom-parallax-inner">
-            {/* Arena Header & Controls */}
-            <div
-              style={{ ['--choreo-i' as string]: 0 }}
-              className="loom-choreo-item flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between"
-            >
+          {/* Arena Header & Controls */}
+          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
               <Columns2 className="size-4 shrink-0 text-[var(--accent-primary)]" />
               <span
@@ -317,11 +323,10 @@ export function CompareSection() {
             </div>
           </div>
 
-          {/* Prompt Context Strip Above Both Lanes */}
+          {/* Prompt Context Strip + Blind Comparison Explanation Caption */}
           <div
             data-testid="compare-section-prompt"
-            style={{ ['--choreo-i' as string]: 1 }}
-            className="loom-choreo-item mt-4 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
+            className="mt-4 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
           >
             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
               YOU · PROMPT
@@ -331,12 +336,19 @@ export function CompareSection() {
             </p>
           </div>
 
+          <p
+            data-testid="compare-caption"
+            className="mt-2.5 font-mono text-xs text-[var(--text-secondary)]"
+          >
+            {compareCaption}
+          </p>
+
           {/* Two Parallel Lanes */}
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {/* Lane A — glides in from left to meet Lane B cleanly */}
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {/* Lane A */}
             <div
               className={cn(
-                'loom-compare-lane-left flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
+                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'A'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -399,10 +411,10 @@ export function CompareSection() {
               )}
             </div>
 
-            {/* Lane B — glides in from right to meet Lane A cleanly */}
+            {/* Lane B */}
             <div
               className={cn(
-                'loom-compare-lane-right flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4',
+                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'B'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -540,9 +552,8 @@ export function CompareSection() {
               </span>
             </div>
           </div>
-          </div>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

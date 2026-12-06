@@ -299,7 +299,7 @@ export function DemoProvider({
   children: ReactNode;
 }) {
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
-  const [progress, setProgress] = useState(1);
+  const [progress, setProgress] = useState(0.08);
   const [isPaused, setIsPaused] = useState(false);
   const [isHoveredOrFocused, setIsHoveredOrFocused] = useState(false);
   const [takeoverActive, setTakeoverActive] = useState(false);
@@ -317,7 +317,7 @@ export function DemoProvider({
   const [modelsRevealed, setModelsRevealed] = useState(false);
   const [canvasVersion, setCanvasVersionState] = useState<'v2' | 'v3'>('v3');
 
-  const progressRef = useRef(1);
+  const progressRef = useRef(0.08);
   const activeSceneIdxRef = useRef(0);
   const simulateTimerRef = useRef<number | null>(null);
 
@@ -334,6 +334,8 @@ export function DemoProvider({
         progressRef.current = 1;
         setCanvasVersionState('v3');
       } else if (progressRef.current >= 1 && !takeoverActive) {
+        progressRef.current = 0.08;
+        setProgress(0.08);
         setIsPaused(false);
       }
     };
