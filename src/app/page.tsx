@@ -15,6 +15,12 @@ import {
 import { VerifiedProviderStrip } from '@/components/showcase/VerifiedProviderStrip';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
 import { WeaveTelemetryRail } from '@/components/showcase/WeaveTelemetryRail';
+// OPTIONAL Stage 6 modules (cleanly removable):
+import { ShowcasePreloader } from '@/components/showcase/ShowcasePreloader';
+import {
+  ReleaseGravityFooterToggle,
+  ZeroGravityEgg,
+} from '@/components/showcase/ZeroGravityEgg';
 
 export const metadata: Metadata = {
   title: 'Looma — Every model. One loom.',
@@ -64,6 +70,10 @@ export default function ShowcasePage() {
 
       {/* Single Shared-rAF Runtime for Once-Only Reveals & Fine-Pointer Primitives */}
       <ShowcaseInteractionRuntime />
+
+      {/* OPTIONAL Stage 6: Non-blocking <= 500ms first-visit hairline preloader + Zero-Gravity easter egg */}
+      <ShowcasePreloader />
+      <ZeroGravityEgg />
 
       {/* Fixed Right-Edge Weave Telemetry Rail (>= 1280px only) */}
       <WeaveTelemetryRail />
@@ -230,6 +240,7 @@ export default function ShowcasePage() {
             >
               Settings
             </Link>
+            <ReleaseGravityFooterToggle />
           </nav>
         </div>
       </footer>

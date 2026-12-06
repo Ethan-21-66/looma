@@ -5,6 +5,13 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const mockSetTheme = vi.fn();
 const mockSignOut = vi.fn();
+const mockPush = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: mockPush,
+  }),
+}));
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({
@@ -107,11 +114,34 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(avatarMenu).toHaveTextContent('Ada');
     expect(avatarMenu).toHaveTextContent('ada@looma.dev');
 
-    // Control card uses "Server-side encrypted" and CTA band uses "Open the full three-zone console."
+    // Control card uses "Server-side encrypted" and CTA band uses the clear one-line promise (no "three-zone console")
     expect(screen.getByText(/Server-side encrypted/i)).toBeInTheDocument();
-    expect(
-      screen.getByText('Open the full three-zone console.')
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('final-cta-band')).toHaveTextContent(
+      /Route, compare, and build across every frontier model/i
+    );
+    expect(screen.queryByText(/three-zone console/i)).not.toBeInTheDocument();
+
+    // Stage 6 Weave Telemetry Rail (>= 1280px) has 01-07 ticks & mono readout + footer Release [G]
+    expect(screen.getByTestId('weave-telemetry-rail')).toBeInTheDocument();
+    expect(screen.getByTestId('weave-telemetry-readout')).toHaveTextContent(
+      '01 · HERO · DRIFT'
+    );
+    expect(screen.getByTestId('rail-tick-07')).toHaveAttribute(
+      'href',
+      '#live-console-preview'
+    );
+    expect(screen.getByTestId('footer-release-toggle')).toHaveTextContent(
+      'Release [G]'
+    );
+
+    // G key does NOT trigger Zero-Gravity while focus is inside an input; G outside input engages and Esc resets
+    const composerInput = await screen.findByTestId('stage-c-composer-input');
+    fireEvent.keyDown(composerInput, { key: 'g' });
+    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(screen.getByTestId('zero-gravity-banner')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('zero-gravity-banner')).not.toBeInTheDocument();
 
     // Stage B/4 5 sections + Stage C 07 Live Console Preview section
     expect(screen.getByText('02 · ROUTE')).toBeInTheDocument();
