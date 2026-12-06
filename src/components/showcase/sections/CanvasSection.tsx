@@ -298,25 +298,24 @@ export function CanvasSection() {
       <section
         ref={sectionRef}
         id="canvas"
+        data-choreo-section="true"
         aria-labelledby="section-canvas-heading"
         className="loom-rhythm-tight scroll-mt-20"
       >
         {/* Asymmetric 5 / 7 Split */}
         <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Left 5 Columns: Tight Copy */}
-          <div
-            data-readable="true"
-            data-loom-reveal="true"
-            className="loom-reveal min-w-0 lg:col-span-5"
-          >
+          <div data-readable="true" className="min-w-0 lg:col-span-5">
             <IndexLabelDecode text="04 · CANVAS" />
             <h2
               id="section-canvas-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Build live artifacts inside a sealed sandbox.
+              <span className="loom-choreo-headline">
+                Build live artifacts inside a sealed sandbox.
+              </span>
             </h2>
-            <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+            <p className="loom-choreo-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
               Open the Living Canvas drawer alongside any thread to preview
               HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
               with versioned snapshots, one-click export, and share links.
@@ -327,12 +326,14 @@ export function CanvasSection() {
           <div
             data-weave-anchor="canvas"
             data-rim-card="true"
-            data-loom-reveal="true"
-            style={{ ['--reveal-delay' as string]: '56ms' }}
-            className="loom-card-rim loom-reveal min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
+            className="loom-card-rim loom-choreo-card min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
           >
-            {/* Top Toolbar: Version Tabs + Copy + CSP Sandbox Badge (pulses once on entry) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
+            <div className="loom-parallax-inner">
+              {/* Top Toolbar: Version Tabs + Copy + CSP Sandbox Badge (pulses once on entry) */}
+              <div
+                style={{ ['--choreo-i' as string]: 0 }}
+                className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5"
+              >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                   <PanelRight className="size-3.5 text-[var(--accent-primary)]" />
@@ -414,7 +415,10 @@ export function CanvasSection() {
               style={{ opacity: fading ? 0.15 : 1 }}
             >
               {/* Token-Only Syntax Tinted Code Pane */}
-              <div className="flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div
+                style={{ ['--choreo-i' as string]: 1 }}
+                className="loom-choreo-item flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              >
                 <div className="min-w-0">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
                     <span className="truncate">{snapshot.filename}</span>
@@ -460,7 +464,10 @@ export function CanvasSection() {
               </div>
 
               {/* Live Sandboxed Preview Synced to Stream & Version */}
-              <div className="flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              <div
+                style={{ ['--choreo-i' as string]: 2 }}
+                className="loom-choreo-item flex min-h-[196px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              >
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Usage Ledger
@@ -509,9 +516,13 @@ export function CanvasSection() {
             </div>
 
             {/* Footer */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]">
+            <div
+              style={{ ['--choreo-i' as string]: 3 }}
+              className="loom-choreo-item mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]"
+            >
               <span>Versioned snapshots · Export · Share links</span>
               <span>Simulated demo — no network, no keys</span>
+            </div>
             </div>
           </div>
         </div>

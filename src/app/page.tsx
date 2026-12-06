@@ -170,42 +170,57 @@ export default function ShowcasePage() {
 
         {/* Closing CTA Band (larger architectural stage, clear one-line promise, Launch Live Workspace) */}
         <section
+          id="final-cta"
+          data-choreo-section="true"
           aria-label="Launch workspace"
           className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-4 pb-16 sm:px-6 lg:px-8 lg:pt-6 lg:pb-20"
         >
           <div
             data-rim-card="true"
-            data-loom-reveal="true"
             data-testid="final-cta-band"
-            className="loom-card-rim loom-reveal flex flex-col items-center justify-between gap-6 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center sm:px-10 sm:py-12 lg:flex-row lg:text-left"
+            className="loom-card-rim loom-choreo-card border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center sm:px-10 sm:py-12 lg:text-left"
           >
-            <div className="max-w-2xl">
-              <IndexLabelDecode
-                text="READY WHEN YOU ARE"
-                className="text-xs"
-              />
-              <h2 className="mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
-                Route, compare, and build across every frontier model — with
-                your own keys.
-              </h2>
-            </div>
-            <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
-              <LaunchWorkspaceButton
-                href="/workspace"
-                magnetic
-                testId="final-launch-workspace"
-                className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)]"
-              >
-                <span>Launch Live Workspace</span>
-                <ArrowRight className="loom-btn-arrow size-4" />
-              </LaunchWorkspaceButton>
-              <Link
-                href="/workspace?tour=1"
-                className="loom-btn loom-btn-secondary inline-flex min-h-[48px] items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)]"
-              >
-                <Compass className="size-4 text-[var(--accent-primary)]" />
-                <span>5-Step Feature Tour</span>
-              </Link>
+            <div className="loom-parallax-inner flex flex-col items-center justify-between gap-6 lg:flex-row">
+              <div className="max-w-2xl">
+                <IndexLabelDecode
+                  text="READY WHEN YOU ARE"
+                  className="text-xs"
+                />
+                <h2 className="loom-line-mask mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
+                  <span className="loom-choreo-headline">
+                    Route, compare, and build across every frontier model — with
+                    your own keys.
+                  </span>
+                </h2>
+              </div>
+              <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
+                <div
+                  style={{ ['--choreo-i' as string]: 0 }}
+                  className="loom-choreo-item"
+                >
+                  <LaunchWorkspaceButton
+                    href="/workspace"
+                    magnetic
+                    testId="final-launch-workspace"
+                    className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto"
+                  >
+                    <span>Launch Live Workspace</span>
+                    <ArrowRight className="loom-btn-arrow size-4" />
+                  </LaunchWorkspaceButton>
+                </div>
+                <div
+                  style={{ ['--choreo-i' as string]: 1 }}
+                  className="loom-choreo-item"
+                >
+                  <Link
+                    href="/workspace?tour=1"
+                    className="loom-btn loom-btn-secondary inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] sm:w-auto"
+                  >
+                    <Compass className="size-4 text-[var(--accent-primary)]" />
+                    <span>5-Step Feature Tour</span>
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
         </section>

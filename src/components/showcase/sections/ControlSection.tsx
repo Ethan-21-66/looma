@@ -48,14 +48,31 @@ export function ControlSection() {
       return () => window.clearTimeout(id);
     }
 
+    const triggerIfReady = () => {
+      const rect = el.getBoundingClientRect();
+      const vh = Math.max(1, window.innerHeight);
+      if (rect.bottom < vh * 0.15) {
+        setHasEntered(true);
+        setCapProgress(1);
+        setVaultPhase('tested');
+        return true;
+      }
+      const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
+      if (rect.height > 0 && visiblePx / rect.height >= 0.4) {
+        setHasEntered(true);
+        return true;
+      }
+      return false;
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
+        if (entries[0]?.isIntersecting || triggerIfReady()) {
           setHasEntered(true);
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.4 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -136,28 +153,30 @@ export function ControlSection() {
       <section
         ref={sectionRef}
         id="control"
+        data-choreo-section="true"
         aria-labelledby="section-control-heading"
         className="loom-rhythm-base scroll-mt-20"
       >
         {/* Split Header Above 3-Column Hairline Ledger */}
         <div
           data-readable="true"
-          data-loom-reveal="true"
-          className="loom-reveal grid items-end gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12"
+          className="grid items-end gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12"
         >
           <div>
             <IndexLabelDecode text="06 · CONTROL" />
             <h2
               id="section-control-heading"
-              className="mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Your keys.
-              <br className="hidden lg:inline" /> Your budget.
-              <br className="hidden lg:inline" /> Your history.
+              <span className="loom-choreo-headline">
+                Your keys.
+                <br className="hidden lg:inline" /> Your budget.
+                <br className="hidden lg:inline" /> Your history.
+              </span>
             </h2>
           </div>
 
-          <p className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
             Encrypt BYOK provider keys server-side with AES-256-GCM, enforce
             daily and monthly USD spend caps before streaming, toggle
             zero-history Privacy Mode, and inspect per-token and cached usage
@@ -169,13 +188,15 @@ export function ControlSection() {
         <div
           data-weave-anchor="control"
           data-rim-card="true"
-          data-loom-reveal="true"
-          style={{ ['--reveal-delay' as string]: '56ms' }}
-          className="loom-card-rim loom-reveal mt-8 overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+          className="loom-card-rim loom-choreo-card mt-8 overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
         >
-          <div className="grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-            {/* Column 1: AES-256-GCM Vault */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+          <div className="loom-parallax-inner">
+            <div className="grid divide-y divide-[var(--border-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+              {/* Column 1: AES-256-GCM Vault */}
+              <div
+                style={{ ['--choreo-i' as string]: 0 }}
+                className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+              >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -240,7 +261,10 @@ export function ControlSection() {
             </div>
 
             {/* Column 2: Daily & Monthly Spend Caps */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+            <div
+              style={{ ['--choreo-i' as string]: 1 }}
+              className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -326,7 +350,10 @@ export function ControlSection() {
             </div>
 
             {/* Column 3: Privacy Mode Tactile Toggle */}
-            <div className="flex min-w-0 flex-col justify-between p-5">
+            <div
+              style={{ ['--choreo-i' as string]: 2 }}
+              className="loom-choreo-item flex min-w-0 flex-col justify-between p-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -411,9 +438,13 @@ export function ControlSection() {
           </div>
 
           {/* Ledger Footer with ONE honest simulated note */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 font-mono text-xs text-[var(--text-muted)]">
+          <div
+            style={{ ['--choreo-i' as string]: 3 }}
+            className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3 font-mono text-xs text-[var(--text-muted)]"
+          >
             <span>Per-token &amp; cached usage · Strict Postgres RLS</span>
             <span>Simulated demo — no network, no keys</span>
+          </div>
           </div>
         </div>
       </section>

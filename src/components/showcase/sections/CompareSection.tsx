@@ -73,6 +73,7 @@ export function CompareSection() {
   const [showDiff, setShowDiff] = useState(false);
   const [showJudge, setShowJudge] = useState(true);
   const [vote, setVote] = useState<'A' | 'B' | null>(null);
+  const [counterProgress, setCounterProgress] = useState(1);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -81,14 +82,30 @@ export function CompareSection() {
       return () => window.clearTimeout(id);
     }
 
+    const triggerIfReady = () => {
+      const rect = el.getBoundingClientRect();
+      const vh = Math.max(1, window.innerHeight);
+      if (rect.bottom < vh * 0.15) {
+        setHasEntered(true);
+        setCounterProgress(1);
+        return true;
+      }
+      const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
+      if (rect.height > 0 && visiblePx / rect.height >= 0.4) {
+        setHasEntered(true);
+        return true;
+      }
+      return false;
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
+        if (entries[0]?.isIntersecting || triggerIfReady()) {
           setHasEntered(true);
           observer.disconnect();
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.4 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -97,22 +114,32 @@ export function CompareSection() {
   useEffect(() => {
     if (!hasEntered) return;
     if (isStaticMotionPreferred()) {
-      const id = window.setTimeout(() => setProgress(1), 0);
+      const id = window.setTimeout(() => {
+        setProgress(1);
+        setCounterProgress(1);
+      }, 0);
       return () => window.clearTimeout(id);
     }
 
     let cancelled = false;
     const start = performance.now();
     const initId = window.setTimeout(() => {
-      if (!cancelled) setProgress(0);
+      if (!cancelled) {
+        setProgress(0);
+        setCounterProgress(0);
+      }
     }, 0);
 
     let unsub: (() => void) | null = null;
     unsub = subscribeRaf((now) => {
       if (cancelled) return;
-      const next = Math.min(1, (now - start) / COMPARE_STREAM_MS);
+      const elapsed = now - start;
+      const next = Math.min(1, elapsed / COMPARE_STREAM_MS);
+      const countRatio = Math.min(1, elapsed / 720);
+      const countEased = 1 - Math.pow(1 - countRatio, 3);
       setProgress(next);
-      if (next >= 1) {
+      setCounterProgress(countEased);
+      if (next >= 1 && countRatio >= 1) {
         unsub?.();
         unsub = null;
       }
@@ -173,23 +200,25 @@ export function CompareSection() {
       <section
         ref={sectionRef}
         id="compare"
+        data-choreo-section="true"
         aria-labelledby="section-compare-heading"
         className="loom-rhythm-tight scroll-mt-20"
       >
         {/* Centered Editorial Header */}
         <div
           data-readable="true"
-          data-loom-reveal="true"
-          className="loom-reveal mx-auto flex max-w-2xl flex-col items-center text-center"
+          className="mx-auto flex max-w-2xl flex-col items-center text-center"
         >
           <IndexLabelDecode text="03 · COMPARE" />
           <h2
             id="section-compare-heading"
-            className="mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+            className="loom-line-mask mt-3 max-w-[22ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
           >
-            Compare models side by side without brand bias.
+            <span className="loom-choreo-headline">
+              Compare models side by side without brand bias.
+            </span>
           </h2>
-          <p className="mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+          <p className="loom-choreo-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
             Stream up to four models in parallel inside Split Arena, mask
             identities for Blind A/B/C/D voting, wipe in line-by-line diffs, and
             score answers with an AI Judge.
@@ -200,12 +229,14 @@ export function CompareSection() {
         <div
           data-weave-anchor="compare"
           data-rim-card="true"
-          data-loom-reveal="true"
-          style={{ ['--reveal-delay' as string]: '56ms' }}
-          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          {/* Arena Header & Controls */}
-          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
+          <div className="loom-parallax-inner">
+            {/* Arena Header & Controls */}
+            <div
+              style={{ ['--choreo-i' as string]: 0 }}
+              className="loom-choreo-item flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between"
+            >
             <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
               <Columns2 className="size-4 shrink-0 text-[var(--accent-primary)]" />
               <span
@@ -289,7 +320,8 @@ export function CompareSection() {
           {/* Prompt Context Strip Above Both Lanes */}
           <div
             data-testid="compare-section-prompt"
-            className="mt-4 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
+            style={{ ['--choreo-i' as string]: 1 }}
+            className="loom-choreo-item mt-4 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 sm:flex-row sm:items-baseline sm:gap-3"
           >
             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold uppercase tracking-wider text-[var(--accent-text)]">
               YOU · PROMPT
@@ -303,8 +335,9 @@ export function CompareSection() {
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {/* Lane A */}
             <div
+              style={{ ['--choreo-i' as string]: 2 }}
               className={cn(
-                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-choreo-item flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'A'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -322,8 +355,12 @@ export function CompareSection() {
                   >
                     {isMasked ? 'Model A · Masked' : 'gemini-4-hydrogen'}
                   </span>
-                  <span className="tabular-nums text-[var(--text-secondary)]">
-                    {(1.1 * Math.min(1, laneARatio)).toFixed(1)}s · 94 tok/s
+                  <span
+                    data-testid="compare-toks-a"
+                    className="tabular-nums text-[var(--text-secondary)]"
+                  >
+                    {(1.1 * Math.min(1, laneARatio)).toFixed(1)}s ·{' '}
+                    {Math.round(94 * counterProgress)} tok/s
                   </span>
                 </div>
 
@@ -365,8 +402,9 @@ export function CompareSection() {
 
             {/* Lane B */}
             <div
+              style={{ ['--choreo-i' as string]: 3 }}
               className={cn(
-                'flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
+                'loom-choreo-item flex min-w-0 flex-col justify-between rounded-[var(--radius-control)] border bg-[var(--bg-canvas)] p-4 transition-colors',
                 vote === 'B'
                   ? 'border-[var(--accent-primary)]'
                   : 'border-[var(--border-hairline)]'
@@ -384,8 +422,12 @@ export function CompareSection() {
                   >
                     {isMasked ? 'Model B · Masked' : 'openai/gpt-oss-120b'}
                   </span>
-                  <span className="tabular-nums text-[var(--text-secondary)]">
-                    {(1.6 * Math.min(1, laneBRatio)).toFixed(1)}s · 68 tok/s
+                  <span
+                    data-testid="compare-toks-b"
+                    className="tabular-nums text-[var(--text-secondary)]"
+                  >
+                    {(1.6 * Math.min(1, laneBRatio)).toFixed(1)}s ·{' '}
+                    {Math.round(68 * counterProgress)} tok/s
                   </span>
                 </div>
 
@@ -499,6 +541,7 @@ export function CompareSection() {
                 Simulated demo — no network, no keys
               </span>
             </div>
+          </div>
           </div>
         </div>
       </section>

@@ -151,26 +151,28 @@ export function RouteSection() {
       <LoomDivider />
       <section
         id="route"
+        data-choreo-section="true"
         aria-labelledby="section-route-heading"
         className="loom-rhythm-base scroll-mt-20"
       >
         {/* Split Header Above Wide Horizontal Pipeline Rail */}
         <div
           data-readable="true"
-          data-loom-reveal="true"
-          className="loom-reveal grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12"
+          className="grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12"
         >
           <div>
             <IndexLabelDecode text="02 · ROUTE" />
             <h2
               id="section-route-heading"
-              className="mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[20ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Every prompt finds its fastest, smartest path.
+              <span className="loom-choreo-headline">
+                Every prompt finds its fastest, smartest path.
+              </span>
             </h2>
           </div>
 
-          <p className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
             Looma&apos;s orchestrator classifies intent inside a 2.5s timeout
             with deterministic heuristic fallback, applies your Balanced,
             Fastest, Cheapest, or Privacy-First policy, and fails over before
@@ -182,12 +184,14 @@ export function RouteSection() {
         <div
           data-weave-anchor="route"
           data-rim-card="true"
-          data-loom-reveal="true"
-          style={{ ['--reveal-delay' as string]: '56ms' }}
-          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          {/* Control Bar: Policy Tabs + Simulate Failover Button */}
-          <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between">
+          <div className="loom-parallax-inner">
+            {/* Control Bar: Policy Tabs + Simulate Failover Button */}
+            <div
+              style={{ ['--choreo-i' as string]: 0 }}
+              className="loom-choreo-item flex flex-col gap-3 border-b border-[var(--border-hairline)] pb-4 md:flex-row md:items-center md:justify-between"
+            >
             <div
               role="tablist"
               aria-label="Orchestrator routing policies"
@@ -255,7 +259,10 @@ export function RouteSection() {
           {/* Horizontal Pipeline Rail: Prompt -> Classifier -> Policy Gate -> Active Model + Failover */}
           <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,0.95fr)_24px_minmax(0,1fr)_24px_minmax(0,1fr)_24px_minmax(0,1.25fr)] lg:items-center lg:gap-0">
             {/* Node 1: Prompt */}
-            <div className="min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div
+              style={{ ['--choreo-i' as string]: 1 }}
+              className="loom-choreo-item min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+            >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>01 · Prompt</span>
                 <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
@@ -280,7 +287,10 @@ export function RouteSection() {
             </div>
 
             {/* Node 2: Classifier */}
-            <div className="min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div
+              style={{ ['--choreo-i' as string]: 2 }}
+              className="loom-choreo-item min-w-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+            >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>02 · Classifier</span>
                 <Cpu className="size-3.5 text-[var(--accent-primary)]" />
@@ -309,7 +319,10 @@ export function RouteSection() {
             </div>
 
             {/* Node 3: Policy Gate */}
-            <div className="rounded-[var(--radius-control)] border border-[var(--accent-primary)] bg-[var(--bg-canvas)] p-3.5">
+            <div
+              style={{ ['--choreo-i' as string]: 3 }}
+              className="loom-choreo-item rounded-[var(--radius-control)] border border-[var(--accent-primary)] bg-[var(--bg-canvas)] p-3.5"
+            >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>03 · Policy Gate</span>
                 <Shield className="size-3.5 text-[var(--accent-primary)]" />
@@ -340,7 +353,10 @@ export function RouteSection() {
             </div>
 
             {/* Node 4: Active Model + Automatic Failover Stack */}
-            <div className="min-w-0 space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+            <div
+              style={{ ['--choreo-i' as string]: 4 }}
+              className="loom-choreo-item min-w-0 space-y-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+            >
               <div className="flex items-center justify-between font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
                 <span>04 · Execution Target</span>
                 <Route className="size-3.5 text-[var(--accent-primary)]" />
@@ -419,7 +435,10 @@ export function RouteSection() {
           </div>
 
           {/* Footer: Status readout + ONE honest simulated note */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs">
+          <div
+            style={{ ['--choreo-i' as string]: 5 }}
+            className="loom-choreo-item mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs"
+          >
             <span className="text-[var(--text-secondary)]">
               {failoverPhase === 'fault'
                 ? 'Detected pre-first-token 429 — promoting fallback chain…'
@@ -430,6 +449,7 @@ export function RouteSection() {
             <span className="text-[var(--text-muted)]">
               Simulated demo — no network, no keys
             </span>
+          </div>
           </div>
         </div>
       </section>

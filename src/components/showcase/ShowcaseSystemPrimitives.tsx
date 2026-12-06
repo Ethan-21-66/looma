@@ -13,7 +13,9 @@ const DECODE_DURATION_MS = 280; // Strictly < 320ms
 const MAX_MAGNETIC_PX = 6; // Strictly <= 6px on primary CTA only
 
 /**
- * 1px hairline divider that draws in via scaleX(0 -> 1) over --dur-slow on first entry.
+ * 1px hairline divider that draws outward from center (scaleX 0 -> 1)
+ * via CSS scroll-driven animation-timeline: view() where supported,
+ * with position-derived IntersectionObserver fallback.
  */
 export function LoomDivider({ className }: { className?: string }) {
   return (
@@ -27,7 +29,8 @@ export function LoomDivider({ className }: { className?: string }) {
 
 /**
  * Mono index-label decode (< 320ms, first entry only, section eyebrows & index labels only).
- * Accessible: renders exact text in SSR and aria-label; instant under reduced-motion / Save-Data.
+ * Accessible: renders exact text in SSR and sr-only; instant under reduced-motion / Save-Data
+ * or when a section was already passed during an anchor jump.
  */
 export function IndexLabelDecode({
   text,
@@ -49,7 +52,7 @@ export function IndexLabelDecode({
 
     let unsubRaf: (() => void) | null = null;
 
-    const runDecode = () => {
+    const runDecode = (durationMs = DECODE_DURATION_MS) => {
       if (decodedRef.current) return;
       decodedRef.current = true;
       setIsDecoding(true);
@@ -57,7 +60,7 @@ export function IndexLabelDecode({
 
       unsubRaf = subscribeRaf((now) => {
         const elapsed = now - start;
-        const ratio = Math.min(1, elapsed / DECODE_DURATION_MS);
+        const ratio = Math.min(1, elapsed / durationMs);
         const settledCount = Math.floor(ratio * text.length);
 
         if (ratio >= 1) {
@@ -83,23 +86,42 @@ export function IndexLabelDecode({
       });
     };
 
-    if (typeof IntersectionObserver !== 'function') {
-      return;
+    const parentSection = el.closest<HTMLElement>('[data-choreo-section="true"]');
+    const handleChoreoEnter = (event: Event) => {
+      const mode = (event as CustomEvent<{ mode?: string }>).detail?.mode;
+      if (mode === 'passed') {
+        decodedRef.current = true;
+        return;
+      }
+      runDecode(mode === 'settled' ? 180 : DECODE_DURATION_MS);
+    };
+
+    if (parentSection) {
+      parentSection.addEventListener('looma:choreo-enter', handleChoreoEnter);
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          observer.disconnect();
-          runDecode();
-        }
-      },
-      { threshold: 0.2 }
-    );
-    observer.observe(el);
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver === 'function') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            observer?.disconnect();
+            const state = parentSection?.getAttribute('data-choreo-state');
+            if (state === 'passed') {
+              decodedRef.current = true;
+              return;
+            }
+            runDecode(state === 'settled' ? 180 : DECODE_DURATION_MS);
+          }
+        },
+        { threshold: 0.15 }
+      );
+      observer.observe(el);
+    }
 
     return () => {
-      observer.disconnect();
+      parentSection?.removeEventListener('looma:choreo-enter', handleChoreoEnter);
+      observer?.disconnect();
       unsubRaf?.();
     };
   }, [text]);
@@ -127,9 +149,11 @@ export function IndexLabelDecode({
 
 /**
  * Single runtime mounted once on `/` that drives:
- * 1) Once-only IntersectionObserver scroll reveals (threshold 0.2, opacity + translateY <= 16px, 48ms stagger, max 6 items)
- * 2) 1px divider scaleX draw-in
- * 3) Fine-pointer interaction primitives on ONE shared rAF loop:
+ * 1) Position-derived, fast-scroll-safe choreographed section entry sequences
+ *    (normal scroll -> 'entered', anchor jump -> 240ms 'settled', skipped above -> instant 'passed')
+ * 2) Once-only IntersectionObserver + scroll position reconciliation for reveals & 1px dividers
+ * 3) Fallback transform-only 10px inner parallax when CSS animation-timeline: view() is unsupported
+ * 4) Fine-pointer interaction primitives on ONE shared rAF loop:
  *    - Card 1px hairline border-rim illumination (--mx / --my)
  *    - Primary CTA magnetic pull (<= 6px, spring settle)
  */
@@ -139,38 +163,149 @@ export function ShowcaseInteractionRuntime() {
       return;
     }
 
-    // 1. Once-only IntersectionObserver for reveals & 1px dividers
-    let revealObserver: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver === 'function') {
-      const revealNodes = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '[data-loom-reveal="true"], [data-loom-divider="true"]'
-        )
-      );
+    const supportsViewTimeline =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('animation-timeline: view()');
 
-      const viewportThresholdY = window.innerHeight * 0.94;
+    const choreoSections = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-choreo-section="true"]')
+    );
+    const revealNodes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-loom-reveal="true"], [data-loom-divider="true"]'
+      )
+    );
+    const parallaxNodes = supportsViewTimeline
+      ? []
+      : Array.from(
+          document.querySelectorAll<HTMLElement>('.loom-parallax-inner')
+        );
+
+    const vhInit = Math.max(1, window.innerHeight);
+
+    // Initialize section choreography states cleanly from current scroll position (fast-scroll & deep-link safe)
+    for (const section of choreoSections) {
+      const rect = section.getBoundingClientRect();
+      if (rect.bottom < vhInit * 0.12) {
+        section.setAttribute('data-choreo-state', 'passed');
+      } else if (rect.top <= vhInit * 0.88) {
+        section.setAttribute('data-choreo-state', 'entered');
+      } else {
+        section.setAttribute('data-choreo-state', 'pending');
+      }
+    }
+
+    for (const node of revealNodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.top > vhInit * 0.94) {
+        node.setAttribute('data-reveal-state', 'pending');
+      } else {
+        node.setAttribute('data-reveal-state', 'visible');
+      }
+    }
+
+    let lastScrollY = window.scrollY;
+    let jumpUntilMs = 0;
+
+    const markJumpWindow = () => {
+      jumpUntilMs = performance.now() + 900;
+    };
+
+    const reconcilePositions = () => {
+      const now = performance.now();
+      const currentY = window.scrollY;
+      const vh = Math.max(1, window.innerHeight);
+
+      if (Math.abs(currentY - lastScrollY) > vh * 0.85) {
+        jumpUntilMs = now + 900;
+      }
+      lastScrollY = currentY;
+      const isJump = now <= jumpUntilMs;
+
+      for (const section of choreoSections) {
+        const current = section.getAttribute('data-choreo-state');
+        if (current !== 'pending') continue;
+
+        const rect = section.getBoundingClientRect();
+        if (rect.bottom < vh * 0.12) {
+          // Skipped above viewport during jump -> final state immediately, zero flash
+          section.setAttribute('data-choreo-state', 'passed');
+          section.dispatchEvent(
+            new CustomEvent('looma:choreo-enter', {
+              detail: { mode: 'passed' },
+            })
+          );
+        } else if (rect.top <= vh * 0.88) {
+          const mode = isJump ? 'settled' : 'entered';
+          section.setAttribute('data-choreo-state', mode);
+          section.dispatchEvent(
+            new CustomEvent('looma:choreo-enter', {
+              detail: { mode },
+            })
+          );
+        }
+      }
+
       for (const node of revealNodes) {
+        if (node.getAttribute('data-reveal-state') !== 'pending') continue;
         const rect = node.getBoundingClientRect();
-        if (rect.top > viewportThresholdY) {
-          node.setAttribute('data-reveal-state', 'pending');
-        } else {
+        if (rect.bottom < vh * 0.15 || rect.top <= vh * 0.92) {
           node.setAttribute('data-reveal-state', 'visible');
         }
       }
 
+      // Fallback 10px inner parallax (+5px -> -5px) only when CSS animation-timeline: view() is unsupported
+      if (parallaxNodes.length > 0) {
+        for (const node of parallaxNodes) {
+          const rect = node.getBoundingClientRect();
+          if (rect.bottom < -40 || rect.top > vh + 40) continue;
+          const ratio = Math.min(
+            1,
+            Math.max(0, (vh - rect.top) / Math.max(1, vh + rect.height))
+          );
+          const offsetY = 5 - ratio * 10;
+          node.style.setProperty('--loom-parallax-y', `${offsetY.toFixed(2)}px`);
+        }
+      }
+    };
+
+    let scrollCheckScheduled = false;
+    let unsubScrollCheck: (() => void) | null = null;
+    const scheduleReconcile = () => {
+      if (scrollCheckScheduled) return;
+      scrollCheckScheduled = true;
+      unsubScrollCheck = subscribeRaf(() => {
+        scrollCheckScheduled = false;
+        unsubScrollCheck?.();
+        unsubScrollCheck = null;
+        reconcilePositions();
+      });
+    };
+
+    let revealObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver === 'function') {
       revealObserver = new IntersectionObserver(
         (entries) => {
+          let anyIntersecting = false;
           for (const entry of entries) {
             if (entry.isIntersecting) {
-              const target = entry.target as HTMLElement;
-              target.setAttribute('data-reveal-state', 'visible');
-              revealObserver?.unobserve(target);
+              anyIntersecting = true;
+              break;
             }
           }
+          if (anyIntersecting) {
+            reconcilePositions();
+          }
         },
-        { threshold: 0.2 }
+        { threshold: [0.05, 0.18] }
       );
 
+      for (const section of choreoSections) {
+        if (section.getAttribute('data-choreo-state') === 'pending') {
+          revealObserver.observe(section);
+        }
+      }
       for (const node of revealNodes) {
         if (node.getAttribute('data-reveal-state') === 'pending') {
           revealObserver.observe(node);
@@ -178,10 +313,35 @@ export function ShowcaseInteractionRuntime() {
       }
     }
 
+    const handleDocumentClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (anchor) {
+        markJumpWindow();
+        window.setTimeout(reconcilePositions, 120);
+        window.setTimeout(reconcilePositions, 420);
+      }
+    };
+
+    const handleHashChange = () => {
+      markJumpWindow();
+      scheduleReconcile();
+    };
+
+    window.addEventListener('scroll', scheduleReconcile, { passive: true });
+    window.addEventListener('resize', scheduleReconcile, { passive: true });
+    window.addEventListener('hashchange', handleHashChange);
+    document.addEventListener('click', handleDocumentClick);
+
     // 2. Fine-pointer only interaction loop (shared rAF, zero idle spin)
     if (!isFinePointerDevice()) {
       return () => {
         revealObserver?.disconnect();
+        unsubScrollCheck?.();
+        window.removeEventListener('scroll', scheduleReconcile);
+        window.removeEventListener('resize', scheduleReconcile);
+        window.removeEventListener('hashchange', handleHashChange);
+        document.removeEventListener('click', handleDocumentClick);
       };
     }
 
@@ -190,7 +350,6 @@ export function ShowcaseInteractionRuntime() {
     let pointerDirty = false;
     let activeRimCard: HTMLElement | null = null;
 
-    // Magnetic primary CTA state (clamped <= 6px)
     const magneticTargets = Array.from(
       document.querySelectorAll<HTMLElement>('[data-magnetic="true"]')
     );
@@ -212,9 +371,9 @@ export function ShowcaseInteractionRuntime() {
         if (pointerDirty) {
           pointerDirty = false;
 
-          // Update 1px hairline border-rim (--mx / --my) on hovered rim card
           const hit = document.elementFromPoint(pointerX, pointerY);
-          const rimCard = hit?.closest<HTMLElement>('[data-rim-card="true"]') ?? null;
+          const rimCard =
+            hit?.closest<HTMLElement>('[data-rim-card="true"]') ?? null;
 
           if (activeRimCard && activeRimCard !== rimCard) {
             activeRimCard.style.setProperty('--rim-active', '0');
@@ -230,7 +389,6 @@ export function ShowcaseInteractionRuntime() {
             rimCard.style.setProperty('--rim-active', '1');
           }
 
-          // Compute magnetic target offset (<= 6px) for primary CTA only
           for (const el of magneticTargets) {
             const st = magneticState.get(el);
             if (!st) continue;
@@ -256,7 +414,6 @@ export function ShowcaseInteractionRuntime() {
           }
         }
 
-        // Smooth spring settle on magnetic primary CTA
         for (const el of magneticTargets) {
           const st = magneticState.get(el);
           if (!st) continue;
@@ -310,7 +467,12 @@ export function ShowcaseInteractionRuntime() {
 
     return () => {
       revealObserver?.disconnect();
+      unsubScrollCheck?.();
       unsubRaf?.();
+      window.removeEventListener('scroll', scheduleReconcile);
+      window.removeEventListener('resize', scheduleReconcile);
+      window.removeEventListener('hashchange', handleHashChange);
+      document.removeEventListener('click', handleDocumentClick);
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerleave', handlePointerLeave);
     };

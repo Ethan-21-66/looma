@@ -152,26 +152,28 @@ export function StudioSection() {
       <section
         ref={sectionRef}
         id="studio"
+        data-choreo-section="true"
         aria-labelledby="section-studio-heading"
         className="loom-rhythm-tight scroll-mt-20"
       >
         {/* Split Header Above Full-Width Architectural Filmstrip */}
         <div
           data-readable="true"
-          data-loom-reveal="true"
-          className="loom-reveal grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12"
+          className="grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12"
         >
           <div>
             <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
-              className="mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="loom-line-mask mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              Async image and video generation, wired straight into your thread.
+              <span className="loom-choreo-headline">
+                Async image and video generation, wired straight into your thread.
+              </span>
             </h2>
           </div>
 
-          <p className="max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
+          <p className="loom-choreo-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end">
             Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
             (kling-v1.6) with idempotent submissions, reusable settings,
             favorites, and one-click handoff into Chat or Canvas.
@@ -182,12 +184,14 @@ export function StudioSection() {
         <div
           data-weave-anchor="studio"
           data-rim-card="true"
-          data-loom-reveal="true"
-          style={{ ['--reveal-delay' as string]: '56ms' }}
-          className="loom-card-rim loom-reveal mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-choreo-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
         >
-          {/* Filmstrip Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
+          <div className="loom-parallax-inner">
+            {/* Filmstrip Header */}
+            <div
+              style={{ ['--choreo-i' as string]: 0 }}
+              className="loom-choreo-item flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5"
+            >
             <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
               <Video className="size-4 text-[var(--accent-primary)]" />
               <span>Kling AI Filmstrip · kling-v1.6</span>
@@ -223,7 +227,7 @@ export function StudioSection() {
 
           {/* 3 Blueprint Storyboard Frames */}
           <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-            {FRAMES.map((item) => {
+            {FRAMES.map((item, idx) => {
               const rawLocal =
                 (progress - item.startAt) /
                 Math.max(0.01, item.endAt - item.startAt);
@@ -241,7 +245,8 @@ export function StudioSection() {
                   key={item.id}
                   data-testid={`studio-${item.id}`}
                   data-status={status.toLowerCase()}
-                  className="flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
+                  style={{ ['--choreo-i' as string]: idx + 1 }}
+                  className="loom-choreo-item flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-xs">
                     <span className="font-semibold text-[var(--text-primary)]">
@@ -393,6 +398,7 @@ export function StudioSection() {
             <span className="font-mono text-xs text-[var(--text-muted)]">
               Simulated demo — no network, no keys
             </span>
+          </div>
           </div>
         </div>
       </section>
