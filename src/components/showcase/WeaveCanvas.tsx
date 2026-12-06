@@ -20,11 +20,11 @@ const DISTURBANCE_RADIUS_CSS_PX = 180; // 160-200px physical CSS radius
 const MAX_POINTER_BEND_CSS_PX = 6; // Damped <= 6px bend toward pointer
 const CARD_LIVE_BUFFER_CSS_PX = 24; // No live vermilion thread within 24px of any card/container edge
 const READABLE_PAD_CSS_PX = 28; // Clear outer margin around [data-readable] text columns
-const MAX_DPR = 1.75;
+const MAX_DPR = 1.5;
 const MIN_DPR = 1.0;
 const MIN_DENSITY = 0.5;
 const FPS_WATCHDOG_FRAME_MS = 20;
-const WATCHDOG_BOOT_GRACE_MS = 1200;
+const WATCHDOG_BOOT_GRACE_MS = 1600;
 const RECT_MEASURE_THROTTLE_MS = 48;
 
 const ANCHOR_NAMES = ['route', 'compare', 'canvas', 'studio', 'control'] as const;
@@ -805,10 +805,11 @@ export function WeaveCanvas() {
     let targetScenePhase = 0;
     let smoothScenePhase = 0;
 
-    // Gradual adaptive-quality watchdog (lowers DPR -> lowers density; never halts uTime)
+    // Gradual adaptive-quality watchdog (lowers density FIRST with 0ms stall -> then DPR if sustained; never halts uTime)
     let lastFrameTime = mountTimeMs;
     let sampleCount = 0;
     let accumDelta = 0;
+    let consecutiveSlowWindows = 0;
 
     const getActiveInstanceCount = () => {
       if (!pipeline) return 0;
@@ -1261,44 +1262,50 @@ export function WeaveCanvas() {
           scrollVelocity: smoothScrollVel,
         });
 
-        // Gradual adaptive-quality watchdog after boot grace window (never stops uTime!)
+        // Gradual adaptive-quality watchdog after boot grace window (zero-stall density step first, DPR only on sustained lag; never stops uTime!)
         if (now - mountTimeMs > WATCHDOG_BOOT_GRACE_MS) {
-          accumDelta += rawDt;
+          accumDelta += Math.min(rawDt, 45);
           sampleCount += 1;
-          if (sampleCount >= 30) {
+          if (sampleCount >= 45) {
             const avgMs = accumDelta / sampleCount;
             if (avgMs > FPS_WATCHDOG_FRAME_MS) {
-              if (currentDpr > MIN_DPR) {
-                const prevDpr = currentDpr;
-                dprCeiling = Math.max(
-                  MIN_DPR,
-                  Number((currentDpr - 0.25).toFixed(2))
-                );
-                resize();
-                weavePerf.recordWatchdog({
-                  atMs: Math.round(now - mountTimeMs),
-                  reason: `DPR step (avg ${avgMs.toFixed(1)}ms)`,
-                  fromDpr: prevDpr,
-                  toDpr: currentDpr,
-                  fromDensity: density,
-                  toDensity: density,
-                });
-              } else if (density > MIN_DENSITY) {
-                const prevDensity = density;
-                density = Math.max(
-                  MIN_DENSITY,
-                  Number((density - 0.25).toFixed(2))
-                );
-                container.setAttribute('data-webgl-density', String(density));
-                weavePerf.recordWatchdog({
-                  atMs: Math.round(now - mountTimeMs),
-                  reason: `Density step (avg ${avgMs.toFixed(1)}ms)`,
-                  fromDpr: currentDpr,
-                  toDpr: currentDpr,
-                  fromDensity: prevDensity,
-                  toDensity: density,
-                });
+              consecutiveSlowWindows += 1;
+              if (consecutiveSlowWindows >= 2) {
+                consecutiveSlowWindows = 0;
+                if (density > MIN_DENSITY) {
+                  const prevDensity = density;
+                  density = Math.max(
+                    MIN_DENSITY,
+                    Number((density - 0.25).toFixed(2))
+                  );
+                  container.setAttribute('data-webgl-density', String(density));
+                  weavePerf.recordWatchdog({
+                    atMs: Math.round(now - mountTimeMs),
+                    reason: `Density step (avg ${avgMs.toFixed(1)}ms)`,
+                    fromDpr: currentDpr,
+                    toDpr: currentDpr,
+                    fromDensity: prevDensity,
+                    toDensity: density,
+                  });
+                } else if (currentDpr > MIN_DPR) {
+                  const prevDpr = currentDpr;
+                  dprCeiling = Math.max(
+                    MIN_DPR,
+                    Number((currentDpr - 0.25).toFixed(2))
+                  );
+                  resize();
+                  weavePerf.recordWatchdog({
+                    atMs: Math.round(now - mountTimeMs),
+                    reason: `DPR step (avg ${avgMs.toFixed(1)}ms)`,
+                    fromDpr: prevDpr,
+                    toDpr: currentDpr,
+                    fromDensity: density,
+                    toDensity: density,
+                  });
+                }
               }
+            } else {
+              consecutiveSlowWindows = 0;
             }
             accumDelta = 0;
             sampleCount = 0;

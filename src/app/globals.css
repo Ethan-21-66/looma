@@ -492,7 +492,8 @@ html.loom-launching footer {
     transform 360ms var(--ease-enter) 150ms;
 }
 
-.loom-choreo-card {
+.loom-choreo-card,
+.loom-card-rim.loom-choreo-card {
   position: relative;
   opacity: 1;
   transform: translate3d(0, 0, 0);
@@ -564,6 +565,7 @@ html.loom-launching footer {
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-headline,
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-body,
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-card,
+[data-choreo-section][data-choreo-state="settled"] .loom-card-rim.loom-choreo-card,
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-item {
   transition-duration: var(--dur-base);
   transition-delay: calc(var(--choreo-i, 0) * 20ms);

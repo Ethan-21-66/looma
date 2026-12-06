@@ -228,7 +228,7 @@ export function ShowcaseInteractionRuntime() {
         if (current !== 'pending') continue;
 
         const rect = section.getBoundingClientRect();
-        if (rect.bottom < vh * 0.12) {
+        if (rect.bottom < vh * 0.22) {
           // Skipped above viewport during jump -> final state immediately, zero flash
           section.setAttribute('data-choreo-state', 'passed');
           section.dispatchEvent(
