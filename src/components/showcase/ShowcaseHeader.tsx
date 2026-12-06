@@ -322,7 +322,7 @@ export function ShowcaseHeader() {
           : 'border-[var(--border-hairline)]'
       )}
     >
-      <div className="mx-auto flex h-16 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-[1160px] items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
         {/* Brand */}
         <Link
           href="/"
@@ -401,18 +401,18 @@ export function ShowcaseHeader() {
             </Suspense>
           </div>
 
-          <div className="flex h-11 w-9 shrink-0 items-center justify-center min-[1120px]:hidden">
-            <Suspense fallback={<div aria-hidden="true" className="size-8" />}>
-              <Show when="signed-in">
+          <Suspense fallback={null}>
+            <Show when="signed-in">
+              <div className="flex h-11 shrink-0 items-center justify-center min-[1120px]:hidden">
                 <ShowcaseAccountMenu />
-              </Show>
-            </Suspense>
-          </div>
+              </div>
+            </Show>
+          </Suspense>
 
           <Link
             href="/workspace"
             data-testid="header-open-console"
-            className="loom-btn loom-btn-secondary inline-flex h-11 items-center gap-1 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)]"
+            className="loom-btn loom-btn-secondary inline-flex h-11 shrink-0 items-center gap-1 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:text-[var(--accent-text)] sm:px-3"
           >
             <span className="hidden sm:inline">Open Console</span>
             <span className="sm:hidden">Console</span>
@@ -430,7 +430,7 @@ export function ShowcaseHeader() {
                 : 'Open navigation menu'
             }
             data-testid="showcase-mobile-menu-toggle"
-            className="inline-flex size-11 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] min-[1120px]:hidden"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] min-[1120px]:hidden"
           >
             {mobileMenuOpen ? (
               <X className="size-4" strokeWidth={1.75} />

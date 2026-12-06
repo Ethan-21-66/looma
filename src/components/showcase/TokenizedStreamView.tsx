@@ -24,8 +24,8 @@ export function TokenizedSegments({
         if (seg.style === 'code') {
           return (
             <code
-              key={idx}
-              className="inline-block max-w-full align-bottom whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-xs text-[var(--accent-text)]"
+              key={`${idx}-${seg.text}`}
+              className="loom-pill-in inline-block max-w-full align-baseline whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-xs leading-none text-[var(--accent-text)]"
             >
               {seg.text}
             </code>

@@ -32,6 +32,10 @@ export function sliceStreamSegments(
     if (seg.text.length <= remaining) {
       out.push(seg);
       remaining -= seg.text.length;
+    } else if (seg.style === 'code') {
+      // Inline code pills render ONLY as complete atomic units (never letter-by-letter, zero reflow)
+      remaining = 0;
+      break;
     } else {
       out.push({
         text: seg.text.slice(0, remaining),

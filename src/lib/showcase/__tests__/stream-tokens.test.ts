@@ -59,4 +59,26 @@ describe('pre-tokenized showcase stream slicing', () => {
       });
     }
   });
+
+  it('streams inline code pills as complete atomic units only (never partial letter-by-letter)', () => {
+    const total = countBlocksChars(SAMPLE_BLOCKS);
+    const fullCodeTokens = new Set(['MAX_CONCURRENT_STREAMS = 2', '12s', '429']);
+
+    for (let budget = 0; budget <= total; budget += 1) {
+      const sliced = sliceStreamBlocks(SAMPLE_BLOCKS, budget);
+      for (const block of sliced) {
+        const segLists =
+          block.type === 'heading' || block.type === 'paragraph'
+            ? [block.segments]
+            : block.items;
+        for (const segs of segLists) {
+          for (const seg of segs) {
+            if (seg.style === 'code') {
+              expect(fullCodeTokens.has(seg.text)).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
 });

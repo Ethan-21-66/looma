@@ -110,7 +110,7 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
               style: 'plain',
             },
             { text: 'Kaikado Café', style: 'bold' },
-            { text: ' in its 1927 renovated tram-depot building.', style: 'plain' },
+            { text: ' in a century-old listed building.', style: 'plain' },
           ],
         ],
       },

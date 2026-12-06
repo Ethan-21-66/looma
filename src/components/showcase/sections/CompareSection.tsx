@@ -222,20 +222,23 @@ export function CompareSection() {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-testid="compare-controls-row"
+              className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
+            >
               <button
                 type="button"
                 onClick={handleToggleBlind}
                 aria-pressed={blindMode}
                 data-testid="compare-toggle-blind"
                 className={cn(
-                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors sm:min-h-[36px]',
                   blindMode
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 )}
               >
-                <EyeOff className="size-3.5 text-[var(--accent-primary)]" />
+                <EyeOff className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
                 <span>Blind Mode</span>
               </button>
 
@@ -245,13 +248,13 @@ export function CompareSection() {
                 aria-pressed={showDiff}
                 data-testid="compare-toggle-diff"
                 className={cn(
-                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors sm:min-h-[36px]',
                   showDiff
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 )}
               >
-                <GitCompareArrows className="size-3.5 text-[var(--accent-primary)]" />
+                <GitCompareArrows className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
                 <span>Diff</span>
               </button>
 
@@ -261,13 +264,13 @@ export function CompareSection() {
                 aria-pressed={showJudge}
                 data-testid="compare-toggle-judge"
                 className={cn(
-                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors',
+                  'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs font-medium transition-colors sm:min-h-[36px]',
                   showJudge
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 )}
               >
-                <Scale className="size-3.5 text-[var(--accent-primary)]" />
+                <Scale className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
                 <span>AI Judge</span>
               </button>
 
@@ -275,10 +278,10 @@ export function CompareSection() {
                 type="button"
                 onClick={handleReplay}
                 aria-label="Replay split arena stream"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-[36px] sm:px-2.5"
               >
-                <RotateCcw className="size-3.5" />
-                <span className="hidden sm:inline">Replay</span>
+                <RotateCcw className="size-3.5 shrink-0" />
+                <span>Replay</span>
               </button>
             </div>
           </div>
