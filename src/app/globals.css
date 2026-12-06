@@ -70,7 +70,7 @@
    - Motion: 120 / 240 / 480 / 800ms + enter / exit / spring curves
    ============================================================================ */
 
-/* Light Mode — "Warm Studio Paper" */
+/* Light Mode — "Warm Studio Paper" (Designed for Daylight, Not Inverted Dark) */
 :root {
   /* 3 Surface Depths */
   --surface-0: #F6F5F0;
@@ -80,27 +80,27 @@
   --bg-surface: var(--surface-1);
   --bg-subtle: var(--surface-2);
 
-  /* 1px Low-Alpha Hairlines */
-  --border-hairline: rgba(20, 20, 19, 0.14);
-  --border-strong: rgba(20, 20, 19, 0.28);
-  --border-hover: rgba(20, 20, 19, 0.42);
-  --rim-highlight: rgba(224, 68, 34, 0.58);
+  /* 1px Low-Alpha Warm-Ink Hairlines & Ambient Paper Elevation */
+  --border-hairline: rgba(38, 34, 30, 0.11);
+  --border-strong: rgba(38, 34, 30, 0.2);
+  --border-hover: rgba(38, 34, 30, 0.36);
+  --rim-highlight: rgba(212, 58, 26, 0.56);
+  --card-elevation:
+    0 1px 2px rgba(28, 25, 23, 0.04),
+    0 14px 32px -12px rgba(28, 25, 23, 0.07);
 
-  /* Typography & Ink */
-  --text-primary: #141413;
-  --text-secondary: #43423E;
-  --text-muted: #56544E;
+  /* Typography & Ink (>= 4.5:1 verified across all pairs) */
+  --text-primary: #141312;
+  --text-secondary: #4A4641;
+  --text-muted: #5C5751;
   --measure-body: 62ch;
   --leading-body: 1.58;
   --tracking-display: -0.035em;
   --tracking-heading: -0.03em;
 
-  /* Signal Vermilion Accent & WCAG AA Text/Fill Tokens */
-  --accent-primary: #E04422;
-  --accent-primary-hover: #C83818;
-  /* WCAG AA accessible accent text & strong button fill on Warm Paper:
-     #C2371A on #F6F5F0 = 4.99:1; #C2371A on #FFFFFF = 5.45:1; #C2371A on #EFECE6 = 4.62:1;
-     #FFFFFF on #C2371A = 5.45:1. (#E04422 with #FFFFFF is 4.18:1 — large/bold only.) */
+  /* Signal Vermilion Accent (#D43A1A >= 3:1 graphics contrast on #F6F5F0; #C2371A >= 4.5:1 small text) */
+  --accent-primary: #D43A1A;
+  --accent-primary-hover: #B83115;
   --accent-text: #C2371A;
   --accent-text-hover: #A92E14;
   --accent-fill-strong: #C2371A;
@@ -175,17 +175,20 @@
 .dark {
   /* 3 Surface Depths */
   --surface-0: #0A0B0D;
-  --surface-1: #111317;
-  --surface-2: #181B20;
+  --surface-1: #101216;
+  --surface-2: #171A20;
   --bg-canvas: var(--surface-0);
   --bg-surface: var(--surface-1);
   --bg-subtle: var(--surface-2);
 
-  /* 1px Low-Alpha Hairlines */
-  --border-hairline: rgba(243, 242, 238, 0.1);
-  --border-strong: rgba(243, 242, 238, 0.2);
-  --border-hover: rgba(243, 242, 238, 0.36);
+  /* 1px Specular Top & Side Hairlines */
+  --border-hairline: rgba(232, 228, 218, 0.08);
+  --border-strong: rgba(232, 228, 218, 0.14);
+  --border-hover: rgba(232, 228, 218, 0.28);
   --rim-highlight: rgba(255, 86, 48, 0.72);
+  --card-elevation:
+    inset 0 1px 0 rgba(232, 228, 218, 0.12),
+    0 20px 44px -26px rgba(0, 0, 0, 0.72);
 
   /* Typography & Ink */
   --text-primary: #F3F2EE;
@@ -473,23 +476,39 @@ html.loom-launching footer {
   transform: translate3d(0, 14px, 0);
 }
 
-/* Stage 6.7: Choreographed Section Entry Sequence (transform & opacity ONLY)
-   eyebrow decode (<320ms) -> headline line-mask -> body (+12px) -> card shell (+16px, 480ms out-expo + 1px border draw-in) -> staggered internals (50ms, max 6) */
+/* Dimensional Studio Backdrops (whisper-subtle top illumination on Dark & Warm Paper) */
+.loom-studio-backdrop {
+  background: radial-gradient(
+    ellipse 85% 56% at 50% 0%,
+    #FCFBF8 0%,
+    #F6F5F0 74%
+  );
+}
+
+.dark .loom-studio-backdrop {
+  background: radial-gradient(
+    ellipse 80% 52% at 50% 0%,
+    #121418 0%,
+    #0A0B0D 72%
+  );
+}
+
+/* Stage 6.8: Zero-Flash Choreographed Section Entry Sequences (transform, opacity, clip-path, stroke-dashoffset ONLY) */
 .loom-choreo-headline {
   display: block;
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 420ms var(--ease-enter) 70ms,
-    transform 420ms var(--ease-enter) 70ms;
+    opacity 440ms var(--ease-enter) 60ms,
+    transform 440ms var(--ease-enter) 60ms;
 }
 
 .loom-choreo-body {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 360ms var(--ease-enter) 150ms,
-    transform 360ms var(--ease-enter) 150ms;
+    opacity 380ms var(--ease-enter) 140ms,
+    transform 380ms var(--ease-enter) 140ms;
 }
 
 .loom-choreo-card,
@@ -498,8 +517,8 @@ html.loom-launching footer {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity var(--dur-slow) var(--ease-enter) 210ms,
-    transform var(--dur-slow) var(--ease-enter) 210ms,
+    opacity var(--dur-slow) var(--ease-enter) 180ms,
+    transform var(--dur-slow) var(--ease-enter) 180ms,
     border-color var(--dur-base) var(--ease-enter);
 }
 
@@ -523,42 +542,152 @@ html.loom-launching footer {
   transform: scaleX(1);
   opacity: 0;
   transition:
-    transform var(--dur-slow) var(--ease-enter) 220ms,
-    opacity 260ms var(--ease-exit) 680ms;
+    transform var(--dur-slow) var(--ease-enter) 200ms,
+    opacity 260ms var(--ease-exit) 660ms;
 }
 
 .loom-choreo-item {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 320ms var(--ease-enter) calc(340ms + var(--choreo-i, 0) * 50ms),
-    transform 320ms var(--ease-enter) calc(340ms + var(--choreo-i, 0) * 50ms);
+    opacity 360ms var(--ease-enter) calc(280ms + var(--choreo-i, 0) * 52ms),
+    transform 360ms var(--ease-enter) calc(280ms + var(--choreo-i, 0) * 52ms);
 }
 
-/* Pending (below viewport before entry) */
+/* 02 ROUTE: SVG Pipeline Rail stroke-dashoffset left->right draw */
+.loom-route-rail-path {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 540ms var(--ease-enter) 220ms;
+}
+
+/* 03 COMPARE: Opposite-side lane glide meeting cleanly in center */
+.loom-compare-lane-left,
+.loom-compare-lane-right {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 480ms var(--ease-enter) 260ms,
+    transform 520ms var(--ease-enter) 260ms,
+    border-color var(--dur-base) var(--ease-enter);
+}
+
+/* 04 CANVAS: Sandboxed preview clip-path wipe + version chips settle */
+.loom-canvas-preview-wipe {
+  opacity: 1;
+  clip-path: inset(0 0 0 0);
+  transition:
+    clip-path 520ms var(--ease-enter) 300ms,
+    opacity 340ms var(--ease-enter) 300ms;
+}
+
+/* 05 STUDIO: Celluloid filmstrip horizontal advance + shifting perforations */
+.loom-studio-film-frame {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 420ms var(--ease-enter) calc(260ms + var(--choreo-i, 0) * 75ms),
+    transform 480ms var(--ease-enter) calc(260ms + var(--choreo-i, 0) * 75ms);
+}
+
+.loom-studio-perfs {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 420ms var(--ease-enter) 220ms,
+    transform 560ms var(--ease-enter) 220ms;
+}
+
+/* 06 CONTROL: 3 Ledger columns rise + 1px hairline draw-in */
+.loom-control-col {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 420ms var(--ease-enter) calc(240ms + var(--choreo-i, 0) * 70ms),
+    transform 460ms var(--ease-enter) calc(240ms + var(--choreo-i, 0) * 70ms);
+}
+
+.loom-control-hairline {
+  transform-origin: top center;
+  transform: scaleY(1);
+  transition: transform 480ms var(--ease-enter) 280ms;
+}
+
+/* Zero-Flash Initial Hidden State (guarded by <head> .reveal-ready script; auto-visible if JS/Save-Data/reduced-motion) */
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-choreo-headline,
 [data-choreo-section][data-choreo-state="pending"] .loom-choreo-headline {
   opacity: 0;
   transform: translate3d(0, 100%, 0);
 }
 
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-choreo-body,
 [data-choreo-section][data-choreo-state="pending"] .loom-choreo-body {
-  opacity: 0;
-  transform: translate3d(0, 12px, 0);
-}
-
-[data-choreo-section][data-choreo-state="pending"] .loom-choreo-card {
   opacity: 0;
   transform: translate3d(0, 16px, 0);
 }
 
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-choreo-card,
+[data-choreo-section][data-choreo-state="pending"] .loom-choreo-card {
+  opacity: 0;
+  transform: translate3d(0, 24px, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-choreo-card::after,
 [data-choreo-section][data-choreo-state="pending"] .loom-choreo-card::after {
   transform: scaleX(0);
   opacity: 0.9;
 }
 
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-choreo-item,
 [data-choreo-section][data-choreo-state="pending"] .loom-choreo-item {
   opacity: 0;
-  transform: translate3d(0, 10px, 0);
+  transform: translate3d(0, 12px, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-route-rail-path,
+[data-choreo-section][data-choreo-state="pending"] .loom-route-rail-path {
+  stroke-dashoffset: 1000;
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-compare-lane-left,
+[data-choreo-section][data-choreo-state="pending"] .loom-compare-lane-left {
+  opacity: 0;
+  transform: translate3d(-28px, 0, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-compare-lane-right,
+[data-choreo-section][data-choreo-state="pending"] .loom-compare-lane-right {
+  opacity: 0;
+  transform: translate3d(28px, 0, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-canvas-preview-wipe,
+[data-choreo-section][data-choreo-state="pending"] .loom-canvas-preview-wipe {
+  opacity: 0.01;
+  clip-path: inset(0 100% 0 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-studio-film-frame,
+[data-choreo-section][data-choreo-state="pending"] .loom-studio-film-frame {
+  opacity: 0;
+  transform: translate3d(32px, 0, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-studio-perfs,
+[data-choreo-section][data-choreo-state="pending"] .loom-studio-perfs {
+  opacity: 0;
+  transform: translate3d(24px, 0, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-control-col,
+[data-choreo-section][data-choreo-state="pending"] .loom-control-col {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+}
+
+html.reveal-ready [data-choreo-section]:not([data-choreo-state="entered"]):not([data-choreo-state="settled"]):not([data-choreo-state="passed"]) .loom-control-hairline,
+[data-choreo-section][data-choreo-state="pending"] .loom-control-hairline {
+  transform: scaleY(0);
 }
 
 /* Anchor-jump / rail-click fast settle (240ms total settle, no sluggish delay) */
@@ -566,7 +695,15 @@ html.loom-launching footer {
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-body,
 [data-choreo-section][data-choreo-state="settled"] .loom-choreo-card,
 [data-choreo-section][data-choreo-state="settled"] .loom-card-rim.loom-choreo-card,
-[data-choreo-section][data-choreo-state="settled"] .loom-choreo-item {
+[data-choreo-section][data-choreo-state="settled"] .loom-choreo-item,
+[data-choreo-section][data-choreo-state="settled"] .loom-route-rail-path,
+[data-choreo-section][data-choreo-state="settled"] .loom-compare-lane-left,
+[data-choreo-section][data-choreo-state="settled"] .loom-compare-lane-right,
+[data-choreo-section][data-choreo-state="settled"] .loom-canvas-preview-wipe,
+[data-choreo-section][data-choreo-state="settled"] .loom-studio-film-frame,
+[data-choreo-section][data-choreo-state="settled"] .loom-studio-perfs,
+[data-choreo-section][data-choreo-state="settled"] .loom-control-col,
+[data-choreo-section][data-choreo-state="settled"] .loom-control-hairline {
   transition-duration: var(--dur-base);
   transition-delay: calc(var(--choreo-i, 0) * 20ms);
 }
@@ -582,10 +719,20 @@ html.loom-launching footer {
 [data-choreo-section][data-choreo-state="passed"] .loom-choreo-body,
 [data-choreo-section][data-choreo-state="passed"] .loom-choreo-card,
 [data-choreo-section][data-choreo-state="passed"] .loom-choreo-card::after,
-[data-choreo-section][data-choreo-state="passed"] .loom-choreo-item {
+[data-choreo-section][data-choreo-state="passed"] .loom-choreo-item,
+[data-choreo-section][data-choreo-state="passed"] .loom-route-rail-path,
+[data-choreo-section][data-choreo-state="passed"] .loom-compare-lane-left,
+[data-choreo-section][data-choreo-state="passed"] .loom-compare-lane-right,
+[data-choreo-section][data-choreo-state="passed"] .loom-canvas-preview-wipe,
+[data-choreo-section][data-choreo-state="passed"] .loom-studio-film-frame,
+[data-choreo-section][data-choreo-state="passed"] .loom-studio-perfs,
+[data-choreo-section][data-choreo-state="passed"] .loom-control-col,
+[data-choreo-section][data-choreo-state="passed"] .loom-control-hairline {
   transition: none !important;
   opacity: 1;
   transform: none;
+  clip-path: inset(0 0 0 0);
+  stroke-dashoffset: 0;
 }
 
 [data-choreo-section][data-choreo-state="passed"] .loom-choreo-card::after {
@@ -672,10 +819,11 @@ html.loom-launching footer {
   transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
 }
 
-/* Card 1px Hairline Border-Rim Illumination (--mx / --my, crisp 1px rim only, max 2px lift, no scale/blobs) */
+/* Card 1px Hairline Border-Rim Illumination (--mx / --my, specular dark hairline + warm paper ambient elevation) */
 .loom-card-rim {
   position: relative;
   border-radius: var(--radius-panel);
+  box-shadow: var(--card-elevation);
   transition:
     transform var(--dur-base) var(--ease-enter),
     border-color var(--dur-base) var(--ease-enter);
@@ -946,11 +1094,20 @@ html.theme-crossfade [data-theme-surface] {
   .loom-choreo-card,
   .loom-choreo-card::after,
   .loom-choreo-item,
+  .loom-route-rail-path,
+  .loom-compare-lane-left,
+  .loom-compare-lane-right,
+  .loom-canvas-preview-wipe,
+  .loom-studio-film-frame,
+  .loom-studio-perfs,
+  .loom-control-col,
+  .loom-control-hairline,
   .loom-parallax-inner {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
     clip-path: none !important;
+    stroke-dashoffset: 0 !important;
   }
 
   .loom-choreo-card::after {
@@ -980,12 +1137,22 @@ html[data-reduced-motion="true"] .loom-choreo-headline,
 html[data-reduced-motion="true"] .loom-choreo-body,
 html[data-reduced-motion="true"] .loom-choreo-card,
 html[data-reduced-motion="true"] .loom-choreo-item,
+html[data-reduced-motion="true"] .loom-route-rail-path,
+html[data-reduced-motion="true"] .loom-compare-lane-left,
+html[data-reduced-motion="true"] .loom-compare-lane-right,
+html[data-reduced-motion="true"] .loom-canvas-preview-wipe,
+html[data-reduced-motion="true"] .loom-studio-film-frame,
+html[data-reduced-motion="true"] .loom-studio-perfs,
+html[data-reduced-motion="true"] .loom-control-col,
+html[data-reduced-motion="true"] .loom-control-hairline,
 html[data-reduced-motion="true"] .loom-parallax-inner,
 html[data-reduced-motion="true"] .loom-divider {
   animation: none !important;
   transition: none !important;
   transform: none !important;
   opacity: 1 !important;
+  clip-path: none !important;
+  stroke-dashoffset: 0 !important;
 }
 
 html[data-reduced-motion="true"] .loom-choreo-card::after {

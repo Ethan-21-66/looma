@@ -47,6 +47,9 @@ export const metadata: Metadata = {
   },
 };
 
+const REVEAL_READY_SCRIPT =
+  "(function(){try{var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var sd=navigator.connection&&navigator.connection.saveData;if(!rm&&!sd){document.documentElement.classList.add('reveal-ready');}}catch(e){}})();";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -58,6 +61,11 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{ __html: REVEAL_READY_SCRIPT }}
+        />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ThemeProvider
           attribute="class"

@@ -159,7 +159,9 @@ export function IndexLabelDecode({
  */
 export function ShowcaseInteractionRuntime() {
   useEffect(() => {
-    if (typeof window === 'undefined' || isStaticMotionPreferred()) {
+    if (typeof window === 'undefined') return;
+    if (isStaticMotionPreferred()) {
+      document.documentElement.classList.remove('reveal-ready');
       return;
     }
 
@@ -185,11 +187,12 @@ export function ShowcaseInteractionRuntime() {
     const vhInit = Math.max(1, window.innerHeight);
 
     // Initialize section choreography states cleanly from current scroll position (fast-scroll & deep-link safe)
+    // Trigger threshold: card top reaches ~84% of viewport height (82-85% band)
     for (const section of choreoSections) {
       const rect = section.getBoundingClientRect();
-      if (rect.bottom < vhInit * 0.12) {
+      if (rect.bottom < vhInit * 0.16) {
         section.setAttribute('data-choreo-state', 'passed');
-      } else if (rect.top <= vhInit * 0.88) {
+      } else if (rect.top <= vhInit * 0.84) {
         section.setAttribute('data-choreo-state', 'entered');
       } else {
         section.setAttribute('data-choreo-state', 'pending');
@@ -236,7 +239,7 @@ export function ShowcaseInteractionRuntime() {
               detail: { mode: 'passed' },
             })
           );
-        } else if (rect.top <= vh * 0.88) {
+        } else if (rect.top <= vh * 0.84) {
           const mode = isJump ? 'settled' : 'entered';
           section.setAttribute('data-choreo-state', mode);
           section.dispatchEvent(
@@ -283,6 +286,7 @@ export function ShowcaseInteractionRuntime() {
       });
     };
 
+    // Safari-safe IntersectionObserver triggering when card top enters ~84% viewport height
     let revealObserver: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === 'function') {
       revealObserver = new IntersectionObserver(
@@ -298,7 +302,7 @@ export function ShowcaseInteractionRuntime() {
             reconcilePositions();
           }
         },
-        { threshold: [0.05, 0.18] }
+        { rootMargin: '0px 0px -16% 0px', threshold: [0.01, 0.12] }
       );
 
       for (const section of choreoSections) {
