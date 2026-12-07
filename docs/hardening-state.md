@@ -2,7 +2,7 @@
 
 - **Active Git Branch:** `feat/phase-5-7-canvas-studio-a11y-release` (verified via `git branch --show-current`)
 - **Base HEAD Commit:** `5cc3575` (`feat(phases-5-7): harden Living Canvas, async Studio queue, BYOK/usage analytics, WCAG AA a11y, and Playwright E2E`)
-- **Current Status:** **DEPLOYING STAGE 7.1 + SECONDARY-PAGE MINIMAL SWEEP TO VERCEL PRODUCTION (`https://looma-ashy.vercel.app`) — ALL PRE-DEPLOY GATES PASSED (`tsc`, `eslint` 0 errors/warnings, `51` VITEST FILES / `196` TESTS, `next build` `41/41` ROUTES, `e2e/showcase-stage-c.spec.ts` `1/1`, ZERO SIGNED-OUT 401/NETWORK ERRORS, ZERO 390px OVERFLOW)**
+- **Current Status:** **LIVE IN VERCEL PRODUCTION (`https://looma-ashy.vercel.app`, DEPLOYMENT `dpl_7qNb9EJQbyHCSUgNPqaVrGKwNpWL`, COMMIT `d4f9b2a`) — ALL FRONTEND, BACKEND, SECURITY, WCAG AA (`0` VIOLATIONS DARK & LIGHT), MOBILE (`390/390`), AND LIVE PRODUCTION SMOKE GATES PASSED (`pageErrors: []`, `failedRequests: []`, `/api/health` 200 LIVE SUPABASE)**
 - **Next Pending Action:** **Configure `git remote origin` URL (none configured locally yet) to push `feat/phase-5-7-canvas-studio-a11y-release` to GitHub**
 
 ---
@@ -354,6 +354,8 @@
 ---
 
 ## Post-Deploy Release Status
-- **Production URL:** `https://looma-ashy.vercel.app` (deployment `https://looma-tlqkw3nw4-skaj2166-8406.vercel.app`, live and verified).
-- **Latest Preview URL:** `https://looma-37332mq2v-skaj2166-8406.vercel.app` (live and verified).
+- **Production URL:** `https://looma-ashy.vercel.app` (aliased to deployment `dpl_7qNb9EJQbyHCSUgNPqaVrGKwNpWL` / `https://looma-1jwf6a6nm-skaj2166-8406.vercel.app`, commit `d4f9b2a`, live & smoke-tested 2026-12-07).
+- **Live Production Smoke Verification (`https://looma-ashy.vercel.app`, Playwright WebKit `2×` DPR):**
+  - `/api/health` (`HTTP/2 200`): `status: "healthy"`, `database: "connected"`, `mode: "live"`, `env.ok: true` (`mockMode: false`, `missingRequired: []`), all configured providers active, security headers verified (`HSTS`, `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `x-request-id`).
+  - Routes (`1440×900` & `390×844`, Warm Paper & Obsidian Studio): `/` (`200`), `/workspace` (`200`), `/studio` (`200`), `/settings` (`200`), `/sign-in` (`200`), `not-found` (`404`) — `0` serious/critical Axe WCAG AA violations across all Looma routes in both themes, `0` `pageErrors`, `0` failed first-party network requests (`failedRequests: []`), `0` horizontal overflow on `390px` (`390/390`), and `/workspace?mode=compare&prompt=...&from=showcase` prefill handoff verified.
 - **GitHub Remote Needed:** Local repository (`feat/phase-5-7-canvas-studio-a11y-release`) has no `origin` remote or `gh` CLI configured yet; add your GitHub repository remote (`git remote add origin <url>`) and push `feat/phase-5-7-canvas-studio-a11y-release` to open a PR.
