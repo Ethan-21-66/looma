@@ -103,7 +103,7 @@ function ThemeToggleButton() {
             aria-pressed={isDark}
             aria-label="Toggle theme"
             title={label}
-            className="size-8 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="min-h-[44px] min-w-[44px] rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 sm:size-8"
           >
             {isDark ? (
               <Sun className="size-4" strokeWidth={1.75} />
@@ -503,7 +503,7 @@ function TopBarImpl() {
                 </Button>
               }
             />
-            <PopoverContent align="end" className="w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] opacity-100 p-3 text-xs shadow-2xl">
+            <PopoverContent align="end" className="w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] opacity-100 p-3 text-xs shadow-md">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">Share Thread Link</span>
@@ -517,16 +517,18 @@ function TopBarImpl() {
                       void handleToggleShare(!shareEnabled, shareIncludeAttachments)
                     }
                     className={cn(
-                      'relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border transition-colors',
+                      'relative inline-flex h-6 w-10 cursor-pointer items-center rounded-full border transition-colors',
                       shareEnabled
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                        : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                        ? 'border-[var(--accent-fill-strong)] bg-[var(--accent-fill-strong)]'
+                        : 'border-[rgba(38,34,30,0.28)] bg-[rgba(38,34,30,0.08)] dark:border-[rgba(232,228,218,0.28)] dark:bg-[rgba(232,228,218,0.12)]'
                     )}
                   >
                     <span
                       className={cn(
-                        'inline-block size-3.5 rounded-full bg-white transition-transform',
-                        shareEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                        'inline-block size-3.5 rounded-full transition-transform',
+                        shareEnabled
+                          ? 'translate-x-5 bg-[var(--accent-ink)]'
+                          : 'translate-x-1 bg-[#141312] dark:bg-[#F3F2EE]'
                       )}
                     />
                   </button>
@@ -798,7 +800,7 @@ function TopBarImpl() {
 
               <Link
                 href="/settings?tab=usage"
-                className="mt-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                className="mt-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--accent-text)] hover:underline"
               >
                 <BarChart3 className="size-3" />
                 Open Usage Dashboard
@@ -879,7 +881,7 @@ function TopBarImpl() {
               >
                 <Button
                   size="sm"
-                  className="hidden h-8 bg-[var(--accent-primary)] text-xs text-[var(--accent-ink)] hover:bg-[var(--accent-primary-hover)] @[700px]/topbar:inline-flex"
+                  className="hidden h-8 bg-[var(--accent-fill-strong)] text-xs text-[var(--accent-ink)] hover:opacity-95 @[700px]/topbar:inline-flex"
                 >
                   Get started
                 </Button>
@@ -891,7 +893,7 @@ function TopBarImpl() {
               appearance={{
                 elements: {
                   userButtonPopoverCard:
-                    'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
+                    'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-md z-40',
                 },
               }}
             />

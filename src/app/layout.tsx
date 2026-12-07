@@ -1,8 +1,10 @@
+import { Suspense } from 'react';
 import { ClerkProvider } from '@clerk/nextjs';
 import { shadcn } from '@clerk/ui/themes';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { Toaster } from 'sonner';
+import { AuthSessionSync } from '@/components/auth/AuthSessionSync';
 import { ThemeProvider } from '@/components/theme-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import 'katex/dist/katex.min.css';
@@ -47,8 +49,8 @@ export const metadata: Metadata = {
   },
 };
 
-const REVEAL_READY_SCRIPT =
-  "(function(){try{var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var sd=navigator.connection&&navigator.connection.saveData;if(!rm&&!sd){document.documentElement.classList.add('reveal-ready');}}catch(e){}})();";
+const SCROLL_CHOREO_SCRIPT =
+  "(function(){try{var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var sd=navigator.connection&&navigator.connection.saveData;if(!rm&&!sd){document.documentElement.dataset.scrollChoreo='ready';}}catch(e){}})();";
 
 export default function RootLayout({
   children,
@@ -63,7 +65,7 @@ export default function RootLayout({
     >
       <head>
         <script
-          dangerouslySetInnerHTML={{ __html: REVEAL_READY_SCRIPT }}
+          dangerouslySetInnerHTML={{ __html: SCROLL_CHOREO_SCRIPT }}
         />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
@@ -73,6 +75,9 @@ export default function RootLayout({
           enableSystem
         >
           <ClerkProvider appearance={{ theme: shadcn }}>
+            <Suspense fallback={null}>
+              <AuthSessionSync />
+            </Suspense>
             <TooltipProvider>
               {children}
               <Toaster

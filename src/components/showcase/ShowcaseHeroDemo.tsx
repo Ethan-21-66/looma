@@ -8,6 +8,7 @@ import {
   CornerDownLeft,
   Cpu,
   PanelRight,
+  RotateCcw,
   Shield,
   Sparkles,
   Zap,
@@ -20,16 +21,17 @@ import {
   isStaticMotionPreferred,
   subscribeRaf,
 } from '@/lib/showcase/raf-scheduler';
+import { useBidirectionalDeckDemo } from '@/lib/showcase/use-deck-demo';
 import {
   countSegmentsChars,
   sliceStreamSegments,
   type StreamSegment,
 } from '@/lib/showcase/stream-tokens';
 import { cn } from '@/lib/utils';
-import type { HeroProviderId } from './HeroLoomHead';
 import { TokenizedSegments } from './TokenizedStreamView';
 
 const SIMULATION_DURATION_MS = 5200;
+const HERO_FRAME_LAND_MS = 720; // Composer starts typing after initial hero settle
 
 interface HeroLanePreview {
   label: string;
@@ -45,7 +47,6 @@ interface SimulatedRouteResult {
   policy: string;
   targetModels: string[];
   fallbackChain: string;
-  providers: HeroProviderId[];
   modeParam: 'chat' | 'compare';
   openCanvas: boolean;
   laneA: HeroLanePreview;
@@ -83,7 +84,6 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
       policy: 'Balanced · 2.5s cap',
       targetModels: ['gemini-4-hydrogen', 'openai/gpt-oss-120b'],
       fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
-      providers: ['gemini', 'groq'],
       modeParam: 'compare',
       openCanvas: false,
       laneA: {
@@ -133,7 +133,6 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
       policy: 'Balanced · CSP Sandbox',
       targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
       fallbackChain: 'gemini-3.5-flash → qwen/qwen3.8-27b',
-      providers: ['gemini', 'openrouter'],
       modeParam: 'chat',
       openCanvas: true,
       laneA: {
@@ -169,17 +168,12 @@ function classifySimulatedPrompt(input: string): SimulatedRouteResult {
     };
   }
 
-  const isMediaPrompt = /\b(video|storyboard|kling|image|film|cinema|render)\b/.test(
-    lower
-  );
-
   return {
     intent: 'Planning & Travel',
     surface: 'Auto-Route Console',
     policy: 'Balanced · 2.5s cap',
     targetModels: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
     fallbackChain: 'gemini-3.5-flash → command-a-03-2025',
-    providers: isMediaPrompt ? ['kling', 'gemini'] : ['gemini', 'cohere'],
     modeParam: 'chat',
     openCanvas: false,
     laneA: {
@@ -225,34 +219,23 @@ export function ShowcaseHeroDemo() {
   const [activePrompt, setActivePrompt] = useState<string>(
     SUGGESTION_CHIPS[0].prompt
   );
+  const [userInteracted, setUserInteracted] = useState(false);
   const [userEdited, setUserEdited] = useState(false);
   const [progress, setProgress] = useState<number>(0);
-  const [runCounter, setRunCounter] = useState<number>(0);
+  const [manualRunCounter, setManualRunCounter] = useState<number>(0);
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const inputWrapRef = useRef<HTMLDivElement | null>(null);
   const routeNodesRef = useRef<HTMLDivElement | null>(null);
-  const pulseFiredRunRef = useRef<number>(-1);
-  const [previewInFocus, setPreviewInFocus] = useState(false);
+  const pulseFiredRunRef = useRef<string>('');
+  const mountTimeRef = useRef<number | null>(null);
+  const { isFocused: previewInFocus, playKey, staticMode, triggerReplay } =
+    useBidirectionalDeckDemo(sectionRef, userInteracted, 0.04);
 
-  // Fire clean sequential 1 · INTENT -> 2 · MODELS -> 3 · POLICY highlight once user scrolls into Hero Preview
   useEffect(() => {
-    const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') {
-      const id = window.setTimeout(() => setPreviewInFocus(true), 0);
-      return () => window.clearTimeout(id);
+    if (mountTimeRef.current === null) {
+      mountTimeRef.current = performance.now();
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setPreviewInFocus(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.38 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
   }, []);
 
   const routeResult = useMemo(
@@ -260,45 +243,41 @@ export function ShowcaseHeroDemo() {
     [activePrompt]
   );
 
-  const emitWeavePulse = useCallback(
-    (providers?: HeroProviderId[]) => {
-      if (typeof window === 'undefined' || isStaticMotionPreferred()) return;
-      const vw = Math.max(1, window.innerWidth);
-      const vh = Math.max(1, window.innerHeight);
-      const inRect = inputWrapRef.current?.getBoundingClientRect();
-      const outRect = routeNodesRef.current?.getBoundingClientRect();
-      const fromX = inRect ? (inRect.left + inRect.width * 0.5) / vw : 0.5;
-      const fromY = inRect ? (inRect.top + inRect.height * 0.5) / vh : 0.62;
-      const toX = outRect ? (outRect.left + outRect.width * 0.5) / vw : 0.5;
-      const toY = outRect ? (outRect.top + outRect.height * 0.5) / vh : 0.78;
+  const emitWeavePulse = useCallback(() => {
+    if (typeof window === 'undefined' || isStaticMotionPreferred()) return;
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+    const inRect = inputWrapRef.current?.getBoundingClientRect();
+    const outRect = routeNodesRef.current?.getBoundingClientRect();
+    const fromX = inRect ? (inRect.left + inRect.width * 0.5) / vw : 0.5;
+    const fromY = inRect ? (inRect.top + inRect.height * 0.5) / vh : 0.62;
+    const toX = outRect ? (outRect.left + outRect.width * 0.5) / vw : 0.5;
+    const toY = outRect ? (outRect.top + outRect.height * 0.5) / vh : 0.78;
 
-      window.dispatchEvent(
-        new CustomEvent('looma:weave-pulse', {
-          detail: { fromX, fromY, toX, toY },
-        })
-      );
-
-      const activeProviders =
-        providers && providers.length > 0 ? providers : routeResult.providers;
-      window.dispatchEvent(
-        new CustomEvent('looma:hero-provider-pulse', {
-          detail: { providers: activeProviders },
-        })
-      );
-    },
-    [routeResult.providers]
-  );
+    window.dispatchEvent(
+      new CustomEvent('looma:weave-pulse', {
+        detail: { fromX, fromY, toX, toY },
+      })
+    );
+  }, []);
 
   useEffect(() => {
-    if (!previewInFocus) return;
-    if (isStaticMotionPreferred()) {
+    if (!previewInFocus) {
+      const resetId = window.setTimeout(() => setProgress(0), 0);
+      return () => window.clearTimeout(resetId);
+    }
+    if (staticMode || isStaticMotionPreferred()) {
       const id = window.setTimeout(() => setProgress(1), 0);
       return () => window.clearTimeout(id);
     }
 
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    const startDelay = runCounter === 0 ? 120 : 0;
+    const runSignature = `${playKey}-${manualRunCounter}`;
+    const sinceMount =
+      mountTimeRef.current !== null ? performance.now() - mountTimeRef.current : HERO_FRAME_LAND_MS;
+    const remainingLoadDelay = Math.max(0, Math.round(HERO_FRAME_LAND_MS - sinceMount));
+    const startDelay = manualRunCounter === 0 ? Math.max(120, remainingLoadDelay) : 0;
 
     const initId = window.setTimeout(() => {
       if (!cancelled) setProgress(0);
@@ -312,8 +291,8 @@ export function ShowcaseHeroDemo() {
         const elapsed = now - startMs;
         const next = Math.min(1, elapsed / SIMULATION_DURATION_MS);
         setProgress(next);
-        if (next >= 0.28 && pulseFiredRunRef.current !== runCounter) {
-          pulseFiredRunRef.current = runCounter;
+        if (next >= 0.28 && pulseFiredRunRef.current !== runSignature) {
+          pulseFiredRunRef.current = runSignature;
           emitWeavePulse();
         }
         if (next >= 1) {
@@ -329,18 +308,31 @@ export function ShowcaseHeroDemo() {
       window.clearTimeout(startTimer);
       unsub?.();
     };
-  }, [emitWeavePulse, previewInFocus, routeResult, runCounter]);
+  }, [
+    emitWeavePulse,
+    manualRunCounter,
+    playKey,
+    previewInFocus,
+    routeResult,
+    staticMode,
+  ]);
 
   const handleRunSimulation = (nextPrompt?: string) => {
     const candidate = (nextPrompt ?? prompt).trim();
     if (!candidate) return;
-    const nextResult = classifySimulatedPrompt(candidate);
+    setUserInteracted(true);
     setUserEdited(false);
     setPrompt(candidate);
     setActivePrompt(candidate);
-    pulseFiredRunRef.current = runCounter + 1;
-    emitWeavePulse(nextResult.providers);
-    setRunCounter((c) => c + 1);
+    pulseFiredRunRef.current = `${playKey}-${manualRunCounter + 1}`;
+    emitWeavePulse();
+    setManualRunCounter((c) => c + 1);
+  };
+
+  const handleReplay = () => {
+    setUserEdited(false);
+    setManualRunCounter((c) => c + 1);
+    triggerReplay();
   };
 
   // Choreographed timeline (starts only after ~880ms first-deck choreography lands):
@@ -427,8 +419,7 @@ export function ShowcaseHeroDemo() {
         data-theme-surface
         data-rim-card="true"
         data-hero-console-anchor="true"
-        data-hero-scale-deck="true"
-        className="loom-card-rim origin-top overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] will-change-transform"
+        className="loom-card-rim loom-deck-card overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
       >
         {/* Console Header Bar — ONE SIMULATED DEMO badge, mono >= 12px */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">
@@ -436,16 +427,28 @@ export function ShowcaseHeroDemo() {
             <Cpu className="size-3.5 text-[var(--accent-primary)]" />
             <span>PROMPT-TO-ROUTE PREVIEW</span>
           </div>
-          <span
-            data-testid="simulated-demo-badge"
-            className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-xs font-semibold tracking-wider uppercase text-[var(--accent-text)]"
-          >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReplay}
+              aria-label="Replay prompt-to-route preview"
+              data-testid="hero-demo-replay"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <RotateCcw className="size-3" />
+              <span>Replay</span>
+            </button>
             <span
-              aria-hidden="true"
-              className="size-1.5 rounded-full bg-[var(--accent-primary)]"
-            />
-            SIMULATED DEMO
-          </span>
+              data-testid="simulated-demo-badge"
+              className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-primary)]/45 bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-xs font-semibold tracking-wider uppercase text-[var(--accent-text)]"
+            >
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-[var(--accent-primary)]"
+              />
+              SIMULATED DEMO
+            </span>
+          </div>
         </div>
 
         {/* Prompt Input Row */}
@@ -469,8 +472,12 @@ export function ShowcaseHeroDemo() {
                 type="text"
                 maxLength={MAX_SHOWCASE_PROMPT_LENGTH}
                 value={displayedInput}
-                onFocus={() => setUserEdited(true)}
+                onFocus={() => {
+                  setUserInteracted(true);
+                  setUserEdited(true);
+                }}
                 onChange={(e) => {
+                  setUserInteracted(true);
                   setUserEdited(true);
                   setPrompt(e.target.value);
                 }}
@@ -530,7 +537,7 @@ export function ShowcaseHeroDemo() {
         <div className="space-y-4 bg-[var(--bg-surface)] p-4 sm:p-5">
           <div
             ref={routeNodesRef}
-            className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,0.88fr)_minmax(0,1.68fr)_minmax(0,0.88fr)]"
+            className="grid items-stretch gap-2.5 md:grid-cols-[minmax(0,0.82fr)_minmax(0,1.92fr)_minmax(0,0.82fr)]"
           >
             {/* Chip 1: Intent */}
             <div
@@ -600,7 +607,7 @@ export function ShowcaseHeroDemo() {
                 role="note"
                 aria-label={`Active models: ${modelsLabel}`}
                 data-testid="hero-models-value"
-                className="mt-1.5 truncate whitespace-nowrap font-mono text-xs leading-snug font-semibold text-[var(--text-primary)]"
+                className="mt-1.5 whitespace-nowrap font-mono text-[11px] leading-snug font-semibold text-[var(--text-primary)] lg:text-xs"
               >
                 {modelsLabel}
               </div>
@@ -609,7 +616,7 @@ export function ShowcaseHeroDemo() {
                 role="note"
                 aria-label={`Fallback chain: ${routeResult.fallbackChain}`}
                 data-testid="hero-fallback-value"
-                className="mt-1 truncate whitespace-nowrap font-mono text-xs leading-snug text-[var(--text-muted)]"
+                className="mt-1 whitespace-nowrap font-mono text-[10.5px] leading-snug text-[var(--text-muted)] sm:text-[11px] lg:text-xs"
               >
                 fallback: {routeResult.fallbackChain}
               </div>
@@ -741,7 +748,7 @@ export function ShowcaseHeroDemo() {
               <Link
                 href={workspaceHref}
                 data-testid="run-in-workspace-link"
-                className="inline-flex items-center gap-1 rounded-sm font-semibold text-[var(--accent-text)] hover:underline"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-sm font-semibold text-[var(--accent-text)] hover:underline lg:min-h-[32px]"
               >
                 <span>Run prompt in Live Workspace</span>
                 <ArrowRight className="size-3.5" />

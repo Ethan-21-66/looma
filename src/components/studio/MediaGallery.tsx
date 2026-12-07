@@ -109,21 +109,17 @@ export function MediaGallery() {
 
   if (studioItems.length === 0) {
     return (
-      <div className="space-y-4 rounded-2xl border border-dashed border-border bg-card/50 p-6 sm:p-8">
+      <div className="space-y-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
         <div className="mx-auto max-w-lg text-center">
-          <div className="mx-auto mb-2.5 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <ImageIcon className="size-5" />
-          </div>
-          <h2 className="text-sm font-semibold">
-            Kling AI Studio · Start Your First Render
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Generate crisp multi-output images or camera-directed videos with
-            custom aspect ratios, style presets, and seed reproducibility.
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--text-muted)]">
+            RENDER GALLERY · EMPTY
           </p>
+          <h2 className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            Start with a prompt above or load a preset.
+          </h2>
         </div>
 
-        <div className="grid gap-2.5 text-left text-xs sm:grid-cols-3">
+        <div className="grid gap-2.5 text-left text-xs sm:grid-cols-2">
           <button
             type="button"
             onClick={() =>
@@ -141,11 +137,13 @@ export function MediaGallery() {
                 createdAt: '',
               })
             }
-            className="min-h-[44px] rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-[var(--accent-primary)]/45"
+            className="min-h-[44px] rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 text-left transition-colors hover:border-[var(--border-strong)]"
           >
-            <div className="font-semibold text-foreground">Try Text-to-Image</div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              4K Photoreal architectural interior preset
+            <div className="font-semibold text-[var(--text-primary)]">
+              Load Text-to-Image Preset
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              4K photoreal architectural interior in 16:9
             </p>
           </button>
 
@@ -168,20 +166,15 @@ export function MediaGallery() {
                 createdAt: '',
               })
             }
-            className="min-h-[44px] rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-[var(--accent-primary)]/45"
+            className="min-h-[44px] rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 text-left transition-colors hover:border-[var(--border-strong)]"
           >
-            <div className="font-semibold text-foreground">Try Video Motion</div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Orbit camera tracking shot in 21:9 cinema crop
+            <div className="font-semibold text-[var(--text-primary)]">
+              Load Image-to-Video Preset
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Orbit tracking shot in 21:9 cinema crop
             </p>
           </button>
-
-          <div className="rounded-xl border border-border bg-background/40 p-3">
-            <div className="font-semibold text-foreground">Send Anywhere</div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Inspect renders in Living Canvas or reuse settings into Chat.
-            </p>
-          </div>
         </div>
       </div>
     );

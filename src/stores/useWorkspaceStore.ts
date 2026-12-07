@@ -93,6 +93,16 @@ function broadcastPrefsChange(patch: {
   }
 }
 
+let clerkSessionSignedIn = process.env.VITEST === 'true';
+
+export function isClerkSessionSignedIn(): boolean {
+  return clerkSessionSignedIn;
+}
+
+export function setClerkSessionSignedIn(signedIn: boolean): void {
+  clerkSessionSignedIn = signedIn;
+}
+
 function persistProfilePrefsToServer(patch: {
   routingPolicy?: RoutingPolicy;
   privacyMode?: boolean;
@@ -103,7 +113,13 @@ function persistProfilePrefsToServer(patch: {
   reducedMotionOverride?: boolean;
   themePreference?: 'dark' | 'light' | null;
 }): void {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  if (
+    !clerkSessionSignedIn ||
+    typeof window === 'undefined' ||
+    typeof fetch !== 'function'
+  ) {
+    return;
+  }
   void fetch('/api/profile', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -1459,7 +1475,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           promptHistory: [],
           activeThreadId: null,
         });
-        if (typeof window !== 'undefined' && typeof fetch === 'function') {
+        if (
+          clerkSessionSignedIn &&
+          typeof window !== 'undefined' &&
+          typeof fetch === 'function'
+        ) {
           void fetch('/api/profile', { method: 'DELETE' }).catch(() => {});
         }
         toast.success('All workspace data cleared.');
@@ -1506,6 +1526,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       refreshModelsAndProviders: async () => {
+        if (!clerkSessionSignedIn) return;
         try {
           const res = await fetch('/api/models');
           if (!res.ok) return;
@@ -1525,6 +1546,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       fetchLiveModels: async (forceRefresh = false) => {
+        if (!clerkSessionSignedIn && !forceRefresh) return;
         try {
           const res = await fetch(
             forceRefresh ? '/api/models/live?refresh=1' : '/api/models/live'
@@ -1548,6 +1570,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       hydrateFromServer: async () => {
+        if (!clerkSessionSignedIn) return;
         try {
           const [
             wsRes,

@@ -9,7 +9,7 @@ import {
 } from '@/lib/showcase/launch-intent';
 import { isStaticMotionPreferred } from '@/lib/showcase/raf-scheduler';
 
-const WEAVE_TIGHTEN_DURATION_MS = 540;
+const WEAVE_TIGHTEN_DURATION_MS = 500;
 
 type ViewTransitionDocument = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => {

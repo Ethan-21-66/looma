@@ -9,10 +9,8 @@ import { ShowcaseHeader } from '@/components/showcase/ShowcaseHeader';
 import { ShowcaseHeroDemo } from '@/components/showcase/ShowcaseHeroDemo';
 import { ShowcaseNarrative } from '@/components/showcase/ShowcaseNarrative';
 import {
-  IndexLabelDecode,
   ShowcaseInteractionRuntime,
 } from '@/components/showcase/ShowcaseSystemPrimitives';
-import { VerifiedProviderStrip } from '@/components/showcase/VerifiedProviderStrip';
 import { WeaveCanvas } from '@/components/showcase/WeaveCanvas';
 import { WeavePerfHud } from '@/components/showcase/WeavePerfHud';
 import {
@@ -81,41 +79,47 @@ export default function ShowcasePage() {
       <main
         id="showcase-main"
         tabIndex={-1}
-        className="relative z-10 flex flex-1 flex-col focus:outline-none"
+        className="relative z-10 flex flex-1 flex-col overflow-x-clip focus:outline-none"
       >
-        {/* 01 · HERO — Spacious upper-center focal stage; only top edge of Preview peeks calmly at 1440x900 */}
+        {/* 01 · HERO — Optical center slightly above vertical midpoint; 1440x900 shows hero block + clean top edge of preview frame */}
         <section
           id="hero"
           aria-label="Hero"
-          className="mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pt-20 pb-24 text-center sm:px-6 sm:pt-28 sm:pb-28 lg:px-8 lg:pt-[186px] lg:pb-32"
+          className="loom-hero-stage mx-auto flex w-full max-w-[1160px] scroll-mt-20 flex-col items-center px-4 pb-12 text-center sm:px-6 sm:pb-14 lg:px-8 lg:pb-16"
         >
           <div
             data-readable="true"
+            data-testid="hero-headline-block"
             className="flex w-full max-w-4xl flex-col items-center"
           >
-            {/* Server-Rendered Display Headline — immediate clean first paint at 00:00 (zero blank flash) */}
+            {/* 1. Headline first — line-by-line clip-mask reveal (700ms) */}
             <h1 className="max-w-4xl text-[46px] font-semibold tracking-[var(--tracking-display)] leading-[1.03] text-[var(--text-primary)] sm:text-[68px] lg:text-[84px]">
-              <span className="block">Every model.</span>
-              <span className="block">
-                One loom
-                <span className="text-[var(--accent-primary)]">.</span>
+              <span className="loom-line-mask">
+                <span className="loom-hero-line-1">Every model.</span>
+              </span>
+              <span className="loom-line-mask">
+                <span className="loom-hero-line-2">
+                  One loom
+                  <span className="loom-hero-period text-[var(--accent-primary)]">
+                    .
+                  </span>
+                </span>
               </span>
             </h1>
 
-            {/* Concrete, Plainspoken Subhead */}
+            {/* 2. Subhead (headline -> subhead: 32px, clamp 24–36px) */}
             <p
               data-testid="hero-subhead"
-              className="mt-6 w-full max-w-[58ch] text-balance text-[15px] leading-[1.6] text-[var(--text-secondary)] sm:text-[18px]"
+              className="loom-hero-subhead mt-[clamp(24px,3.55svh,36px)] w-full max-w-[54ch] text-balance text-[15px] leading-[1.58] text-[var(--text-secondary)] sm:text-[18px]"
             >
-              Send each prompt to the model that fits—compare answers side by
-              side, build in a sandboxed canvas, and enforce spend caps on your
-              own keys.
+              Send each prompt to the model that fits, compare answers side by
+              side, and build runnable artifacts on your own API keys.
             </p>
 
-            {/* ONE Primary CTA + ONE Quiet Ghost Secondary CTA */}
+            {/* 3. CTAs (subhead -> CTAs: 44px) */}
             <div
               data-testid="hero-ctas"
-              className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
+              className="loom-hero-ctas mt-[44px] flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row"
             >
               <LaunchWorkspaceButton
                 href="/workspace"
@@ -135,74 +139,78 @@ export default function ShowcasePage() {
                 <span>5-Step Feature Tour</span>
               </Link>
             </div>
+
+            {/* Returning Signed-In Quiet Single-Line Continue Link */}
+            <div className="min-h-0">
+              <Suspense fallback={null}>
+                <ContinueChip />
+              </Suspense>
+            </div>
           </div>
 
-          {/* Returning Signed-In Quiet Single-Line Continue Link (below CTA row, never auto-skips /) */}
-          <div>
-            <Suspense fallback={null}>
-              <ContinueChip />
-            </Suspense>
-          </div>
-
-          {/* Interactive Prompt-to-Route Preview Frame — generous vertical space above so top edge peeks calmly at 1440x900 */}
+          {/* 4. Preview Frame (CTAs -> preview frame >= 100px; docks on scroll <= 20px transform only) */}
           <div
             data-testid="hero-preview-wrapper"
-            className="mt-20 w-full sm:mt-24 lg:mt-[156px]"
+            data-scroll-deck="true"
+            data-scroll-deck-kind="hero-preview"
+            className="loom-hero-frame-in mt-[clamp(112px,29svh,272px)] w-full"
           >
-            <ShowcaseHeroDemo />
-            {/* Single Understated Verified Provider Strip — 1px hairline band derived from MODEL_CATALOG */}
-            <VerifiedProviderStrip />
+            <div data-deck-surface="true" className="loom-scroll-deck-surface">
+              <ShowcaseHeroDemo />
+            </div>
           </div>
         </section>
 
-        {/* Stage B Continuous Scroll Narrative (02 ROUTE -> 06 CONTROL, Unified Deck Arrival) */}
+        {/* Stage B Continuous Scroll Narrative (02 ROUTE -> 06 CONTROL, Bidirectional Scroll Decks) */}
         <ShowcaseNarrative />
 
-        {/* Stage C Interactive Live Console Preview / Quick Launch (07, Unified Deck Arrival) */}
+        {/* Stage C Interactive Live Console Preview / Quick Launch (07, Bidirectional Scroll Deck) */}
         <LiveConsolePreview />
 
-        {/* Closing CTA Band */}
+        {/* Closing CTA Band — 7th Weave State "Converge" gathers threads into Launch Live Workspace */}
         <section
           id="final-cta"
-          data-deck-section="true"
+          data-weave-anchor="converge"
+          data-scroll-deck="true"
+          data-scroll-deck-kind="final-cta"
           aria-label="Launch workspace"
-          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-8 pb-20 sm:px-6 lg:px-8 lg:pt-12 lg:pb-24"
+          className="relative z-10 mx-auto w-full max-w-[1160px] px-4 pt-10 pb-16 sm:px-6 lg:px-8 lg:pt-12 lg:pb-20"
         >
-          <div
-            data-rim-card="true"
-            data-testid="final-cta-band"
-            className="loom-card-rim loom-deck-card border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center sm:px-10 sm:py-12 lg:text-left"
-          >
-            <div className="flex flex-col items-center justify-between gap-6 lg:flex-row">
-              <div className="max-w-2xl">
-                <IndexLabelDecode
-                  text="READY WHEN YOU ARE"
-                  className="text-xs"
-                />
-                <h2 className="loom-line-mask mt-3 text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
-                  <span className="loom-deck-headline">
+          <div data-deck-surface="true" className="loom-scroll-deck-surface">
+            <div
+              data-rim-card="true"
+              data-testid="final-cta-band"
+              className="loom-card-rim loom-deck-card border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-10 text-center sm:px-10 sm:py-12 lg:text-left"
+            >
+              <div className="flex flex-col items-center justify-between gap-6 lg:flex-row">
+                <div data-readable="true" className="max-w-2xl">
+                  <h2 className="text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.12] text-[var(--text-primary)] sm:text-3xl">
                     Route, compare, and build across every model — with your own
                     keys.
-                  </span>
-                </h2>
-              </div>
-              <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
-                <LaunchWorkspaceButton
-                  href="/workspace"
-                  magnetic
-                  testId="final-launch-workspace"
-                  className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto"
-                >
-                  <span>Launch Live Workspace</span>
-                  <ArrowRight className="loom-btn-arrow size-4" />
-                </LaunchWorkspaceButton>
-                <Link
-                  href="/workspace?tour=1"
-                  className="loom-btn loom-btn-secondary inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] sm:w-auto"
-                >
-                  <Compass className="size-4 text-[var(--accent-primary)]" />
-                  <span>5-Step Feature Tour</span>
-                </Link>
+                  </h2>
+                  <p className="mt-2.5 text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+                    Open the live console with your own provider keys and spend
+                    caps already built in.
+                  </p>
+                </div>
+                <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
+                  <LaunchWorkspaceButton
+                    href="/workspace"
+                    magnetic
+                    testId="final-launch-workspace"
+                    className="loom-btn loom-btn-magnetic inline-flex min-h-[48px] w-full items-center justify-center gap-2 bg-[var(--accent-fill-strong)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-fill-strong-hover)] sm:w-auto"
+                  >
+                    <span>Launch Live Workspace</span>
+                    <ArrowRight className="loom-btn-arrow size-4" />
+                  </LaunchWorkspaceButton>
+                  <Link
+                    href="/workspace?tour=1"
+                    className="loom-btn loom-btn-secondary inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] sm:w-auto"
+                  >
+                    <Compass className="size-4 text-[var(--accent-primary)]" />
+                    <span>5-Step Feature Tour</span>
+                  </Link>
+                </div>
               </div>
             </div>
           </div>

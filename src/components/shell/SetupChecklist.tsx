@@ -7,7 +7,6 @@ import {
   Columns2,
   KeyRound,
   Layers,
-  Sparkles,
   Video,
   X,
 } from 'lucide-react';
@@ -91,13 +90,12 @@ export function SetupChecklist() {
   return (
     <section
       aria-label="Setup checklist"
-      className="mx-auto mt-5 w-full max-w-2xl rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 p-3.5 text-left"
+      className="mx-auto mt-6 w-full max-w-2xl rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left"
     >
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-          <Sparkles className="size-3.5 text-[var(--accent-primary)]" />
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.1em] tabular-nums text-[var(--text-secondary)]">
           <span>
-            Quick Setup ({completedCount}/{steps.length})
+            Quick Setup · {completedCount}/{steps.length}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -107,10 +105,10 @@ export function SetupChecklist() {
               aria-pressed={demoPreviewMode}
               onClick={() => setDemoPreviewMode(!demoPreviewMode)}
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
+                'min-h-[32px] rounded-[var(--radius-control)] border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors',
                 demoPreviewMode
-                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/10 text-[var(--accent-text)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               )}
             >
               {demoPreviewMode ? 'Demo Preview: On' : 'Try Demo Preview'}
@@ -120,22 +118,22 @@ export function SetupChecklist() {
             type="button"
             onClick={dismissSetupChecklist}
             aria-label="Dismiss setup checklist"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-[28px] sm:min-w-[28px]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-[32px] sm:min-w-[32px]"
           >
             <X className="size-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {steps.map((step) => {
           const inner = (
             <div
               className={cn(
-                'flex min-h-[44px] items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors',
+                'flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border px-3 py-2 text-xs transition-colors',
                 step.done
                   ? 'border-[var(--status-live)]/30 bg-[var(--status-live)]/8 text-[var(--text-secondary)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
               )}
             >
               {step.done ? (

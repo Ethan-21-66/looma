@@ -98,17 +98,18 @@
   --tracking-display: -0.035em;
   --tracking-heading: -0.03em;
 
-  /* Signal Vermilion Accent (#D43A1A >= 3:1 graphics contrast on #F6F5F0; #C2371A >= 4.5:1 small text) */
-  --accent-primary: #D43A1A;
-  --accent-primary-hover: #B83115;
-  --accent-text: #C2371A;
-  --accent-text-hover: #A92E14;
+  /* Signal Vermilion Accent (#E04422 >= 3:1 fills/borders/large text; #B82E12 >= 5.3:1 small text; #C2371A >= 5.1:1 white-ink button fill) */
+  --accent-primary: #E04422;
+  --accent-primary-hover: #C2371A;
+  --accent-text: #B82E12;
+  --accent-text-hover: #9C260E;
   --accent-fill-strong: #C2371A;
   --accent-fill-strong-hover: #A92E14;
   --accent-ink: #FFFFFF;
   --status-live: #15803D;
 
   /* Two Radii + 8px Grid + Shared Container + Vertical Rhythm Scale */
+  --nav-h: 64px;
   --radius-control: 8px;
   --radius-panel: 12px;
   --space-unit: 8px;
@@ -181,8 +182,8 @@
   --bg-surface: var(--surface-1);
   --bg-subtle: var(--surface-2);
 
-  /* 1px Specular Top & Side Hairlines */
-  --border-hairline: rgba(232, 228, 218, 0.08);
+  /* 1px Specular Top (0.12) & Side (0.07) Hairlines */
+  --border-hairline: rgba(232, 228, 218, 0.07);
   --border-strong: rgba(232, 228, 218, 0.14);
   --border-hover: rgba(232, 228, 218, 0.28);
   --rim-highlight: rgba(255, 86, 48, 0.72);
@@ -337,14 +338,119 @@
 }
 
 /* ============================================================================
-   UNIFIED CHAPTER ARRIVAL + SIGNATURE PER-DECK MOTION
-   GPU-only (transform, opacity, clip-path). Zero premature render (guarded by
-   <head> html.reveal-ready script; auto-visible under reduced-motion / no-JS).
-   Zero ghosted exit dimming — entered decks stay crisp at opacity: 1.
+   HERO LINE-MASK REVEAL + BIDIRECTIONAL SCROLL DECK ENGINE
+   GPU-only (transform, opacity, clip-path). Continuous symmetric scroll-linked
+   motion in BOTH directions (DOWN and UP) driven by CSS custom properties
+   (--deck-y, --deck-scale, --deck-opacity, --deck-rule) on one shared rAF loop.
    ============================================================================ */
 .loom-line-mask {
   display: block;
   overflow: hidden;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+
+@keyframes loom-hero-line-in {
+  0% {
+    transform: translate3d(0, 105%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes loom-hero-period-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.24);
+  }
+}
+
+.loom-hero-line-1 {
+  display: block;
+}
+
+.loom-hero-line-2 {
+  display: block;
+}
+
+.loom-hero-period {
+  display: inline-block;
+  transform-origin: center 78%;
+}
+
+/* Run Hero entrance strictly ONCE on initial mount — never blank-flash or replay on hydration/theme toggle */
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-line-1 {
+  animation: loom-hero-line-in 680ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+  will-change: transform;
+}
+
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-line-2 {
+  animation: loom-hero-line-in 680ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+  will-change: transform;
+}
+
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-period {
+  animation: loom-hero-period-pulse 280ms cubic-bezier(0.22, 1, 0.36, 1) 680ms both;
+}
+
+@keyframes loom-hero-gentle-settle {
+  0% {
+    opacity: 0.88;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-subhead {
+  animation: loom-hero-gentle-settle 420ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-ctas {
+  animation: loom-hero-gentle-settle 420ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both;
+}
+
+html[data-scroll-choreo="ready"]:not([data-hero-settled="true"]) .loom-hero-frame-in {
+  animation: loom-hero-gentle-settle 500ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+}
+
+/* Hero optical center slightly above vertical midpoint across 1280x720, 1440x900, 1920x1080 & mobile */
+.loom-hero-stage {
+  padding-top: clamp(44px, calc(40svh - var(--nav-h) - 148px), 160px);
+}
+
+@media (min-width: 1024px) {
+  .loom-hero-stage {
+    padding-top: clamp(44px, calc(40svh - var(--nav-h) - 174px), 240px);
+  }
+}
+
+/* Pre-paint staging for non-overlapping bidirectional scroll decks (02–07 & Final CTA) */
+html[data-scroll-choreo="ready"] [data-scroll-deck="true"]:not([data-scroll-deck-kind="hero-preview"]) {
+  --deck-opacity: 0.18;
+  --deck-y: 48px;
+  --deck-scale: 0.955;
+  --deck-rule: 0;
+}
+
+html[data-scroll-choreo="ready"] [data-scroll-deck="true"][data-scroll-deck-kind="hero-preview"] {
+  --deck-opacity: 1;
+  --deck-y: 0px;
+  --deck-scale: 1;
+  --deck-rule: 1;
+}
+
+.loom-scroll-deck-surface {
+  opacity: var(--deck-opacity, 1);
+  transform: translate3d(0, var(--deck-y, 0px), 0) scale(var(--deck-scale, 1));
+  transform-origin: center center;
+  will-change: transform, opacity;
 }
 
 .loom-deck-divider {
@@ -352,45 +458,32 @@
   width: 100%;
   background-color: var(--border-hairline);
   transform-origin: left center;
-  transform: scaleX(1);
-  opacity: 1;
-  transition:
-    transform 450ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
-    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1) 0ms;
+  transform: scaleX(var(--deck-rule, 1));
+  will-change: transform;
 }
 
-.loom-deck-headline {
-  display: block;
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 620ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
-    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 70ms;
-  will-change: transform, opacity;
+/* Focus Lock Sheen: single 550ms 1px top-border specular light sweep when deck enters focus plateau */
+@keyframes loom-focus-lock-sheen {
+  0% {
+    transform: translate3d(-105%, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(105%, 0, 0);
+    opacity: 0;
+  }
 }
 
-.loom-deck-body {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 520ms cubic-bezier(0.16, 1, 0.3, 1) 140ms,
-    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 140ms;
-}
-
-.loom-deck-card,
-.loom-card-rim.loom-deck-card {
+.loom-deck-card {
   position: relative;
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  transform-origin: center top;
-  transition:
-    transform 680ms cubic-bezier(0.16, 1, 0.3, 1) 150ms,
-    opacity 540ms cubic-bezier(0.16, 1, 0.3, 1) 150ms,
-    border-color var(--dur-base) var(--ease-enter);
-  will-change: transform, opacity;
 }
 
-/* Single restrained 1px top-border specular sheen sweep on deck arrival */
 .loom-deck-card::after {
   content: "";
   position: absolute;
@@ -400,235 +493,147 @@
   height: 1px;
   pointer-events: none;
   border-radius: inherit;
+  opacity: 0;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    var(--accent-primary) 35%,
-    var(--text-primary) 55%,
+    var(--accent-primary) 42%,
+    var(--text-primary) 54%,
     transparent 100%
   );
-  transform-origin: left center;
-  transform: scaleX(1);
-  opacity: 0;
-  transition:
-    transform 620ms cubic-bezier(0.16, 1, 0.3, 1) 220ms,
-    opacity 280ms ease-out 720ms;
 }
 
-/* 02 ROUTE: Horizontal Signal Cascade (75ms left->right node stagger) */
+[data-sheen-active="true"] .loom-deck-card::after {
+  animation: loom-focus-lock-sheen 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Bidirectional Inner Deck Stagger / Converge / Curtain States (armed when data-demo-focused="false") */
 .loom-route-node {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 460ms cubic-bezier(0.16, 1, 0.3, 1) calc(260ms + var(--node-i, 0) * 75ms),
-    opacity 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(260ms + var(--node-i, 0) * 75ms),
+    transform 440ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--node-i, 0) * 70ms),
+    opacity 380ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--node-i, 0) * 70ms),
     border-color 220ms ease;
 }
 
-/* 03 COMPARE: Opposing Split Converge (-24px left / +24px right -> 0, 600ms) */
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-route-node {
+  opacity: 0.32;
+  transform: translate3d(0, 16px, 0);
+  transition-delay: 0ms;
+}
+
 .loom-split-left,
 .loom-split-right {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 600ms cubic-bezier(0.16, 1, 0.3, 1) 240ms,
-    opacity 460ms cubic-bezier(0.16, 1, 0.3, 1) 240ms,
+    transform 560ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 440ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 220ms ease;
 }
 
-/* 04 CANVAS: Split Curtain Reveal (code rises first -> +140ms sandbox clip-path wipes open) */
-.loom-canvas-code {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 520ms cubic-bezier(0.16, 1, 0.3, 1) 240ms,
-    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) 240ms;
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-split-left {
+  opacity: 0.4;
+  transform: translate3d(0, 14px, 0);
+}
+
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-split-right {
+  opacity: 0.4;
+  transform: translate3d(0, 14px, 0);
+}
+
+@media (min-width: 768px) {
+  html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-split-left {
+    transform: translate3d(-34px, 0, 0);
+  }
+
+  html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-split-right {
+    transform: translate3d(34px, 0, 0);
+  }
 }
 
 .loom-canvas-sandbox {
   opacity: 1;
   clip-path: inset(0 0 0 0);
   transition:
-    clip-path 520ms cubic-bezier(0.16, 1, 0.3, 1) 380ms,
-    opacity 360ms cubic-bezier(0.16, 1, 0.3, 1) 380ms;
+    clip-path 520ms cubic-bezier(0.16, 1, 0.3, 1) 120ms,
+    opacity 360ms cubic-bezier(0.16, 1, 0.3, 1) 120ms;
 }
 
-/* 05 STUDIO: Filmstrip Reel Advance (right->left 36px slide, 90ms stagger + gliding sprockets) */
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-canvas-sandbox {
+  opacity: 0.25;
+  clip-path: inset(0 100% 0 0);
+  transition-delay: 0ms;
+}
+
 .loom-studio-frame {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 520ms cubic-bezier(0.16, 1, 0.3, 1) calc(240ms + var(--frame-i, 0) * 90ms),
-    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) calc(240ms + var(--frame-i, 0) * 90ms),
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--frame-i, 0) * 85ms),
+    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--frame-i, 0) * 85ms),
     border-color 220ms ease;
 }
 
-.loom-studio-sprockets {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 580ms cubic-bezier(0.16, 1, 0.3, 1) 220ms,
-    opacity 420ms cubic-bezier(0.16, 1, 0.3, 1) 220ms;
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-studio-frame {
+  opacity: 0.35;
+  transform: translate3d(0, 14px, 0);
+  transition-delay: 0ms;
 }
 
-/* 06 CONTROL: Instrument Power-On (80ms column stagger, vertical hairlines top->bottom, 45ms RLS rows) */
+@media (min-width: 768px) {
+  html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-studio-frame {
+    transform: translate3d(40px, 0, 0);
+  }
+}
+
+.loom-studio-sprockets {
+  transform: translate3d(0, 0, 0);
+  transition: transform 560ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-studio-sprockets {
+  transform: translate3d(22px, 0, 0);
+}
+
 .loom-control-col {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 480ms cubic-bezier(0.16, 1, 0.3, 1) calc(220ms + var(--col-i, 0) * 80ms),
-    opacity 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(220ms + var(--col-i, 0) * 80ms);
+    transform 480ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--col-i, 0) * 80ms),
+    opacity 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--col-i, 0) * 80ms);
+}
+
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-control-col {
+  opacity: 0.35;
+  transform: translate3d(0, 22px, 0);
+  transition-delay: 0ms;
 }
 
 .loom-control-divider {
   transform-origin: top center;
   transform: scaleY(1);
-  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1) 260ms;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1) 120ms;
+}
+
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-control-divider {
+  transform: scaleY(0);
+  transition-delay: 0ms;
 }
 
 .loom-rls-row {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 380ms cubic-bezier(0.16, 1, 0.3, 1) calc(420ms + var(--row-i, 0) * 45ms),
-    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1) calc(420ms + var(--row-i, 0) * 45ms);
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1) calc(220ms + var(--row-i, 0) * 45ms),
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1) calc(220ms + var(--row-i, 0) * 45ms);
 }
 
-/* 07 LIVE CONSOLE PREVIEW: Dedicated scale-up arrival (0.965 -> 1.0, 650ms) */
-.loom-console-deck,
-.loom-card-rim.loom-console-deck {
-  position: relative;
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  transform-origin: center top;
-  transition:
-    transform 650ms cubic-bezier(0.16, 1, 0.3, 1) 140ms,
-    opacity 520ms cubic-bezier(0.16, 1, 0.3, 1) 140ms,
-    border-color var(--dur-base) var(--ease-enter);
-  will-change: transform, opacity;
-}
-
-/* Pre-entry hidden states — zero premature flat peeking (strictly gated on html.reveal-ready) */
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-deck-divider,
-[data-deck-section][data-deck-state="pending"] .loom-deck-divider {
-  transform: scaleX(0);
-  opacity: 0.35;
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-deck-headline,
-[data-deck-section][data-deck-state="pending"] .loom-deck-headline {
-  opacity: 0;
-  transform: translate3d(0, 105%, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-deck-body,
-[data-deck-section][data-deck-state="pending"] .loom-deck-body {
-  opacity: 0;
-  transform: translate3d(0, 18px, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-deck-card,
-[data-deck-section][data-deck-state="pending"] .loom-deck-card {
-  opacity: 0;
-  transform: translate3d(0, 48px, 0) scale(0.965);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-deck-card::after,
-[data-deck-section][data-deck-state="pending"] .loom-deck-card::after {
-  transform: scaleX(0);
-  opacity: 0.9;
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-route-node,
-[data-deck-section][data-deck-state="pending"] .loom-route-node {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-split-left,
-[data-deck-section][data-deck-state="pending"] .loom-split-left {
-  opacity: 0;
-  transform: translate3d(-24px, 0, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-split-right,
-[data-deck-section][data-deck-state="pending"] .loom-split-right {
-  opacity: 0;
-  transform: translate3d(24px, 0, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-canvas-code,
-[data-deck-section][data-deck-state="pending"] .loom-canvas-code {
-  opacity: 0;
-  transform: translate3d(0, 20px, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-canvas-sandbox,
-[data-deck-section][data-deck-state="pending"] .loom-canvas-sandbox {
-  opacity: 0.01;
-  clip-path: inset(0 0 0 100%);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-studio-frame,
-[data-deck-section][data-deck-state="pending"] .loom-studio-frame {
-  opacity: 0;
-  transform: translate3d(36px, 0, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-studio-sprockets,
-[data-deck-section][data-deck-state="pending"] .loom-studio-sprockets {
-  opacity: 0;
-  transform: translate3d(18px, 0, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-control-col,
-[data-deck-section][data-deck-state="pending"] .loom-control-col {
-  opacity: 0;
-  transform: translate3d(0, 24px, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-control-divider,
-[data-deck-section][data-deck-state="pending"] .loom-control-divider {
-  transform: scaleY(0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-rls-row,
-[data-deck-section][data-deck-state="pending"] .loom-rls-row {
+html[data-scroll-choreo="ready"] [data-demo-focused="false"] .loom-rls-row {
   opacity: 0;
   transform: translate3d(0, 10px, 0);
-}
-
-html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data-deck-state="passed"]) .loom-console-deck,
-[data-deck-section][data-deck-state="pending"] .loom-console-deck {
-  opacity: 0;
-  transform: translate3d(0, 44px, 0) scale(0.965);
-}
-
-/* Skipped above viewport (deep-link / fast anchor jump) -> instant final state, zero flash */
-[data-deck-section][data-deck-state="passed"] .loom-deck-divider,
-[data-deck-section][data-deck-state="passed"] .loom-deck-headline,
-[data-deck-section][data-deck-state="passed"] .loom-deck-body,
-[data-deck-section][data-deck-state="passed"] .loom-deck-card,
-[data-deck-section][data-deck-state="passed"] .loom-deck-card::after,
-[data-deck-section][data-deck-state="passed"] .loom-route-node,
-[data-deck-section][data-deck-state="passed"] .loom-split-left,
-[data-deck-section][data-deck-state="passed"] .loom-split-right,
-[data-deck-section][data-deck-state="passed"] .loom-canvas-code,
-[data-deck-section][data-deck-state="passed"] .loom-canvas-sandbox,
-[data-deck-section][data-deck-state="passed"] .loom-studio-frame,
-[data-deck-section][data-deck-state="passed"] .loom-studio-sprockets,
-[data-deck-section][data-deck-state="passed"] .loom-control-col,
-[data-deck-section][data-deck-state="passed"] .loom-control-divider,
-[data-deck-section][data-deck-state="passed"] .loom-rls-row,
-[data-deck-section][data-deck-state="passed"] .loom-console-deck {
-  transition: none !important;
-  opacity: 1;
-  transform: none;
-  clip-path: inset(0 0 0 0);
-}
-
-[data-deck-section][data-deck-state="passed"] .loom-deck-card::after {
-  opacity: 0;
+  transition-delay: 0ms;
 }
 
 @keyframes loom-pill-in {
@@ -758,14 +763,14 @@ html.reveal-ready [data-deck-section]:not([data-deck-state="entered"]):not([data
   transform: scaleX(0);
 }
 
-/* Clean CSS fallback for 550ms weave-tightening launch transition */
+/* Clean CSS fallback for 500ms weave-tightening launch transition */
 html.loom-launching main,
 html.loom-launching footer {
   opacity: 0.22;
   transform: scale(0.992);
   transition:
-    opacity 540ms var(--ease-enter),
-    transform 540ms var(--ease-enter);
+    opacity 500ms var(--ease-enter),
+    transform 500ms var(--ease-enter);
 }
 
 /* Once-Only Scroll Reveal (opacity + translateY <= 16px, 48ms stagger, max 6 items) */
@@ -1108,6 +1113,13 @@ html.theme-crossfade [data-theme-surface] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .loom-hero-line-1,
+  .loom-hero-line-2,
+  .loom-hero-period,
+  .loom-hero-subhead,
+  .loom-hero-ctas,
+  .loom-hero-frame-in,
+  .loom-scroll-deck-surface,
   .studio-sweep-a,
   .studio-sweep-b,
   .studio-voice-bar,
@@ -1152,6 +1164,7 @@ html.theme-crossfade [data-theme-surface] {
 
   .loom-deck-card::after {
     opacity: 0 !important;
+    display: none !important;
   }
 
   *,
@@ -1164,6 +1177,13 @@ html.theme-crossfade [data-theme-surface] {
   }
 }
 
+html[data-reduced-motion="true"] .loom-hero-line-1,
+html[data-reduced-motion="true"] .loom-hero-line-2,
+html[data-reduced-motion="true"] .loom-hero-period,
+html[data-reduced-motion="true"] .loom-hero-subhead,
+html[data-reduced-motion="true"] .loom-hero-ctas,
+html[data-reduced-motion="true"] .loom-hero-frame-in,
+html[data-reduced-motion="true"] .loom-scroll-deck-surface,
 html[data-reduced-motion="true"] .studio-sweep-a,
 html[data-reduced-motion="true"] .studio-sweep-b,
 html[data-reduced-motion="true"] .studio-voice-bar,

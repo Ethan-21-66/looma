@@ -82,7 +82,7 @@ export function MobileBottomNav() {
             className={cn(
               'flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition-colors',
               item.active
-                ? 'bg-[var(--bg-subtle)] text-[var(--accent-primary)]'
+                ? 'bg-[var(--bg-subtle)] text-[var(--accent-text)]'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             )}
           >

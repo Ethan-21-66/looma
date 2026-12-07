@@ -112,8 +112,8 @@ function recomputeAndEmit() {
   );
   const scrollPct = Math.min(1, Math.max(0, y / maxScroll));
 
-  // A section becomes active once its heading crosses ~45% of viewport height (covers centered 5/7 splits like 04 Canvas)
-  const thresholdY = window.innerHeight * 0.45;
+  // A section becomes active once its heading crosses ~56% of viewport height (covers vertically centered 5/7 splits like 04 Canvas)
+  const thresholdY = window.innerHeight * 0.56;
   let activeIndex = 0;
 
   if (y > 4) {
@@ -177,8 +177,8 @@ function detachSharedObserverIfIdle() {
 }
 
 /**
- * Single shared IntersectionObserver scroll-spy source of truth for BOTH
- * ShowcaseHeader (nav sliding underline) and WeaveTelemetryRail (ticks & readout).
+ * Single shared IntersectionObserver scroll-spy source of truth for
+ * ShowcaseHeader (nav sliding underline).
  */
 export function subscribeShowcaseScrollSpy(cb: Listener): () => void {
   listeners.add(cb);

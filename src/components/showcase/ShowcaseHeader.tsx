@@ -67,6 +67,9 @@ export function SegmentedThemeControl({
     if (activeTheme === nextTheme) return;
 
     const applyTheme = () => {
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.heroSettled = 'true';
+      }
       setTheme(nextTheme);
       syncThemePreference(nextTheme);
     };
@@ -141,7 +144,7 @@ export function SegmentedThemeControl({
       aria-label="Color theme"
       data-testid="showcase-theme-toggle"
       className={cn(
-        'inline-flex h-11 items-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1',
+        'inline-flex h-11 items-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0 lg:p-1',
         className
       )}
     >
@@ -153,7 +156,7 @@ export function SegmentedThemeControl({
         title="Obsidian (Dark)"
         data-testid="theme-option-dark"
         className={cn(
-          'inline-flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors',
+          'inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors lg:h-9 lg:min-w-[36px]',
           activeTheme === 'dark'
             ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
             : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -179,7 +182,7 @@ export function SegmentedThemeControl({
         title="Warm Paper (Light)"
         data-testid="theme-option-light"
         className={cn(
-          'inline-flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors',
+          'inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 font-mono text-[11px] font-medium transition-colors lg:h-9 lg:min-w-[36px]',
           activeTheme === 'light'
             ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
             : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -419,7 +422,7 @@ export function ShowcaseHeader() {
         </nav>
 
         {/* Right Controls: Single Theme Toggle + Reserved Auth Slot + Open Console + Menu (<1120px) */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <SegmentedThemeControl />
 
           <div
@@ -509,7 +512,7 @@ export function ShowcaseHeader() {
                   href={item.href}
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => setMobileMenuOpen(false)}
-                  style={{ ['--sheet-delay' as string]: `${idx * 48}ms` }}
+                  style={{ ['--sheet-delay' as string]: `${idx * 40}ms` }}
                   className={cn(
                     'loom-sheet-item flex min-h-[48px] items-center justify-between rounded-[var(--radius-control)] border-b border-[var(--border-hairline)] px-2 text-base font-medium transition-colors hover:bg-[var(--bg-subtle)]',
                     isActive

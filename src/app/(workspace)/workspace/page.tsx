@@ -4,10 +4,8 @@ import { useEffect } from 'react';
 import {
   ArrowLeftRight,
   Columns2,
-  EyeOff,
   Globe,
   PanelRight,
-  Scale,
 } from 'lucide-react';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
 import { SetupChecklist } from '@/components/shell/SetupChecklist';
@@ -44,7 +42,7 @@ const STARTER_PILLS = [
     label: 'Synthesize a live web brief with citations',
     glyph: Globe,
     prompt:
-      'Synthesize a concise web-grounded brief with citations on current multimodal frontier benchmarks.',
+      'Synthesize a concise web-grounded brief with citations on current multimodal model benchmarks.',
     mode: 'chat' as const,
     openCanvas: false,
     enableSearch: true,
@@ -133,37 +131,24 @@ export default function WorkspaceHomePage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col justify-between px-4 py-3 sm:px-8 sm:py-5">
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-3 text-center sm:py-5">
+    <div className="flex flex-1 flex-col justify-between px-4 py-4 sm:px-8 sm:py-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-4 text-center sm:py-6">
         {mode === 'compare' ? (
           <>
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-[11px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
-              <Columns2 className="size-3 text-[var(--accent-primary)]" />
-              <span>SPLIT ARENA · UP TO 4 MODELS IN PARALLEL</span>
-            </div>
-
-            <h1 className="mt-3.5 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-              Benchmark {compareModels.length} models side-by-side
-            </h1>
-
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-              Stream parallel responses, mask model identities with Blind Mode,
-              inspect line-by-line diffs, score with Judge Model, and synthesize
-              the consensus answer.
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
+              SPLIT ARENA · UP TO 4 MODELS
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--text-secondary)]">
-              <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-                <EyeOff className="size-3 text-[var(--accent-primary)]" />
-                Blind A/B/C/D Voting
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-                <Scale className="size-3 text-[var(--accent-primary)]" />
-                AI Judge Scoring
-              </span>
-            </div>
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+              Compare {compareModels.length} models side by side.
+            </h1>
 
-            <div className="mt-4 flex max-w-2xl flex-wrap items-center justify-center gap-2">
+            <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+              Run one prompt across parallel lanes with Blind Mode, line diffs,
+              and optional AI Judge scoring.
+            </p>
+
+            <div className="mt-6 flex max-w-2xl flex-wrap items-center justify-center gap-2">
               {COMPARE_STARTERS.map((starter) => (
                 <button
                   key={starter.id}
@@ -172,7 +157,7 @@ export default function WorkspaceHomePage() {
                     applyCompareLineup(starter.lineupId);
                     setDraft('new', starter.prompt);
                   }}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-all hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-0"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-left text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-[38px]"
                 >
                   <Columns2 className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
                   <span>{starter.label}</span>
@@ -182,27 +167,20 @@ export default function WorkspaceHomePage() {
           </>
         ) : (
           <>
-            {/* Monospaced Studio Eyebrow Badge */}
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-[11px] font-medium tracking-wider uppercase text-[var(--text-secondary)]">
-              <span
-                className="size-1.5 rounded-full"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
-              />
-              <span>LOOMA STUDIO · MULTI-MODEL WORKSPACE</span>
-            </div>
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
+              WORKSPACE · AUTO-ROUTE CONSOLE
+            </p>
 
-            {/* Crisp Editorial Headline */}
-            <h1 className="mt-3.5 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
               What are we building today?
             </h1>
 
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-              Route across frontier models, benchmark responses side-by-side, and
-              shape live artifacts in one workspace.
+            <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
+              Start with a prompt below, compare answers side by side, or open
+              Living Canvas to run code in a sandbox.
             </p>
 
-            {/* 3 Horizontal Tactile Starter Pills */}
-            <div className="mt-5 flex max-w-2xl flex-wrap items-center justify-center gap-2">
+            <div className="mt-6 flex max-w-2xl flex-wrap items-center justify-center gap-2">
               {STARTER_PILLS.map((pill) => {
                 const Icon = pill.glyph;
                 return (
@@ -210,10 +188,10 @@ export default function WorkspaceHomePage() {
                     key={pill.id}
                     type="button"
                     onClick={() => handleStarterClick(pill)}
-                    className="group inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-0"
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-left text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-[38px]"
                   >
                     <Icon
-                      className="size-3.5 shrink-0 text-[var(--accent-primary)] transition-transform duration-150 group-hover:scale-105"
+                      className="size-3.5 shrink-0 text-[var(--accent-primary)]"
                       strokeWidth={1.75}
                     />
                     <span>{pill.label}</span>

@@ -926,7 +926,7 @@ const RailContent = memo(function RailContent({
             title="New Thread (⌘N)"
             aria-label={collapsed ? 'New Thread' : undefined}
             className={cn(
-              'flex w-full items-center rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(20,20,19,0.14)] transition-all duration-150 hover:-translate-y-[0.5px] hover:bg-[var(--accent-primary-hover)] active:translate-y-0',
+              'flex w-full items-center rounded-lg bg-[var(--accent-fill-strong)] text-[var(--accent-ink)] transition-all duration-150 hover:opacity-95 active:translate-y-0',
               collapsed
                 ? 'mx-auto size-9 justify-center p-0'
                 : 'min-h-[40px] justify-between px-3 text-[13px] font-medium'
@@ -1279,7 +1279,7 @@ const RailContent = memo(function RailContent({
                           setFilterHasAttachment(false);
                           setFilterHasArtifact(false);
                         }}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-text)] hover:underline"
                       >
                         Clear filters
                       </button>
@@ -1287,7 +1287,7 @@ const RailContent = memo(function RailContent({
                       <button
                         type="button"
                         onClick={handleNewThread}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-text)] hover:underline"
                       >
                         <span>Start a thread</span>
                         <ArrowRight className="size-3" />
@@ -1578,7 +1578,7 @@ const RailContent = memo(function RailContent({
                     appearance={{
                       elements: {
                         userButtonPopoverCard:
-                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
+                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-md z-40',
                       },
                     }}
                   />

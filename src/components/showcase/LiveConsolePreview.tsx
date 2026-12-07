@@ -38,10 +38,7 @@ import {
   MAX_SHOWCASE_PROMPT_LENGTH,
   savePendingLaunchIntent,
 } from '@/lib/showcase/launch-intent';
-import {
-  isStaticMotionPreferred,
-  subscribeRaf,
-} from '@/lib/showcase/raf-scheduler';
+import { subscribeRaf } from '@/lib/showcase/raf-scheduler';
 import {
   countBlocksChars,
   sliceStreamBlocks,
@@ -50,7 +47,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DEMO_SCENES, DemoProvider, useDemoStage } from './DemoProvider';
 
-const STAGE_HEIGHT_CLASS = 'h-[560px] sm:h-[540px] lg:h-[516px]';
+const STAGE_HEIGHT_CLASS = 'h-[560px] sm:h-[510px] lg:h-[476px]';
 const TAKEOVER_CUE_STORAGE_KEY = 'looma-stage-takeover-cue-seen';
 
 function buildCustomRouteBlocks(prompt: string): StreamBlock[] {
@@ -248,7 +245,7 @@ function StaticScene01Poster() {
       data-testid="live-console-poster"
       data-theme-surface
       data-rim-card="true"
-      className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+      className="loom-card-rim loom-deck-card overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
       {/* Top Control Strip */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
@@ -792,7 +789,7 @@ function StageViewportContent({
       autoActionFiredRef.current = '';
       return;
     }
-    if (progress < 0.1) {
+    if (progress < 0.42) {
       autoActionFiredRef.current = '';
       return;
     }
@@ -987,7 +984,6 @@ function StageViewportContent({
     }
   };
 
-  const showPromptBubble = phase === 'routing' || phase === 'streaming';
   const isCompareBlind = activeScene.id === 'compare' && !modelsRevealed;
 
   // Subheader title + models: strictly masked while Compare Blind Mode is active
@@ -1022,7 +1018,7 @@ function StageViewportContent({
           setHoverFocusPause(false);
         }
       }}
-      className="loom-card-rim overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
+      className="loom-card-rim loom-deck-card overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)]"
     >
       {/* Top Control Strip: Single Canonical ARIA Tab Strip (scroll-snap + mobile right-edge fade) + Utility Row */}
       <div className="flex flex-col gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 sm:px-4 md:flex-row md:items-center md:justify-between">
@@ -1093,9 +1089,9 @@ function StageViewportContent({
           />
         </div>
 
-        {/* Compact Utility Row: Desktop Pause/Play (hidden below 1024px where tap-to-advance applies) + ONE SIMULATED DEMO badge */}
+        {/* Compact Utility Row: Pause/Play + ONE SIMULATED DEMO badge across 390px mobile and desktop */}
         <div className="flex min-h-[32px] shrink-0 items-center justify-between gap-2 md:justify-end">
-          {isDesktopViewport && !takeoverActive && (
+          {!takeoverActive && (
             <button
               type="button"
               onClick={() => {
@@ -1121,12 +1117,6 @@ function StageViewportContent({
                 </>
               )}
             </button>
-          )}
-
-          {!isDesktopViewport && !takeoverActive && (
-            <span className="font-mono text-xs text-[var(--text-muted)]">
-              Tap tabs to explore
-            </span>
           )}
 
           <Badge
@@ -1266,13 +1256,39 @@ function StageViewportContent({
 
             <div
               data-testid="stage-c-telemetry"
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-xs tabular-nums text-[var(--text-secondary)]"
+              className="flex min-w-[218px] shrink-0 items-center justify-end gap-1.5 whitespace-nowrap font-mono text-xs tabular-nums text-[var(--text-secondary)]"
             >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="lg:hidden"
+              >
+                <label htmlFor="mobile-thread-select" className="sr-only">
+                  Switch preview thread
+                </label>
+                <select
+                  id="mobile-thread-select"
+                  data-testid="mobile-thread-switcher"
+                  value={activeSceneIndex}
+                  onChange={(e) => {
+                    markInteracted();
+                    selectScene(Number(e.target.value), true);
+                  }}
+                  className="h-7 max-w-[138px] rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 font-mono text-[11px] font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                >
+                  {scenes.map((s, idx) => (
+                    <option key={s.id} value={idx}>
+                      {s.sidebarLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <span>sim · {simLatencyNow}ms</span>
               <span aria-hidden="true">·</span>
               <span>~{simTokensNow} tok</span>
-              <span aria-hidden="true">·</span>
-              <span>$0.0000</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
+              <span className="hidden sm:inline">$0.0000</span>
               {takeoverActive && (
                 <span
                   data-testid="takeover-active-pill"
@@ -1290,110 +1306,104 @@ function StageViewportContent({
           </p>
 
           {/* Internally Scrollable Transcript / Preview Body (cross-fades & slides on scene switch) */}
-          <div
-            role="region"
-            aria-live="off"
-            tabIndex={0}
-            aria-label="Console preview output"
-            className="my-3 min-h-0 flex-1 overflow-y-auto pr-0.5 focus-visible:rounded-md"
-          >
+          <div className="relative my-3 flex min-h-0 flex-1 flex-col">
+            <div
+              role="region"
+              aria-live="off"
+              tabIndex={0}
+              aria-label="Console preview output"
+              className="min-h-0 flex-1 overflow-y-auto pr-0.5 focus-visible:rounded-md"
+            >
             <div key={activeScene.id} className="loom-scene-enter space-y-2.5">
-              {showPromptBubble ? (
-                <>
-                  {/* User Prompt Bubble — full-width on 390px, right-aligned on sm+ */}
-                  <div
-                    data-testid="stage-c-user-bubble"
-                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]"
-                  >
-                    <div className="mb-0.5 flex items-center justify-between gap-2 font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
-                      <span>You</span>
-                      <span>
-                        {submittedCustomPrompt ? 'Custom Prompt' : 'Prompt'}
-                      </span>
-                    </div>
-                    <p>{activeThreadPrompt}</p>
-                  </div>
+              {/* User Prompt Bubble — ALWAYS visible immediately (zero empty black void / red dash) */}
+              <div
+                data-testid="stage-c-user-bubble"
+                className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] sm:ml-auto sm:max-w-[84%]"
+              >
+                <div className="mb-0.5 flex items-center justify-between gap-2 font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+                  <span>You</span>
+                  <span>
+                    {submittedCustomPrompt ? 'Custom Prompt' : 'Prompt'}
+                  </span>
+                </div>
+                <p>{activeThreadPrompt}</p>
+              </div>
 
-                  {/* Routing Policy Chip + Scene 01 Active Executing Step Highlight */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span
-                      data-testid="stage-c-route-chip"
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs transition-colors',
-                        phase === 'routing'
-                          ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                      )}
-                    >
-                      {phase === 'routing' ? (
-                        <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--accent-primary)]" />
-                      ) : (
-                        <Sparkles className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
-                      )}
-                      <span>
-                        {phase === 'routing'
-                          ? 'Classifying intent via gemini-3.5-flash-lite…'
-                          : activeScene.policyLabel}
-                      </span>
-                    </span>
-
-                    {activeScene.id === 'route' && (
-                      <div
-                        data-testid="scene-route-steps"
-                        className="flex flex-wrap items-center gap-1.5 font-mono text-xs"
-                      >
-                        {[
-                          { idx: 0, label: '01 Classify' },
-                          { idx: 1, label: '02 Route' },
-                          { idx: 2, label: '03 Stream' },
-                        ].map((step) => {
-                          const state =
-                            routeActiveStep > step.idx
-                              ? 'done'
-                              : routeActiveStep === step.idx
-                                ? 'active'
-                                : 'pending';
-                          return (
-                            <span
-                              key={step.label}
-                              data-step-state={state}
-                              className={cn(
-                                'inline-flex items-center gap-1 rounded border px-2 py-0.5 transition-colors',
-                                state === 'active'
-                                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--accent-text)]'
-                                  : state === 'done'
-                                    ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
-                              )}
-                            >
-                              {state === 'done' && (
-                                <Check className="size-3 text-[var(--status-live)]" />
-                              )}
-                              <span>{step.label}</span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (
-                /* Quiet Architectural Standby State (1px loom standby line) */
-                <div
-                  data-testid="stage-c-standby"
-                  className="flex h-full min-h-[168px] flex-col items-center justify-center px-6"
+              {/* Routing Policy Chip + Scene 01 Active Executing Step Highlight */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  data-testid="stage-c-route-chip"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs transition-colors',
+                    phase === 'routing'
+                      ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  )}
                 >
-                  <div className="relative flex w-full max-w-md items-center">
-                    <div className="h-px w-full bg-[var(--border-hairline)]" />
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-1/2 h-2.5 w-0.5 -translate-x-1/2 rounded-full bg-[var(--accent-primary)]"
-                    />
+                  {phase === 'routing' ? (
+                    <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--accent-primary)]" />
+                  ) : (
+                    <Sparkles className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  )}
+                  <span>
+                    {phase === 'routing'
+                      ? 'Classifying intent via gemini-3.5-flash-lite…'
+                      : activeScene.policyLabel}
+                  </span>
+                </span>
+
+                {activeScene.id === 'route' && (
+                  <div
+                    data-testid="scene-route-steps"
+                    className="flex flex-wrap items-center gap-1.5 font-mono text-xs"
+                  >
+                    {[
+                      { idx: 0, label: '01 Classify' },
+                      { idx: 1, label: '02 Route' },
+                      { idx: 2, label: '03 Stream' },
+                    ].map((step) => {
+                      const state =
+                        routeActiveStep > step.idx
+                          ? 'done'
+                          : routeActiveStep === step.idx
+                            ? 'active'
+                            : 'pending';
+                      return (
+                        <span
+                          key={step.label}
+                          data-step-state={state}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded border px-2 py-0.5 transition-colors',
+                            state === 'active'
+                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--accent-text)]'
+                              : state === 'done'
+                                ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                          )}
+                        >
+                          {state === 'done' && (
+                            <Check className="size-3 text-[var(--status-live)]" />
+                          )}
+                          <span>{step.label}</span>
+                        </span>
+                      );
+                    })}
                   </div>
+                )}
+              </div>
+
+              {/* Brief ~136ms routing beat before pre-tokenized stream opens */}
+              {phase !== 'streaming' && (
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-3 font-mono text-xs text-[var(--text-muted)]">
+                  <span>Opening stream target…</span>
+                  <span
+                    aria-hidden="true"
+                    className="loom-caret ml-1 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
+                  />
                 </div>
               )}
 
-              {/* Scene Output — rendered ONLY once streaming phase starts */}
+              {/* Scene Output — streams smoothly within 180ms of entering view */}
               {phase === 'streaming' && (
                 <>
                   {activeScene.id === 'route' && (
@@ -1763,29 +1773,30 @@ function StageViewportContent({
                 </>
               )}
             </div>
-          </div>
-
-          {/* 2.5s First-Visit Inactivity Takeover Cue (once per session, auto-fades after ~6s, never returns on interaction or scene change) */}
-          {showTakeoverCue && !takeoverActive && !hasInteracted && !sceneChanged && (
-            <div className="mb-2 flex justify-center">
-              <button
-                type="button"
-                data-testid="takeover-cue"
-                data-fading={cueFading ? 'true' : 'false'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleStageTakeover();
-                }}
-                className={cn(
-                  'loom-scene-enter inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-primary)] shadow-xs transition-[opacity,background-color] duration-200 hover:bg-[var(--bg-subtle)]',
-                  cueFading && 'opacity-0'
-                )}
-              >
-                <Sparkles className="size-3 text-[var(--accent-primary)]" />
-                <span>Click or press any key to take over</span>
-              </button>
             </div>
-          )}
+
+            {/* 2.5s First-Visit Inactivity Takeover Cue — positioned absolutely so mounting/auto-fading produces CLS = 0 */}
+            {showTakeoverCue && !takeoverActive && !hasInteracted && !sceneChanged && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
+                <button
+                  type="button"
+                  data-testid="takeover-cue"
+                  data-fading={cueFading ? 'true' : 'false'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleStageTakeover();
+                  }}
+                  className={cn(
+                    'loom-scene-enter pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-medium text-[var(--text-primary)] shadow-xs transition-[opacity,background-color] duration-200 hover:bg-[var(--bg-subtle)]',
+                    cueFading && 'opacity-0'
+                  )}
+                >
+                  <Sparkles className="size-3 text-[var(--accent-primary)]" />
+                  <span>Click or press any key to take over</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Pinned Bottom Composer Dock */}
           <div className="shrink-0 space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
@@ -1954,42 +1965,17 @@ export function LiveConsolePreview() {
   const runwayRef = useRef<HTMLDivElement | null>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const [inView, setInView] = useState(false);
-  const [deckAwake, setDeckAwake] = useState(false);
 
-  // Hydrate early (800px rootMargin) while rendering pixel-identical static Scene 01 shell before hydration (CLS = 0)
-  // Wake composer & segmented rail ONLY after the console frame finishes its 0.965 -> 1.0 deck arrival scale!
+  // Hydrate early (800px rootMargin) while rendering pixel-identical static Scene 01 shell before hydration (CLS = 0).
+  // Wake immediately on entering view so Kyoto user bubble + route badge stream within <= 180ms (~136ms).
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver !== 'function') {
       const id = window.setTimeout(() => {
         setNearViewport(true);
         setInView(true);
-        setDeckAwake(true);
       }, 0);
       return () => window.clearTimeout(id);
-    }
-
-    let wakeTimer: number | null = null;
-    const handleDeckEnter = (event: Event) => {
-      const passed = (event as CustomEvent<{ passed?: boolean }>).detail?.passed;
-      if (passed || isStaticMotionPreferred()) {
-        setDeckAwake(true);
-        return;
-      }
-      wakeTimer = window.setTimeout(() => {
-        setDeckAwake(true);
-      }, 480);
-    };
-
-    const existingState = el.getAttribute('data-deck-state');
-    if (
-      existingState === 'entered' ||
-      existingState === 'passed' ||
-      isStaticMotionPreferred()
-    ) {
-      wakeTimer = window.setTimeout(() => setDeckAwake(true), 0);
-    } else {
-      el.addEventListener('looma:deck-enter', handleDeckEnter, { once: true });
     }
 
     const hydrateObserver = new IntersectionObserver(
@@ -2005,14 +1991,12 @@ export function LiveConsolePreview() {
       (entries) => {
         setInView(Boolean(entries[0]?.isIntersecting));
       },
-      { threshold: 0.15 }
+      { threshold: 0.2 }
     );
 
     hydrateObserver.observe(el);
     wakeObserver.observe(el);
     return () => {
-      el.removeEventListener('looma:deck-enter', handleDeckEnter);
-      if (wakeTimer !== null) window.clearTimeout(wakeTimer);
       hydrateObserver.disconnect();
       wakeObserver.disconnect();
     };
@@ -2023,41 +2007,43 @@ export function LiveConsolePreview() {
       <section
         ref={sectionRef}
         id="live-console-preview"
-        data-deck-section="true"
+        data-scroll-deck="true"
+        data-scroll-deck-kind="console-preview"
         aria-labelledby="section-console-preview-heading"
-        className="scroll-mt-20 py-20 lg:py-28"
+        className="scroll-mt-20 py-12 lg:py-16"
       >
         <div
           ref={runwayRef}
+          data-deck-surface="true"
           data-testid="live-console-sticky-frame"
+          className="loom-scroll-deck-surface"
         >
-          <LoomDivider className="mb-10" />
+          <LoomDivider className="mb-6" />
 
           <div className="mb-5 flex flex-col justify-between gap-3 lg:flex-row lg:items-end lg:gap-8">
             <div data-readable="true">
               <IndexLabelDecode text="07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH" />
               <h2
                 id="section-console-preview-heading"
-                className="loom-line-mask mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
+                className="mt-2 max-w-[24ch] text-balance text-2xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-3xl"
               >
-                <span className="loom-deck-headline">
-                  Test the console before signing in.
-                </span>
+                Test the console before signing in.
               </h2>
             </div>
             <p
               data-readable="true"
-              className="loom-deck-body max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
+              className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
             >
-              Switch through Auto-Route, Parallel Compare, Living Canvas, and
-              Media Studio — or click inside to take over with your own prompt.
+              Try routing, blind compare, Living Canvas, and Media Studio right
+              here. Click inside to test your own prompt before opening the live
+              workspace.
             </p>
           </div>
 
           <div className="loom-console-deck">
             {nearViewport ? (
-              <DemoProvider active={inView && deckAwake} scrollSyncEnabled={false}>
-                <StageViewportContent inView={inView && deckAwake} runwayRef={runwayRef} />
+              <DemoProvider active={inView} scrollSyncEnabled={false}>
+                <StageViewportContent inView={inView} runwayRef={runwayRef} />
               </DemoProvider>
             ) : (
               <StaticScene01Poster />

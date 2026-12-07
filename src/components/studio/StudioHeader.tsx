@@ -2,9 +2,8 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Film, ImageIcon, KeyRound, Layers, Sparkles } from 'lucide-react';
+import { Film, ImageIcon, KeyRound, Layers } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
@@ -29,33 +28,32 @@ export function StudioHeader() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+        <div className="flex items-start gap-3">
           <Image
             src="/icons/kling.svg"
             alt="Kling AI"
             width={34}
             height={34}
-            className="rounded-lg"
+            className="mt-0.5 rounded-lg border border-[var(--border-hairline)]"
           />
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold">Kling AI Media Studio</h1>
-              <Badge variant="secondary" className="gap-1 text-xs">
-                <Sparkles className="size-3 text-primary" />
-                Async Queue Engine
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground sm:text-sm">
-              Generate visual media asynchronously, inspect metadata &amp; cost,
-              and send assets directly to Chat or Living Canvas.
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
+              STUDIO · KLING ENGINE
+            </p>
+            <h1 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+              Kling AI Media Studio
+            </h1>
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+              Queue image and video renders asynchronously and send outputs
+              directly to Chat or Living Canvas.
             </p>
           </div>
         </div>
 
         <nav
           aria-label="Studio pipeline mode"
-          className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-muted/50 p-1"
+          className="flex flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
         >
           {STUDIO_MODES.map((m) => {
             const Icon = m.icon;
@@ -67,13 +65,20 @@ export function StudioHeader() {
                 aria-pressed={active}
                 onClick={() => setStudioMode(m.id)}
                 className={cn(
-                  'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-[34px]',
                   active
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
+                    ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 )}
               >
-                <Icon className="size-3.5 text-[var(--accent-primary)]" />
+                <Icon
+                  className={cn(
+                    'size-3.5',
+                    active
+                      ? 'text-[var(--accent-primary)]'
+                      : 'text-[var(--text-muted)]'
+                  )}
+                />
                 <span>{m.label}</span>
               </button>
             );
@@ -84,31 +89,31 @@ export function StudioHeader() {
       {!hasKlingKey && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-4 py-2.5 text-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 text-xs"
         >
-          <span className="text-[var(--text-primary)]">
+          <span className="text-[var(--text-secondary)]">
             {demoPreviewMode
-              ? 'Demo Preview Mode active — sample renders will be generated locally without Kling billing.'
-              : 'No Kling AI key configured yet. Add your Kling BYOK key or enable Demo Preview Mode to explore Studio.'}
+              ? 'Demo Preview Mode active — sample renders run locally without Kling billing.'
+              : 'No Kling AI key configured yet. Add your BYOK key or enable Demo Preview Mode.'}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              size="xs"
+              size="sm"
               variant={demoPreviewMode ? 'default' : 'outline'}
               onClick={() => setDemoPreviewMode(!demoPreviewMode)}
-              className="h-7 text-[11px]"
+              className="min-h-[44px] text-xs sm:min-h-[32px]"
             >
-              {demoPreviewMode ? 'Demo Preview: On' : 'Enable Demo Preview Mode'}
+              {demoPreviewMode ? 'Demo Preview: On' : 'Enable Demo Preview'}
             </Button>
             <Button
               nativeButton={false}
-              size="xs"
+              size="sm"
               variant="outline"
               render={<Link href="/settings?tab=keys" />}
-              className="h-7 gap-1 text-[11px]"
+              className="min-h-[44px] gap-1.5 text-xs sm:min-h-[32px]"
             >
-              <KeyRound className="size-3" />
+              <KeyRound className="size-3.5" />
               Add Kling Key
             </Button>
           </div>

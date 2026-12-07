@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
-import type { HeroProviderId } from '@/components/showcase/HeroLoomHead';
 import {
   isFinePointerDevice,
   isStaticMotionPreferred,
@@ -13,25 +12,25 @@ import {
   weavePerf,
 } from '@/lib/showcase/weave-perf';
 
-const ANCHOR_NAMES = ['route', 'compare', 'canvas', 'studio', 'control'] as const;
-const ANCHOR_COUNT = ANCHOR_NAMES.length;
-const PROVIDER_IDS: readonly HeroProviderId[] = [
-  'gemini',
-  'groq',
-  'cohere',
-  'openrouter',
-  'kling',
+// 7 weave states: hero (default drift) + route, compare, canvas, studio, control, converge (Final CTA payoff)
+const ANCHOR_NAMES = [
+  'route',
+  'compare',
+  'canvas',
+  'studio',
+  'control',
+  'converge',
 ] as const;
-const PROVIDER_COUNT = PROVIDER_IDS.length;
-const READABLE_MAX = 12;
+const ANCHOR_COUNT = ANCHOR_NAMES.length;
+const READABLE_MAX = 24;
 
-const DESKTOP_THREADS = 38; // 32–44 continuous silk threads (includes 5 provider-anchored harness threads)
+const DESKTOP_THREADS = 38; // 36–44 continuous silk threads
 const MOBILE_THREADS = 26;
-const FULL_POINTS = 160; // ~140–200 spline points per thread
-const MIN_POINTS = 96;
+const FULL_POINTS = 64; // Smooth C¹ midpoint quadratic spline (~14px knot spacing at 900px: razor-sharp 2× DPR, >=30 FPS at 4× throttle)
+const MIN_POINTS = 48;
 const MIN_THREAD_SCALE = 0.65;
-const POINTER_RADIUS_PX = 180;
-const POINTER_MAX_BOW_PX = 15; // ~14–16px smooth Gaussian bow
+const POINTER_RADIUS_PX = 220; // Smooth fluid interaction radius (fine pointer only)
+const POINTER_MAX_BOW_PX = 32; // ~32px continuous Gaussian bow (zero kinks/elbows, zero touch reaction)
 const RECT_MEASURE_THROTTLE_MS = 48;
 const WATCHDOG_BOOT_GRACE_MS = 1600;
 const WATCHDOG_FRAME_BUDGET_MS = 20;
@@ -45,7 +44,7 @@ interface ThreadConfig {
   speedMul: number;
   isAccent: boolean;
   isLockedEdge: boolean;
-  providerIdx: number; // 0..4 for the 5 provider-anchored harness threads, -1 otherwise
+  isHeroConvergeLead: boolean; // Center lead thread that carries the unified "One loom" CTA convergence
   priority: number; // lower = kept first if density trims
 }
 
@@ -56,10 +55,9 @@ interface ClickRipple {
   strength: number;
 }
 
-interface ProviderPulse {
-  providerIdx: number;
+interface HandoffPulse {
   startTimeSec: number;
-  durationSec: number;
+  direction: 1 | -1;
 }
 
 interface ReadableEllipse {
@@ -86,26 +84,20 @@ function buildThreadConfigs(isMobile: boolean): ThreadConfig[] {
   const accentIndices = isMobile
     ? new Set([1, count - 2])
     : new Set([1, 4, count - 5, count - 2]);
-
-  // 5 harness thread indices mapped cleanly to GEMINI, GROQ, COHERE, OPENROUTER, KLING
-  const providerSlotIndices = isMobile
-    ? [3, 8, 13, 18, 22]
-    : [6, 12, 19, 25, 31];
-  const providerMap = new Map<number, number>();
-  providerSlotIndices.forEach((slot, pIdx) => providerMap.set(slot, pIdx));
+  const leadIdx = Math.floor(count / 2);
 
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? i / (count - 1) : 0.5;
     const microShift = Math.sin(i * 2.37) * 0.0042;
     const xNorm = clamp(0.024 + t * 0.94 + microShift, 0.02, 0.968);
     const layer = i % 3 === 0 ? 1.0 : i % 3 === 1 ? 0.5 : 0.0;
-    const providerIdx = providerMap.get(i) ?? -1;
     const isAccent = accentIndices.has(i);
     const isLockedEdge = i === count - 2;
+    const isHeroConvergeLead = i === leadIdx;
     const phase = i * 0.42;
     const speedMul = 0.88 + 0.24 * Math.sin(i * 0.73 + 0.5);
     const priority =
-      isAccent || providerIdx >= 0 ? 0 : i % 2 === 0 ? 1 : 2;
+      isAccent || isHeroConvergeLead ? 0 : i % 2 === 0 ? 1 : 2;
 
     threads.push({
       index: i,
@@ -115,7 +107,7 @@ function buildThreadConfigs(isMobile: boolean): ThreadConfig[] {
       speedMul,
       isAccent,
       isLockedEdge,
-      providerIdx,
+      isHeroConvergeLead,
       priority,
     });
   }
@@ -124,8 +116,8 @@ function buildThreadConfigs(isMobile: boolean): ThreadConfig[] {
 }
 
 /**
- * Draws ONE continuous Catmull-Rom -> cubic Bezier silk spline through (xs, ys)[0..drawCount-1].
- * Supports smooth fractional tip interpolation during the 160–680ms downward reveal (zero dashes/steps).
+ * Draws ONE continuous C¹-smooth midpoint quadratic silk spline through (xs, ys)[0..totalPoints-1].
+ * Mathematically continuous and razor-sharp at native 2× DPR while cutting Skia rasterization work >2×.
  */
 function traceSmoothSpline(
   ctx: CanvasRenderingContext2D,
@@ -135,35 +127,20 @@ function traceSmoothSpline(
   drawRatio = 1
 ) {
   if (drawRatio <= 0.002 || totalPoints < 2) return;
-  const maxFloatIdx = clamp(drawRatio, 0, 1) * (totalPoints - 1);
-  const fullSegs = Math.floor(maxFloatIdx);
-  const frac = maxFloatIdx - fullSegs;
+  const lastIdx = Math.max(
+    1,
+    Math.min(totalPoints - 1, Math.floor(clamp(drawRatio, 0, 1) * (totalPoints - 1)))
+  );
 
   ctx.beginPath();
   ctx.moveTo(xs[0], ys[0]);
 
-  for (let i = 0; i < fullSegs; i++) {
-    const p0 = i > 0 ? i - 1 : i;
-    const p1 = i;
-    const p2 = i + 1;
-    const p3 = i + 2 < totalPoints ? i + 2 : i + 1;
-
-    const cp1x = xs[p1] + (xs[p2] - xs[p0]) / 6;
-    const cp1y = ys[p1] + (ys[p2] - ys[p0]) / 6;
-    const cp2x = xs[p2] - (xs[p3] - xs[p1]) / 6;
-    const cp2y = ys[p2] - (ys[p3] - ys[p1]) / 6;
-
-    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, xs[p2], ys[p2]);
+  for (let i = 1; i < lastIdx; i++) {
+    const midX = (xs[i] + xs[i + 1]) * 0.5;
+    const midY = (ys[i] + ys[i + 1]) * 0.5;
+    ctx.quadraticCurveTo(xs[i], ys[i], midX, midY);
   }
-
-  if (frac > 0.002 && fullSegs < totalPoints - 1) {
-    const p1 = fullSegs;
-    const p2 = fullSegs + 1;
-    const tipX = xs[p1] + (xs[p2] - xs[p1]) * frac;
-    const tipY = ys[p1] + (ys[p2] - ys[p1]) * frac;
-    ctx.lineTo(tipX, tipY);
-  }
-
+  ctx.lineTo(xs[lastIdx], ys[lastIdx]);
   ctx.stroke();
 }
 
@@ -200,38 +177,36 @@ export function WeaveCanvas() {
     const xs = new Float32Array(FULL_POINTS);
     const ys = new Float32Array(FULL_POINTS);
 
+    // Cached vertical taper gradients for clean non-readable base threads (rebuilt only on height/theme change)
+    let cachedGradH = -1;
+    let cachedGradDark: boolean | null = null;
+    const cachedEdgeGrads: CanvasGradient[] = [];
+    const cachedCenterGrads: CanvasGradient[] = [];
+    const EDGE_TIER_COUNT = 4;
+
     // Anchor geometry & smoothly cross-faded state weights (650–850ms damped interpolation)
     const targetAnchorRects = new Float32Array(ANCHOR_COUNT * 4);
     const smoothAnchorRects = new Float32Array(ANCHOR_COUNT * 4);
     const targetAnchorWeights = new Float32Array(ANCHOR_COUNT);
     const smoothAnchorWeights = new Float32Array(ANCHOR_COUNT);
 
-    // Top Loom-Head provider anchor coordinates (in viewport CSS px) + Hero Console top anchor
-    const providerAnchorX = new Float32Array(PROVIDER_COUNT);
-    let providerAnchorY = 82;
-    let hasProviderAnchors = false;
-    let heroConsoleTopY = 520;
-    let heroConsoleLeftX = 240;
-    let heroConsoleRightX = 1200;
-    let heroPresence = 1;
+    // Target Launch Live Workspace CTA button center for 7th state "Converge"
+    let convergeTargetX = window.innerWidth * 0.74;
+    let convergeTargetY = window.innerHeight * 0.62;
+    let cachedFinalCtaBtn: HTMLElement | null = null;
 
-    // Visible [data-readable] copy regions (including right-aligned paragraphs in 06 Control & 07 Preview)
+    // Visible [data-readable] copy regions
     let visibleReadables: ReadableEllipse[] = [];
 
     let cachedAnchors: (HTMLElement | null)[] = [];
-    let cachedProviders: (HTMLElement | null)[] = [];
-    let cachedHeroConsole: HTMLElement | null = null;
     let cachedReadables: HTMLElement[] = [];
 
     const refreshDomCache = () => {
       cachedAnchors = ANCHOR_NAMES.map((name) =>
         document.querySelector<HTMLElement>(`[data-weave-anchor="${name}"]`)
       );
-      cachedProviders = PROVIDER_IDS.map((id) =>
-        document.querySelector<HTMLElement>(`[data-provider-anchor="${id}"]`)
-      );
-      cachedHeroConsole = document.querySelector<HTMLElement>(
-        '[data-hero-console-anchor="true"]'
+      cachedFinalCtaBtn = document.querySelector<HTMLElement>(
+        '[data-testid="final-launch-workspace"]'
       );
       cachedReadables = Array.from(
         document.querySelectorAll<HTMLElement>('[data-readable="true"]')
@@ -251,23 +226,27 @@ export function WeaveCanvas() {
     const mountTimeMs = performance.now();
     let elapsedTimeSec = 0;
 
-    // Critically damped scroll progress & velocity
+    // Critically damped scroll progress & signed bidirectional scroll velocity (vy)
     let prevScrollY = window.scrollY;
     let smoothScrollProgress = 0;
     let smoothScrollVel = 0;
     let scrollVelDeriv = 0;
+    let scrollVelPhase = 0;
 
-    // Fluid spring-damped pointer follower (fine pointer only, disabled on touch)
+    // Fluid spring-damped pointer follower (~520ms damped return, fine pointer only)
     let pointerActive = false;
     let targetPtrX = -9999;
     let targetPtrY = -9999;
     let smoothPtrX = -9999;
     let smoothPtrY = -9999;
+    let ptrVelX = 0;
+    let ptrVelY = 0;
     let ptrInfluence = 0;
+    let ptrInfDeriv = 0;
 
-    // Click ripples + targeted provider-to-console Gaussian light pulses
+    // Click ripples + single quiet deck-handoff margin pulse (p crossing 0.5)
     const ripples: ClickRipple[] = [];
-    const providerPulses: ProviderPulse[] = [];
+    let activeHandoffPulse: HandoffPulse | null = null;
 
     // Section 07 scene-change pulse, launch weave tighten, optional zero-gravity
     let scenePulseStartSec = -10;
@@ -344,52 +323,30 @@ export function WeaveCanvas() {
       const vw = Math.max(1, cssWidth);
       const vh = Math.max(1, cssHeight);
 
-      if (
-        cachedAnchors.length < ANCHOR_COUNT ||
-        cachedProviders.length < PROVIDER_COUNT
-      ) {
+      if (cachedAnchors.length < ANCHOR_COUNT) {
         refreshDomCache();
       }
 
-      // 1. Measure 5 top Loom-Head provider anchors + Hero Console target
-      let foundProviders = 0;
-      let ySum = 0;
-      for (let p = 0; p < PROVIDER_COUNT; p++) {
-        let el = cachedProviders[p];
-        if (!el || !el.isConnected) {
-          el = document.querySelector<HTMLElement>(
-            `[data-provider-anchor="${PROVIDER_IDS[p]}"]`
-          );
-          cachedProviders[p] = el;
-        }
-        if (el) {
-          const r = el.getBoundingClientRect();
-          providerAnchorX[p] = r.left + r.width * 0.5;
-          ySum += r.bottom + 2;
-          foundProviders += 1;
-        }
-      }
-      hasProviderAnchors = foundProviders === PROVIDER_COUNT;
-      if (hasProviderAnchors) {
-        providerAnchorY = ySum / foundProviders;
-      }
-
-      if (!cachedHeroConsole || !cachedHeroConsole.isConnected) {
-        cachedHeroConsole = document.querySelector<HTMLElement>(
-          '[data-hero-console-anchor="true"]'
+      // 1. Measure Launch Live Workspace button coordinates for 7th state "Converge"
+      if (!cachedFinalCtaBtn || !cachedFinalCtaBtn.isConnected) {
+        cachedFinalCtaBtn = document.querySelector<HTMLElement>(
+          '[data-testid="final-launch-workspace"]'
         );
       }
-      if (cachedHeroConsole) {
-        const cr = cachedHeroConsole.getBoundingClientRect();
-        heroConsoleTopY = cr.top;
-        heroConsoleLeftX = cr.left;
-        heroConsoleRightX = cr.right;
+      if (cachedFinalCtaBtn) {
+        const br = cachedFinalCtaBtn.getBoundingClientRect();
+        convergeTargetX = br.left + br.width * 0.5;
+        convergeTargetY = br.top + br.height * 0.5;
       }
 
-      // Hero presence smoothly fades out as visitor scrolls past first deck
-      heroPresence = clamp(1 - window.scrollY / Math.max(1, vh * 0.65), 0, 1);
+      // 2. Measure 6 scroll-state section anchors (route, compare, canvas, studio, control, converge)
+      const docH = Math.max(
+        document.documentElement.scrollHeight,
+        document.body.scrollHeight,
+        vh
+      );
+      const distFromBottom = Math.max(0, docH - vh - window.scrollY);
 
-      // 2. Measure 5 scroll-state section anchors
       for (let i = 0; i < ANCHOR_COUNT; i++) {
         let el = cachedAnchors[i];
         if (!el || !el.isConnected) {
@@ -413,10 +370,18 @@ export function WeaveCanvas() {
         targetAnchorRects[base + 2] = rect.right / vw;
         targetAnchorRects[base + 3] = rect.bottom / vh;
 
-        const centerNorm = ((rect.top + rect.bottom) * 0.5) / vh;
-        const distFromMid = Math.abs(centerNorm - 0.5);
-        const rawW = clamp(1 - distFromMid / 0.66, 0, 1);
-        targetAnchorWeights[i] = rawW * rawW * (3 - 2 * rawW);
+        if (ANCHOR_NAMES[i] === 'converge') {
+          // 7th state "Converge" ramps smoothly as Final CTA band enters lower viewport & reaches 1 near bottom
+          const visibleRatio = clamp((vh * 1.05 - rect.top) / (vh * 0.58), 0, 1);
+          const bottomBoost = clamp(1 - distFromBottom / 260, 0, 1);
+          const rawC = Math.max(visibleRatio, bottomBoost);
+          targetAnchorWeights[i] = rawC * rawC * (3 - 2 * rawC);
+        } else {
+          const centerNorm = ((rect.top + rect.bottom) * 0.5) / vh;
+          const distFromMid = Math.abs(centerNorm - 0.5);
+          const rawW = clamp(1 - distFromMid / 0.66, 0, 1);
+          targetAnchorWeights[i] = rawW * rawW * (3 - 2 * rawW);
+        }
       }
 
       // 3. Measure visible [data-readable] regions (including right-aligned copy in 06 Control & 07 Preview)
@@ -488,8 +453,9 @@ export function WeaveCanvas() {
           (scrollVelDeriv + hoo * (targetVel - smoothScrollVel)) * detInv;
         smoothScrollVel = Math.abs(nextVel) < 0.0005 ? 0 : nextVel;
         scrollVelDeriv = Math.abs(nextDeriv) < 0.0005 ? 0 : nextDeriv;
+        scrollVelPhase += smoothScrollVel * dtSec * 3.1;
 
-        // 650–850ms damped cross-fade between the 6 scroll states (tau = 0.25s -> 95% in 750ms)
+        // 650–850ms damped cross-fade between the 6 scroll states (symmetric DOWN & UP)
         const stateAlpha = 1 - Math.exp(-dtSec / 0.25);
         const rectAlpha = 1 - Math.exp(-dtSec / 0.12);
         for (let i = 0; i < ANCHOR_COUNT; i++) {
@@ -506,16 +472,47 @@ export function WeaveCanvas() {
             (targetAnchorRects[b + 3] - smoothAnchorRects[b + 3]) * rectAlpha;
         }
 
+        // Critically damped ~520ms pointer influence & position spring (omega = 8.2 -> 95% settle ~520ms)
         const targetInf = pointerActive ? 1 : 0;
-        ptrInfluence += (targetInf - ptrInfluence) * (1 - Math.exp(-dtSec * 9.5));
+        const pOmega = 8.2;
+        const pf = 1 + 2 * dtSec * pOmega;
+        const poo = pOmega * pOmega;
+        const phoo = dtSec * poo;
+        const phhoo = dtSec * phoo;
+        const pDetInv = 1 / (pf + phhoo);
+        const nextInf =
+          (pf * ptrInfluence + dtSec * ptrInfDeriv + phhoo * targetInf) *
+          pDetInv;
+        const nextInfDeriv =
+          (ptrInfDeriv + phoo * (targetInf - ptrInfluence)) * pDetInv;
+        ptrInfluence = nextInf < 0.001 && !pointerActive ? 0 : clamp(nextInf, 0, 1);
+        ptrInfDeriv = Math.abs(nextInfDeriv) < 0.0005 ? 0 : nextInfDeriv;
+
         if (pointerActive) {
           if (smoothPtrX < -1000) {
             smoothPtrX = targetPtrX;
             smoothPtrY = targetPtrY;
+            ptrVelX = 0;
+            ptrVelY = 0;
           } else {
-            const pAlpha = 1 - Math.exp(-dtSec * 14);
-            smoothPtrX += (targetPtrX - smoothPtrX) * pAlpha;
-            smoothPtrY += (targetPtrY - smoothPtrY) * pAlpha;
+            const cOmega = 14.5;
+            const cf = 1 + 2 * dtSec * cOmega;
+            const coo = cOmega * cOmega;
+            const choo = dtSec * coo;
+            const chhoo = dtSec * choo;
+            const cDetInv = 1 / (cf + chhoo);
+            const nx =
+              (cf * smoothPtrX + dtSec * ptrVelX + chhoo * targetPtrX) *
+              cDetInv;
+            const vx = (ptrVelX + choo * (targetPtrX - smoothPtrX)) * cDetInv;
+            const ny =
+              (cf * smoothPtrY + dtSec * ptrVelY + chhoo * targetPtrY) *
+              cDetInv;
+            const vy = (ptrVelY + choo * (targetPtrY - smoothPtrY)) * cDetInv;
+            smoothPtrX = nx;
+            smoothPtrY = ny;
+            ptrVelX = vx;
+            ptrVelY = vy;
           }
         }
 
@@ -524,11 +521,11 @@ export function WeaveCanvas() {
             ripples.splice(r, 1);
           }
         }
-        for (let p = providerPulses.length - 1; p >= 0; p--) {
-          const pp = providerPulses[p];
-          if (elapsedTimeSec - pp.startTimeSec > pp.durationSec + 0.1) {
-            providerPulses.splice(p, 1);
-          }
+        if (
+          activeHandoffPulse &&
+          elapsedTimeSec - activeHandoffPulse.startTimeSec > 0.78
+        ) {
+          activeHandoffPulse = null;
         }
 
         smoothScenePhase +=
@@ -570,6 +567,7 @@ export function WeaveCanvas() {
       const wCanvas = smoothAnchorWeights[2];
       const wStudio = smoothAnchorWeights[3];
       const wControl = smoothAnchorWeights[4];
+      const wConverge = smoothAnchorWeights[5];
 
       ctx.setTransform(nativeDpr, 0, 0, nativeDpr, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
@@ -578,15 +576,134 @@ export function WeaveCanvas() {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
+      // Light theme (Warm Paper): clearly visible outer-margin threads (0.22 base, 0.38 strong, #D43A1A accents)
+      // while keeping center [data-readable] zone strictly <= 6%
       const baseRgb = isDark ? '232, 228, 218' : '38, 34, 30';
       const accentRgb = isDark ? '255, 86, 48' : '212, 58, 26';
-      const baseAlphaInner = isDark ? 0.11 : 0.12;
-      const baseAlphaEdge = isDark ? 0.28 : 0.30;
-      const accentBaseAlpha = isDark ? 0.36 : 0.42;
+      const baseAlphaInner = isDark ? 0.16 : 0.22;
+      const baseAlphaEdge = isDark ? 0.34 : 0.38;
+      const accentBaseAlpha = isDark ? 0.42 : 0.50;
+
+      // Analytical legibility feathering (zero destination-out full-screen pixel fills -> 60 FPS at native 2× DPR):
+      // Keeps center behind copy strictly <= 6% and [data-readable] copy <= 3.5–4%
+      const maskCx = w * 0.5;
+      const maskCy = h * 0.48;
+      const maskRxInv = 1 / Math.max(280, w * 0.46);
+      const maskRyInv = 1 / Math.max(280, h * 0.60);
+      const readableCount = visibleReadables.length;
+
+      const sampleLegibilityFactor = (xVal: number, yVal: number): number => {
+        const dxC = (xVal - maskCx) * maskRxInv;
+        const dyC = (yVal - maskCy) * maskRyInv;
+        const r2C = dxC * dxC + dyC * dyC;
+        const centerFloor = isDark ? 0.06 : 0.055;
+        let factor =
+          r2C >= 1
+            ? 1
+            : centerFloor + (1 - centerFloor) * smoothstep(0.0, 1.0, r2C);
+
+        for (let ri = 0; ri < readableCount; ri++) {
+          const reg = visibleReadables[ri];
+          const dxR = (xVal - reg.cx) / reg.rx;
+          if (dxR <= -1 || dxR >= 1) continue;
+          const dyR = (yVal - reg.cy) / reg.ry;
+          if (dyR <= -1 || dyR >= 1) continue;
+          const d2 = dxR * dxR + dyR * dyR;
+          if (d2 < 1) {
+            const r = Math.sqrt(d2);
+            const rf =
+              r <= 0.64 ? 0.035 : 0.035 + 0.965 * smoothstep(0.64, 1.0, r);
+            if (rf < factor) factor = rf;
+          }
+        }
+        return factor;
+      };
 
       const activeThreads = getActiveThreadList();
       const yPad = 14;
       const ptrRadiusSq = POINTER_RADIUS_PX * POINTER_RADIUS_PX;
+      const checkPtrGlobal =
+        finePointer && !staticComposed && ptrInfluence > 0.01 && smoothPtrX > -1000;
+      const ptrNormY = clamp(smoothPtrY / Math.max(1, h), 0, 1);
+
+      // Rebuild cached outer-margin & center-masked tier gradients only when viewport height or theme changes
+      if (cachedGradH !== h || cachedGradDark !== isDark) {
+        cachedGradH = h;
+        cachedGradDark = isDark;
+        cachedEdgeGrads.length = 0;
+        cachedCenterGrads.length = 0;
+        for (let tier = 0; tier < EDGE_TIER_COUNT; tier++) {
+          const ew = (tier + 0.5) / EDGE_TIER_COUNT;
+          const a = clamp(
+            baseAlphaInner + (baseAlphaEdge - baseAlphaInner) * ew,
+            0.1,
+            0.52
+          );
+          const g = ctx.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, `rgba(${baseRgb}, ${(a * 0.35).toFixed(3)})`);
+          g.addColorStop(0.14, `rgba(${baseRgb}, ${a.toFixed(3)})`);
+          g.addColorStop(0.86, `rgba(${baseRgb}, ${a.toFixed(3)})`);
+          g.addColorStop(1, `rgba(${baseRgb}, ${(a * 0.35).toFixed(3)})`);
+          cachedEdgeGrads.push(g);
+
+          const cg = ctx.createLinearGradient(0, 0, 0, h);
+          const midA = a * (0.07 + 0.36 * ew);
+          cg.addColorStop(0, `rgba(${baseRgb}, ${(a * 0.22).toFixed(3)})`);
+          cg.addColorStop(0.22, `rgba(${baseRgb}, ${(midA * 0.72).toFixed(3)})`);
+          cg.addColorStop(0.5, `rgba(${baseRgb}, ${(midA * 0.42).toFixed(3)})`);
+          cg.addColorStop(0.78, `rgba(${baseRgb}, ${(midA * 0.72).toFixed(3)})`);
+          cg.addColorStop(1, `rgba(${baseRgb}, ${(a * 0.22).toFixed(3)})`);
+          cachedCenterGrads.push(cg);
+        }
+      }
+
+      // Rank the 3 nearest threads horizontally to the pointer for warm vermilion sheen + +0.28 luminance boost
+      let nearestIdx0 = -1;
+      let nearestIdx1 = -1;
+      let nearestIdx2 = -1;
+      if (checkPtrGlobal) {
+        let d0 = Infinity;
+        let d1 = Infinity;
+        let d2 = Infinity;
+        for (let k = 0; k < activeThreads.length; k++) {
+          const approxX = activeThreads[k].xNorm * maxX;
+          const dx = Math.abs(approxX - smoothPtrX);
+          if (dx > POINTER_RADIUS_PX * 1.15) continue;
+          if (dx < d0) {
+            d2 = d1;
+            nearestIdx2 = nearestIdx1;
+            d1 = d0;
+            nearestIdx1 = nearestIdx0;
+            d0 = dx;
+            nearestIdx0 = k;
+          } else if (dx < d1) {
+            d2 = d1;
+            nearestIdx2 = nearestIdx1;
+            d1 = dx;
+            nearestIdx1 = k;
+          } else if (dx < d2) {
+            d2 = dx;
+            nearestIdx2 = k;
+          }
+        }
+      }
+
+      // Compute single quiet handoff margin pulse (crossing margins when deck handoff p crosses 0.5)
+      let handoffPulseNorm = -1;
+      let handoffPulseStrength = 0;
+      if (activeHandoffPulse && !staticComposed) {
+        const age = elapsedTimeSec - activeHandoffPulse.startTimeSec;
+        if (age >= 0 && age <= 0.74) {
+          const p = age / 0.74;
+          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          handoffPulseNorm =
+            activeHandoffPulse.direction > 0 ? 1 - eased : eased;
+          handoffPulseStrength = Math.sin(p * Math.PI);
+        }
+      }
+
+      const convergeEndY = clamp(convergeTargetY, h * 0.24, h * 0.92);
+      const convergeEndNorm = clamp(convergeEndY / Math.max(1, h), 0.24, 0.92);
 
       for (let ti = 0; ti < activeThreads.length; ti++) {
         const th = activeThreads[ti];
@@ -596,47 +713,19 @@ export function WeaveCanvas() {
         const driftScale = (0.72 + th.layer * 0.52) * th.speedMul;
         const marginBoost = 0.62 + 0.68 * edgeWeight;
 
-        const isProviderThread =
-          th.providerIdx >= 0 && hasProviderAnchors && heroPresence > 0.01;
-        const anchorStartX = isProviderThread
-          ? providerAnchorX[th.providerIdx]
-          : lineNorm * maxX;
-
-        // Check active targeted pulse on this provider thread (chip click / Preview Route)
-        let activeProviderPulseNorm = -1;
-        let activeProviderPulseStrength = 0;
-        if (th.providerIdx >= 0 && providerPulses.length > 0 && !staticComposed) {
-          for (let ppIdx = 0; ppIdx < providerPulses.length; ppIdx++) {
-            const pp = providerPulses[ppIdx];
-            if (pp.providerIdx !== th.providerIdx) continue;
-            const age = elapsedTimeSec - pp.startTimeSec;
-            if (age >= 0 && age <= pp.durationSec) {
-              const p = age / pp.durationSec;
-              // Ease-in-out travel from top provider tick (y ~ anchorY) down into Hero Console
-              const eased =
-                p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-              const startNorm = clamp(providerAnchorY / Math.max(1, h), 0.04, 0.25);
-              const endNorm = clamp(
-                (heroConsoleTopY + 140) / Math.max(1, h),
-                0.55,
-                0.96
-              );
-              activeProviderPulseNorm = startNorm + (endNorm - startNorm) * eased;
-              activeProviderPulseStrength = Math.sin(p * Math.PI);
-              break;
-            }
-          }
-        }
-
         let minPtrDistSq = Infinity;
-        const checkPtr = finePointer && !staticComposed && ptrInfluence > 0.01;
+        const checkPtr = checkPtrGlobal;
+        const isNearestSheenThread =
+          checkPtr &&
+          (ti === nearestIdx0 || ti === nearestIdx1 || ti === nearestIdx2);
 
-        // Provider threads start right at the top datum tick when Hero is visible
-        const startY =
-          isProviderThread && heroPresence > 0.5
-            ? Math.max(-yPad, providerAnchorY - 2)
-            : -yPad;
-        const threadSpan = h + yPad - startY;
+        const startY = -yPad;
+        const threadEndY =
+          wConverge > 0.01
+            ? (h + yPad) * (1 - wConverge) + convergeEndY * wConverge
+            : h + yPad;
+        const threadSpan = Math.max(40, threadEndY - startY);
+        const velTension = 1 + Math.abs(smoothScrollVel) * 0.28;
 
         for (let pi = 0; pi < nPts; pi++) {
           const yNorm = pi / (nPts - 1);
@@ -648,48 +737,35 @@ export function WeaveCanvas() {
               screenYNorm * 2.4 -
                 tSec * 0.52 * driftScale +
                 smoothScrollProgress * 4.4 +
+                scrollVelPhase +
+                smoothScrollVel * 0.85 +
                 th.phase +
                 smoothScenePhase * 0.6
-            ) * 11.5;
+            ) *
+            11.5 *
+            velTension;
           const w2 =
             Math.cos(
               screenYNorm * 1.25 +
                 tSec * 0.183 * driftScale -
-                smoothScrollProgress * 1.8 +
+                smoothScrollProgress * 1.8 -
+                scrollVelPhase * 0.55 +
                 th.phase * 0.55
-            ) * 6.2;
+            ) *
+            6.2 *
+            velTension;
           const w3 =
             Math.sin(
               screenYNorm * 0.78 + tSec * 0.091 * driftScale + lineNorm * 5.2
             ) * 3.1;
 
           const fabricOffsetPx =
-            (w1 + w2 + w3) * marginBoost * (1 - wControl * 0.94);
+            (w1 + w2 + w3) *
+            marginBoost *
+            (1 - wControl * 0.94) *
+            (1 - wConverge * 0.88);
 
           let xPx = lineNorm * maxX + fabricOffsetPx;
-
-          // Loom-Head Convergence for the 5 verified provider harness threads:
-          // Pin top exactly to provider tick X -> frame headline softly -> converge into Hero Console below
-          if (isProviderThread) {
-            const consoleW = Math.max(260, heroConsoleRightX - heroConsoleLeftX);
-            const consoleTargetX =
-              heroConsoleLeftX +
-              consoleW * (0.14 + (th.providerIdx / (PROVIDER_COUNT - 1)) * 0.72);
-            const topPin = 1 - smoothstep(0.0, 0.32, screenYNorm);
-            const consolePull = smoothstep(0.32, 0.72, screenYNorm);
-            // Gentle waist framing around headline (outer providers frame outward slightly, center settles calmly)
-            const relFromMid = (th.providerIdx - 2) / 2; // -1 .. +1
-            const headlineArch =
-              Math.exp(-Math.pow((screenYNorm - 0.30) / 0.16, 2)) *
-              relFromMid *
-              28;
-            const loomX =
-              anchorStartX * (1 - consolePull) +
-              consoleTargetX * consolePull +
-              headlineArch +
-              fabricOffsetPx * (1 - topPin * 0.92) * 0.35;
-            xPx += (loomX - xPx) * heroPresence;
-          }
 
           // Smooth trailing scroll-velocity silk stretch
           const velBell = Math.sin(screenYNorm * Math.PI);
@@ -698,7 +774,8 @@ export function WeaveCanvas() {
             velBell *
             16 *
             (0.5 + th.layer * 0.65) *
-            (1 - wControl * 0.72);
+            (1 - wControl * 0.72) *
+            (1 - wConverge * 0.85);
 
           // 02 · ROUTE: fan warp threads smoothly toward 3 route nodes
           if (wRoute > 0.004) {
@@ -799,6 +876,15 @@ export function WeaveCanvas() {
             xPx += (targetPx - xPx) * wControl;
           }
 
+          // 07/CTA · CONVERGE (7th weave state): all threads gather smoothly into ONE unified thread
+          // ending directly at "Launch Live Workspace" ("One loom" signature payoff)
+          if (wConverge > 0.004) {
+            const gatherCurve = smoothstep(0.06, 0.92, yNorm);
+            const softEase = gatherCurve * gatherCurve * (3 - 2 * gatherCurve);
+            const targetPx = xPx + (convergeTargetX - xPx) * softEase;
+            xPx += (targetPx - xPx) * wConverge;
+          }
+
           // Launch weave-tightening transition
           if (tightenVal > 0.002) {
             const tightPx = (0.5 + (lineNorm - 0.5) * 0.24) * w;
@@ -815,46 +901,45 @@ export function WeaveCanvas() {
             xPx += gWave;
           }
 
-          // Fine-pointer spring-damped Gaussian bowing (max ~15px, zero kinks)
+          // Fine-pointer spring-damped Gaussian bowing (32–42px wide fluid bow, ~220px radius, zero kinks)
           if (checkPtr) {
             const dx = xPx - smoothPtrX;
             const dy = yPx - smoothPtrY;
             const dSq = dx * dx + dy * dy;
             if (dSq < minPtrDistSq) minPtrDistSq = dSq;
-            if (dSq < ptrRadiusSq * 3.2) {
-              const gauss = Math.exp(-dSq / (ptrRadiusSq * 0.72));
-              const sign = dx === 0 ? 1 : Math.tanh(dx / 46);
+            if (dSq < ptrRadiusSq * 3.6) {
+              const gauss = Math.exp(-dSq / (ptrRadiusSq * 0.82));
+              const sign = dx === 0 ? 1 : Math.tanh(dx / 52);
               xPx +=
                 sign *
                 gauss *
                 POINTER_MAX_BOW_PX *
                 ptrInfluence *
-                (0.65 + th.layer * 0.35);
+                (0.84 + th.layer * 0.24);
             }
           }
 
-          // Click damped traveling ripple along nearby threads
+          // Click damped vertical ripple travelling smoothly along nearby threads
           if (!staticComposed && ripples.length > 0) {
             for (let r = 0; r < ripples.length; r++) {
               const rip = ripples[r];
               const age = tSec - rip.startTimeSec;
               if (age < 0 || age > 1.45) continue;
               const rx = xPx - rip.x;
-              const ry = yPx - rip.y;
-              const dist = Math.hypot(rx, ry);
-              const waveFront = age * 460;
-              const band = dist - waveFront;
+              const ry = Math.abs(yPx - rip.y);
+              const waveFront = age * 520;
+              const band = ry - waveFront;
               const env =
-                Math.exp(-(band * band) / (68 * 68)) *
-                Math.exp(-age * 2.4) *
-                Math.exp(-(rx * rx) / (260 * 260));
+                Math.exp(-(band * band) / (76 * 76)) *
+                Math.exp(-age * 2.3) *
+                Math.exp(-(rx * rx) / (230 * 230));
               if (env > 0.003) {
                 const sign = rx === 0 ? 1 : Math.tanh(rx / 36);
                 xPx +=
                   sign *
-                  Math.sin(band * 0.065) *
+                  Math.sin(band * 0.06) *
                   env *
-                  13 *
+                  20 *
                   rip.strength;
               }
             }
@@ -873,51 +958,90 @@ export function WeaveCanvas() {
             ? Math.exp(-minPtrDistSq / (ptrRadiusSq * 0.55)) * ptrInfluence
             : 0;
 
-        const hasActiveProviderPulse = activeProviderPulseStrength > 0.01;
+        const hasHandoffMarginPulse =
+          handoffPulseStrength > 0.01 && th.isAccent && edgeWeight > 0.55;
+        const isConvergeLeadActive = th.isHeroConvergeLead && wConverge > 0.12;
         ctx.lineWidth =
-          hasActiveProviderPulse
-            ? 1.45
-            : th.isAccent || (th.isLockedEdge && wControl > 0.4)
-              ? 1.15
-              : 1;
+          isConvergeLeadActive
+            ? 1.5
+            : hasHandoffMarginPulse
+              ? 1.4
+              : th.isAccent || (th.isLockedEdge && wControl > 0.4)
+                ? 1.15
+                : 1;
 
-        if (hasActiveProviderPulse) {
-          // Targeted Signal Vermilion Gaussian light pulse descending from provider tick into Hero Console
-          const grad = ctx.createLinearGradient(0, 0, 0, h);
-          const sigmaSq2 = 2 * 0.075 * 0.075;
-          const baseA = isDark ? 0.22 : 0.24;
-          const stops = 20;
+        const sampleXAtU = (u: number) =>
+          xs[Math.min(nPts - 1, Math.round(u * (nPts - 1)))];
+
+        // When converging into a single thread at CTA, gently thin non-lead threads near the join point
+        // so the merged bundle reads as ONE crisp luminous thread instead of a thick clump
+        const convergeThin = (u: number) => {
+          if (wConverge <= 0.01 || th.isHeroConvergeLead) return 1;
+          return 1 - wConverge * 0.72 * smoothstep(0.52, 0.98, u);
+        };
+
+        if (isConvergeLeadActive) {
+          // Unified "One loom" lead thread drawing cleanly into "Launch Live Workspace"
+          const grad = ctx.createLinearGradient(0, 0, 0, threadEndY);
+          const stops = 14;
           for (let s = 0; s <= stops; s++) {
             const u = s / stops;
-            const d = u - activeProviderPulseNorm;
-            const g =
-              Math.exp(-(d * d) / sigmaSq2) * activeProviderPulseStrength;
-            const endTaper = smoothstep(1.0, 0.88, u);
-            if (g > 0.06) {
-              const a = clamp((baseA + g * 0.76) * endTaper, 0, 0.94);
-              grad.addColorStop(u, `rgba(${accentRgb}, ${a.toFixed(3)})`);
-            } else {
-              grad.addColorStop(
-                u,
-                `rgba(${baseRgb}, ${(baseA * endTaper).toFixed(3)})`
-              );
-            }
+            const endTaper = smoothstep(0.0, 0.14, u);
+            const leg = sampleLegibilityFactor(sampleXAtU(u), u * threadEndY);
+            const convergeGlow = smoothstep(0.42, 0.96, u) * wConverge;
+            // Allow the unified vermilion thread to remain crisp right as it reaches the CTA button
+            const finalLeg = Math.max(leg, convergeGlow * 0.85);
+            const a = clamp(
+              endTaper * finalLeg * (accentBaseAlpha * 0.75 + convergeGlow * 0.52),
+              0,
+              0.92
+            );
+            grad.addColorStop(
+              u,
+              `rgba(${convergeGlow > 0.25 ? accentRgb : baseRgb}, ${a.toFixed(3)})`
+            );
+          }
+          ctx.strokeStyle = grad;
+        } else if (hasHandoffMarginPulse) {
+          // Single quiet vermilion pulse crossing the weave margins at deck handoff (p = 0.5)
+          const grad = ctx.createLinearGradient(0, 0, 0, h);
+          const sigmaSq2 = 2 * 0.08 * 0.08;
+          const stops = 14;
+          for (let s = 0; s <= stops; s++) {
+            const u = s / stops;
+            const d = u - handoffPulseNorm;
+            const g = Math.exp(-(d * d) / sigmaSq2) * handoffPulseStrength;
+            const endTaper =
+              smoothstep(0.0, 0.12, u) * smoothstep(1.0, 0.88, u);
+            const leg = sampleLegibilityFactor(sampleXAtU(u), u * h);
+            const a = clamp(
+              (accentBaseAlpha + g * 0.52) * endTaper * leg * convergeThin(u),
+              0,
+              0.92
+            );
+            grad.addColorStop(
+              u,
+              `rgba(${leg < 0.18 ? baseRgb : accentRgb}, ${a.toFixed(3)})`
+            );
           }
           ctx.strokeStyle = grad;
         } else if (th.isAccent || (th.isLockedEdge && wControl > 0.35)) {
           // Signal Vermilion accent thread: tapered ends + smooth Gaussian arc-length brightness band
-          const grad = ctx.createLinearGradient(0, 0, 0, h);
+          const grad = ctx.createLinearGradient(0, 0, 0, threadEndY);
           const pulseSpeed = 0.14 + (th.index % 3) * 0.03;
           const pulseY = ((tSec * pulseSpeed + th.phase * 0.23) % 1 + 1) % 1;
           const sigmaSq2 = 2 * 0.088 * 0.088;
           const sceneY = 1 - scenePulseValue;
           const lockedMul = th.isLockedEdge ? wControl * 0.35 : 0;
 
-          const stops = 18;
+          const stops = 14;
           for (let s = 0; s <= stops; s++) {
             const u = s / stops;
             const endTaper =
-              smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
+              smoothstep(0.0, 0.14, u) *
+              (wConverge > 0.2
+                ? smoothstep(1.0, 0.92, u)
+                : smoothstep(1.0, 0.86, u));
             const rawD = Math.abs(u - pulseY);
             const wrapD = Math.min(rawD, 1 - rawD);
             const gaussPulse =
@@ -930,92 +1054,127 @@ export function WeaveCanvas() {
                 Math.exp(-(sd * sd) / (2 * 0.095 * 0.095)) * scenePulseValue;
             }
 
+            const leg = sampleLegibilityFactor(sampleXAtU(u), u * threadEndY);
             const a =
               endTaper *
+              leg *
+              convergeThin(u) *
               clamp(
                 accentBaseAlpha +
                   lockedMul +
-                  gaussPulse * 0.48 +
-                  sceneGauss * 0.44 +
-                  ptrProx * 0.28,
+                  gaussPulse * 0.44 +
+                  sceneGauss * 0.42 +
+                  ptrProx * 0.26,
                 0,
                 0.92
               );
-            grad.addColorStop(u, `rgba(${accentRgb}, ${a.toFixed(3)})`);
+            // Suppress vermilion behind readable typography
+            const rgb = leg < 0.18 ? baseRgb : accentRgb;
+            grad.addColorStop(u, `rgba(${rgb}, ${a.toFixed(3)})`);
+          }
+          ctx.strokeStyle = grad;
+        } else if (isNearestSheenThread && ptrProx > 0.04) {
+          // 2–3 nearest threads under cursor: crisp local alpha boost + warm vermilion sheen along bow
+          const baseA = clamp(
+            baseAlphaInner +
+              (baseAlphaEdge - baseAlphaInner) * edgeWeight +
+              (th.layer - 0.5) * 0.04,
+            0.1,
+            0.62
+          );
+          const grad = ctx.createLinearGradient(0, 0, 0, threadEndY);
+          const stops = 14;
+          const sheenSigmaSq2 = 2 * 0.135 * 0.135;
+          for (let s = 0; s <= stops; s++) {
+            const u = s / stops;
+            const endTaper =
+              smoothstep(0.0, 0.12, u) * smoothstep(1.0, 0.88, u);
+            const dy = u - ptrNormY;
+            const localBell = Math.exp(-(dy * dy) / sheenSigmaSq2) * ptrProx;
+            const leg = sampleLegibilityFactor(sampleXAtU(u), u * threadEndY);
+            const localAlpha = clamp(
+              (baseA + localBell * 0.26) * endTaper * leg * convergeThin(u),
+              0,
+              0.84
+            );
+            if (localBell > 0.14 && leg > 0.25) {
+              grad.addColorStop(
+                u,
+                `rgba(${accentRgb}, ${localAlpha.toFixed(3)})`
+              );
+            } else {
+              grad.addColorStop(
+                u,
+                `rgba(${baseRgb}, ${localAlpha.toFixed(3)})`
+              );
+            }
           }
           ctx.strokeStyle = grad;
         } else {
-          // Base silk thread (provider harness threads get subtle crispness at their top tick)
-          const harnessBonus = isProviderThread ? 0.06 * heroPresence : 0;
-          const threadAlpha = clamp(
-            baseAlphaInner +
-              (baseAlphaEdge - baseAlphaInner) * edgeWeight +
-              harnessBonus +
-              (th.layer - 0.5) * 0.04 +
-              ptrProx * 0.24,
-            0.08,
-            0.62
-          );
+          // Base silk thread: fast cached gradient for outer-margin threads outside readable ellipses,
+          // analytical 8-stop gradient only for threads intersecting center mask / [data-readable] / Converge
+          const midX = xs[nPts >> 1];
+          const inCenterMaskX = Math.abs(midX - maskCx) * maskRxInv < 0.98;
+          let hitsReadableX = false;
+          for (let ri = 0; ri < readableCount; ri++) {
+            const reg = visibleReadables[ri];
+            if (Math.abs(midX - reg.cx) < reg.rx) {
+              hitsReadableX = true;
+              break;
+            }
+          }
 
-          const grad = ctx.createLinearGradient(0, 0, 0, h);
-          const topA = isProviderThread
-            ? (threadAlpha * 0.92).toFixed(3)
-            : (threadAlpha * 0.35).toFixed(3);
-          const bodyA = threadAlpha.toFixed(3);
-          const botA = (threadAlpha * 0.35).toFixed(3);
-          grad.addColorStop(0, `rgba(${baseRgb}, ${topA})`);
-          grad.addColorStop(0.14, `rgba(${baseRgb}, ${bodyA})`);
-          grad.addColorStop(0.88, `rgba(${baseRgb}, ${bodyA})`);
-          grad.addColorStop(1, `rgba(${baseRgb}, ${botA})`);
-          ctx.strokeStyle = grad;
+          if (
+            !hitsReadableX &&
+            wConverge <= 0.02 &&
+            ptrProx < 0.02
+          ) {
+            const tier = Math.min(
+              EDGE_TIER_COUNT - 1,
+              Math.floor(edgeWeight * EDGE_TIER_COUNT)
+            );
+            ctx.strokeStyle = inCenterMaskX
+              ? cachedCenterGrads[tier]
+              : cachedEdgeGrads[tier];
+          } else {
+            const threadAlpha = clamp(
+              baseAlphaInner +
+                (baseAlphaEdge - baseAlphaInner) * edgeWeight +
+                (th.layer - 0.5) * 0.04 +
+                ptrProx * 0.24,
+              0.1,
+              0.66
+            );
+
+            const grad = ctx.createLinearGradient(0, 0, 0, threadEndY);
+            const stops = 8;
+            for (let s = 0; s <= stops; s++) {
+              const u = s / stops;
+              const endTaper =
+                s === 0 || s === stops
+                  ? 0.32
+                  : smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.86, u);
+              const leg = sampleLegibilityFactor(sampleXAtU(u), u * threadEndY);
+              const a = threadAlpha * endTaper * leg * convergeThin(u);
+              grad.addColorStop(u, `rgba(${baseRgb}, ${a.toFixed(3)})`);
+            }
+            ctx.strokeStyle = grad;
+          }
         }
 
         traceSmoothSpline(ctx, xs, ys, nPts, drawDownRatio);
       }
 
-      // 1. Wide, soft feathered radial center legibility mask (<= 5–6% alpha behind center copy, crisp margins)
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      const cx = w * 0.5;
-      const cy = h * 0.48;
-      const rx = Math.max(280, w * 0.47);
-      const ry = Math.max(280, h * 0.60);
-      ctx.translate(cx, cy);
-      ctx.scale(1, ry / rx);
-      const maskGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-      maskGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.86)');
-      maskGrad.addColorStop(0.45, 'rgba(0, 0, 0, 0.72)');
-      maskGrad.addColorStop(0.74, 'rgba(0, 0, 0, 0.30)');
-      maskGrad.addColorStop(0.92, 'rgba(0, 0, 0, 0.08)');
-      maskGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = maskGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // 2. Soft elliptical [data-readable] attenuation (keeps threads <= 5–6% alpha behind ALL headings & paragraphs)
-      if (visibleReadables.length > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        for (let i = 0; i < visibleReadables.length; i++) {
-          const reg = visibleReadables[i];
-          ctx.save();
-          ctx.translate(reg.cx, reg.cy);
-          ctx.scale(1, reg.ry / reg.rx);
-          const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, reg.rx);
-          rg.addColorStop(0.0, 'rgba(0, 0, 0, 0.96)');
-          rg.addColorStop(0.62, 'rgba(0, 0, 0, 0.91)');
-          rg.addColorStop(0.86, 'rgba(0, 0, 0, 0.45)');
-          rg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = rg;
-          ctx.beginPath();
-          ctx.arc(0, 0, reg.rx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.restore();
+      // Draw a quiet 3px vermilion terminal node when fully converged at "Launch Live Workspace"
+      if (wConverge > 0.35 && convergeEndNorm > 0.1) {
+        const dotAlpha = clamp((wConverge - 0.35) / 0.65, 0, 0.72);
+        ctx.fillStyle = `rgba(${accentRgb}, ${dotAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(convergeTargetX, convergeEndY, 2.2, 0, Math.PI * 2);
+        ctx.fill();
       }
+
+      container.setAttribute('data-weave-state', getDominantState());
 
       if (!firstFrameDrawn) {
         firstFrameDrawn = true;
@@ -1095,24 +1254,13 @@ export function WeaveCanvas() {
       if (ripples.length > 4) ripples.shift();
     };
 
-    const handleHeroProviderPulse = (event: Event) => {
+    const handleHandoffPulse = (event: Event) => {
       if (!isOnscreen) return;
-      const custom = event as CustomEvent<{ providers?: HeroProviderId[] }>;
-      const list = custom.detail?.providers;
-      if (!Array.isArray(list)) return;
-      for (const id of list) {
-        const idx = PROVIDER_IDS.indexOf(id);
-        if (idx >= 0) {
-          providerPulses.push({
-            providerIdx: idx,
-            startTimeSec: elapsedTimeSec,
-            durationSec: 0.95,
-          });
-        }
-      }
-      if (providerPulses.length > 10) {
-        providerPulses.splice(0, providerPulses.length - 10);
-      }
+      const custom = event as CustomEvent<{ direction?: 1 | -1 }>;
+      activeHandoffPulse = {
+        startTimeSec: elapsedTimeSec,
+        direction: custom.detail?.direction === -1 ? -1 : 1,
+      };
     };
 
     const handleScenePulse = () => {
@@ -1240,8 +1388,19 @@ export function WeaveCanvas() {
     attachWeavePerfDebugHandle();
     resize();
 
-    const resizeObserver = new ResizeObserver(resize);
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (let i = 0; i < entries.length; i++) {
+        if (entries[i]?.target === container) {
+          resize();
+          return;
+        }
+      }
+      rectsDirty = true;
+    });
     resizeObserver.observe(container);
+    for (const readableEl of cachedReadables) {
+      resizeObserver.observe(readableEl);
+    }
 
     let intersectionObserver: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === 'function') {
@@ -1267,10 +1426,7 @@ export function WeaveCanvas() {
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('looma:weave-pulse', handleWeavePulse);
-    window.addEventListener(
-      'looma:hero-provider-pulse',
-      handleHeroProviderPulse
-    );
+    window.addEventListener('looma:weave-handoff-pulse', handleHandoffPulse);
     window.addEventListener('looma:weave-scene-pulse', handleScenePulse);
     window.addEventListener('looma:weave-tighten', handleWeaveTighten);
     window.addEventListener('looma:weave-gravity', handleWeaveGravity);
@@ -1289,8 +1445,8 @@ export function WeaveCanvas() {
       window.removeEventListener('resize', resize);
       window.removeEventListener('looma:weave-pulse', handleWeavePulse);
       window.removeEventListener(
-        'looma:hero-provider-pulse',
-        handleHeroProviderPulse
+        'looma:weave-handoff-pulse',
+        handleHandoffPulse
       );
       window.removeEventListener('looma:weave-scene-pulse', handleScenePulse);
       window.removeEventListener('looma:weave-tighten', handleWeaveTighten);

@@ -289,6 +289,8 @@ interface DemoContextValue {
 
 const DemoContext = createContext<DemoContextValue | null>(null);
 
+const INITIAL_SCENE_PROGRESS = 0.39; // Prompt bubble + route badge visible immediately; streams in ~136ms (<= 180ms)
+
 export function DemoProvider({
   active = true,
   scrollSyncEnabled = false,
@@ -299,7 +301,7 @@ export function DemoProvider({
   children: ReactNode;
 }) {
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
-  const [progress, setProgress] = useState(0.08);
+  const [progress, setProgress] = useState(INITIAL_SCENE_PROGRESS);
   const [isPaused, setIsPaused] = useState(false);
   const [isHoveredOrFocused, setIsHoveredOrFocused] = useState(false);
   const [takeoverActive, setTakeoverActive] = useState(false);
@@ -317,7 +319,7 @@ export function DemoProvider({
   const [modelsRevealed, setModelsRevealed] = useState(false);
   const [canvasVersion, setCanvasVersionState] = useState<'v2' | 'v3'>('v3');
 
-  const progressRef = useRef(0.08);
+  const progressRef = useRef(INITIAL_SCENE_PROGRESS);
   const activeSceneIdxRef = useRef(0);
   const simulateTimerRef = useRef<number | null>(null);
 
@@ -334,8 +336,8 @@ export function DemoProvider({
         progressRef.current = 1;
         setCanvasVersionState('v3');
       } else if (progressRef.current >= 1 && !takeoverActive) {
-        progressRef.current = 0.08;
-        setProgress(0.08);
+        progressRef.current = INITIAL_SCENE_PROGRESS;
+        setProgress(INITIAL_SCENE_PROGRESS);
         setIsPaused(false);
       }
     };
@@ -365,12 +367,11 @@ export function DemoProvider({
     !isPaused &&
     !manualOverride;
 
-  // Desktop-only rAF autoplay (below 1024px: never autoplays; tap-to-advance).
-  // Also yields gracefully while scroll-sync is actively scrubbing the pinned runway.
+  // Desktop-only default rAF autoplay (below 1024px: defaults paused for tap-to-advance, plays only if user taps Play).
   useEffect(() => {
     if (
       !active ||
-      !isDesktopViewport ||
+      (!isDesktopViewport && !manualOverride) ||
       reducedMotion ||
       isPaused ||
       isHoveredOrFocused ||
@@ -383,8 +384,8 @@ export function DemoProvider({
     return subscribeRaf((_now, dt) => {
       const next = progressRef.current + dt / SCENE_DURATION_MS;
       if (next >= 1) {
-        progressRef.current = 0;
-        setProgress(0);
+        progressRef.current = INITIAL_SCENE_PROGRESS;
+        setProgress(INITIAL_SCENE_PROGRESS);
         setBlindVote(null);
         setModelsRevealed(false);
         setActiveSceneIndex((prev) => {
@@ -406,6 +407,7 @@ export function DemoProvider({
     isDesktopViewport,
     isHoveredOrFocused,
     isPaused,
+    manualOverride,
     reducedMotion,
     scrollSynced,
     takeoverActive,
@@ -460,8 +462,7 @@ export function DemoProvider({
         progressRef.current = 1;
         setProgress(1);
       } else {
-        // Start cleanly at focus/typing or full if paused
-        const nextProg = isPaused ? 1 : 0;
+        const nextProg = isPaused ? 1 : INITIAL_SCENE_PROGRESS;
         progressRef.current = nextProg;
         setProgress(nextProg);
       }
@@ -484,8 +485,8 @@ export function DemoProvider({
     setCustomPromptState(activeScene.defaultPrompt);
     if (isDesktopViewport && !reducedMotion) {
       setIsPaused(false);
-      progressRef.current = 0;
-      setProgress(0);
+      progressRef.current = INITIAL_SCENE_PROGRESS;
+      setProgress(INITIAL_SCENE_PROGRESS);
     } else {
       setIsPaused(true);
       progressRef.current = 1;
@@ -501,8 +502,8 @@ export function DemoProvider({
         setManualOverride(true);
         setSubmittedCustomPrompt(null);
         if (progressRef.current >= 0.99) {
-          progressRef.current = 0;
-          setProgress(0);
+          progressRef.current = INITIAL_SCENE_PROGRESS;
+          setProgress(INITIAL_SCENE_PROGRESS);
         }
       }
       return nextPaused;

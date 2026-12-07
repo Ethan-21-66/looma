@@ -7,7 +7,10 @@ import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import {
+  isClerkSessionSignedIn,
+  useWorkspaceStore,
+} from '@/stores/useWorkspaceStore';
 
 interface ServerUsagePayload {
   dailySpendUsd: number;
@@ -86,6 +89,7 @@ export function UsageDashboardTab() {
   );
 
   useEffect(() => {
+    if (!isClerkSessionSignedIn()) return;
     let active = true;
     fetch('/api/usage')
       .then((r) => (r.ok ? (r.json() as Promise<ServerUsagePayload>) : null))

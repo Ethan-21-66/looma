@@ -18,6 +18,7 @@ import {
   isStaticMotionPreferred,
   subscribeRaf,
 } from '@/lib/showcase/raf-scheduler';
+import { useBidirectionalDeckDemo } from '@/lib/showcase/use-deck-demo';
 import { cn } from '@/lib/utils';
 
 type CodeTokenKind = 'tag' | 'attr' | 'ink';
@@ -56,7 +57,7 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
           { text: '<header>', kind: 'tag' },
           { text: 'Usage Ledger', kind: 'ink' },
@@ -64,7 +65,7 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
           { text: '<p ', kind: 'tag' },
           { text: 'class="mono"', kind: 'attr' },
@@ -94,7 +95,7 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
           { text: '<header>', kind: 'tag' },
           { text: 'Usage Ledger · Cached', kind: 'ink' },
@@ -102,7 +103,7 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
           { text: '<dl ', kind: 'tag' },
           { text: 'class="tabular-nums"', kind: 'attr' },
@@ -110,14 +111,14 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 4,
+        indent: 2,
         tokens: [
           { text: '<dd>', kind: 'tag' },
           { text: '1,040 in · 480 cached', kind: 'ink' },
           { text: '</dd>', kind: 'tag' },
         ],
       },
-      { indent: 2, tokens: [{ text: '</dl>', kind: 'tag' }] },
+      { indent: 1, tokens: [{ text: '</dl>', kind: 'tag' }] },
       { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
     ],
     rawText: `<section class="looma-card">\n  <header>Usage Ledger · Cached</header>\n  <dl class="tabular-nums">\n    <dd>1,040 in · 480 cached</dd>\n  </dl>\n</section>`,
@@ -139,25 +140,25 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
-          { text: '<header ', kind: 'tag' },
-          { text: 'data-vault="aes-256"', kind: 'attr' },
-          { text: '>', kind: 'tag' },
-        ],
-      },
-      {
-        indent: 4,
-        tokens: [
+          { text: '<header>', kind: 'tag' },
           { text: 'Usage Ledger', kind: 'ink' },
+          { text: '</header>', kind: 'tag' },
         ],
       },
       {
-        indent: 2,
-        tokens: [{ text: '</header>', kind: 'tag' }],
+        indent: 1,
+        tokens: [
+          { text: '<span ', kind: 'tag' },
+          { text: 'class="muted"', kind: 'attr' },
+          { text: '>', kind: 'tag' },
+          { text: 'AES-256-GCM', kind: 'ink' },
+          { text: '</span>', kind: 'tag' },
+        ],
       },
       {
-        indent: 2,
+        indent: 1,
         tokens: [
           { text: '<dl ', kind: 'tag' },
           { text: 'class="tabular-nums"', kind: 'attr' },
@@ -165,26 +166,30 @@ const CANVAS_SNAPSHOTS: readonly CanvasSnapshot[] = [
         ],
       },
       {
-        indent: 4,
+        indent: 2,
         tokens: [
           { text: '<dd>', kind: 'tag' },
           { text: '1,240 in · 820 cache', kind: 'ink' },
           { text: '</dd>', kind: 'tag' },
         ],
       },
-      { indent: 2, tokens: [{ text: '</dl>', kind: 'tag' }] },
+      { indent: 1, tokens: [{ text: '</dl>', kind: 'tag' }] },
       { indent: 0, tokens: [{ text: '</section>', kind: 'tag' }] },
     ],
-    rawText: `<section class="looma-card">\n  <header data-vault="aes-256">\n    Usage Ledger\n  </header>\n  <dl class="tabular-nums">\n    <dd>1,240 in · 820 cache</dd>\n  </dl>\n</section>`,
+    rawText: `<section class="looma-card">\n  <header>Usage Ledger</header>\n  <span class="muted">AES-256-GCM</span>\n  <dl class="tabular-nums">\n    <dd>1,240 in · 820 cache</dd>\n  </dl>\n</section>`,
   },
 ] as const;
 
 export function CanvasSection() {
-  const sectionRef = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [userInteracted, setUserInteracted] = useState(false);
+  const { isFocused, playKey, staticMode, triggerReplay } =
+    useBidirectionalDeckDemo(cardRef, userInteracted);
+
   const [versionIdx, setVersionIdx] = useState(2); // v3 default
-  const [hasEntered, setHasEntered] = useState(false);
-  const [streamProgress, setStreamProgress] = useState(1);
-  const [runId, setRunId] = useState(0);
+  // Hold code + USAGE LEDGER counters strictly at 0 until deck enters focus (>= 45% visible)
+  const [streamProgress, setStreamProgress] = useState(0);
+  const [manualRunId, setManualRunId] = useState(0);
   const [fading, setFading] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -194,30 +199,19 @@ export function CanvasSection() {
   const snapshot = CANVAS_SNAPSHOTS[versionIdx] ?? CANVAS_SNAPSHOTS[2];
 
   useEffect(() => {
-    const el = sectionRef.current;
-    if (!el) return;
-
-    const triggerEnter = () => setHasEntered(true);
-    const state = el.getAttribute('data-deck-state');
-    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
-      const id = window.setTimeout(triggerEnter, 0);
-      return () => window.clearTimeout(id);
+    if (!isFocused && !userInteracted) {
+      const resetId = window.setTimeout(() => setStreamProgress(0), 0);
+      return () => window.clearTimeout(resetId);
     }
 
-    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
-    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
-  }, []);
-
-  useEffect(() => {
-    if (!hasEntered) return;
-    if (isStaticMotionPreferred()) {
+    if (staticMode || isStaticMotionPreferred()) {
       const id = window.setTimeout(() => setStreamProgress(1), 0);
       return () => window.clearTimeout(id);
     }
 
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    const startDelay = runId === 0 && versionIdx === 2 ? 260 : 0;
+    const startDelay = manualRunId === 0 && versionIdx === 2 ? 140 : 0;
     const initId = window.setTimeout(() => {
       if (!cancelled) setStreamProgress(0);
     }, 0);
@@ -227,7 +221,7 @@ export function CanvasSection() {
       const start = performance.now();
       unsub = subscribeRaf((now) => {
         if (cancelled) return;
-        const next = Math.min(1, (now - start) / 1400);
+        const next = Math.min(1, (now - start) / 1450);
         setStreamProgress(next);
         if (next >= 1) {
           unsub?.();
@@ -242,7 +236,14 @@ export function CanvasSection() {
       window.clearTimeout(delayTimer);
       unsub?.();
     };
-  }, [hasEntered, versionIdx, runId]);
+  }, [
+    isFocused,
+    manualRunId,
+    playKey,
+    staticMode,
+    userInteracted,
+    versionIdx,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -252,9 +253,11 @@ export function CanvasSection() {
   }, []);
 
   const selectVersion = (idx: number) => {
+    setUserInteracted(true);
     if (idx === versionIdx) return;
-    if (isStaticMotionPreferred()) {
+    if (staticMode || isStaticMotionPreferred()) {
       setVersionIdx(idx);
+      setStreamProgress(1);
       return;
     }
     if (fadeTimerRef.current !== null) window.clearTimeout(fadeTimerRef.current);
@@ -263,10 +266,12 @@ export function CanvasSection() {
       setVersionIdx(idx);
       setFading(false);
       fadeTimerRef.current = null;
+      triggerReplay();
     }, 125);
   };
 
   const handleCopy = () => {
+    setUserInteracted(true);
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(snapshot.rawText).catch(() => {});
     }
@@ -276,6 +281,11 @@ export function CanvasSection() {
       setCopied(false);
       copyTimerRef.current = null;
     }, 1200);
+  };
+
+  const handleReplay = () => {
+    setManualRunId((r) => r + 1);
+    triggerReplay();
   };
 
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
@@ -293,49 +303,59 @@ export function CanvasSection() {
     }
   };
 
-  const visibleLineCount = Math.max(
-    1,
-    Math.ceil(snapshot.lines.length * streamProgress)
-  );
+  const visibleLineCount =
+    streamProgress <= 0
+      ? 0
+      : Math.max(1, Math.ceil(snapshot.lines.length * streamProgress));
   const syncedInput = Math.round(snapshot.inputTokens * streamProgress);
   const syncedCached = Math.round(snapshot.cachedTokens * streamProgress);
-  const ledgerHeaderReady = streamProgress >= 0.25;
-  const ledgerMetricsReady = streamProgress >= 0.52;
+  const ledgerHeaderReady = streamProgress >= 0.18;
+  const ledgerMetricsReady = streamProgress >= 0.32;
   const ledgerComplete = streamProgress >= 0.96;
+
+  const canvasStatusCaption =
+    streamProgress <= 0
+      ? 'Living Canvas armed — code pane and CSP sandbox ready.'
+      : streamProgress < 0.96
+        ? `Streaming ${snapshot.filename} (${snapshot.id}) into sealed CSP sandbox…`
+        : `${snapshot.filename} (${snapshot.id}) sealed · version snapshots, export & share ready.`;
 
   return (
     <section
-      ref={sectionRef}
       id="canvas"
-      data-deck-section="true"
+      data-scroll-deck="true"
+      data-scroll-deck-kind="feature"
       aria-labelledby="section-canvas-heading"
-      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
+      className="relative z-10 scroll-mt-20 py-14 lg:py-16"
     >
-      <div>
-        <LoomDivider className="mb-10" />
+      <div
+        data-deck-surface="true"
+        data-demo-focused={isFocused || userInteracted ? 'true' : 'false'}
+        className="loom-scroll-deck-surface"
+      >
+        <LoomDivider className="mb-8" />
 
         {/* Asymmetric 5 / 7 Split */}
-        <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
-          {/* Left 5 Columns: Tight Copy */}
+        <div className="grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
+          {/* Left 5 Columns: Tight Plain-Benefit Copy */}
           <div data-readable="true" className="min-w-0 lg:col-span-5">
             <IndexLabelDecode text="04 · CANVAS" />
             <h2
               id="section-canvas-heading"
-              className="loom-line-mask mt-3 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-2.5 max-w-[18ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-deck-headline">
-                Build live artifacts inside a sealed sandbox.
-              </span>
+              Turn an answer into something you can run.
             </h2>
-            <p className="loom-deck-body mt-3.5 max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
-              Open the Living Canvas drawer alongside any thread to preview
-              HTML, code, and Mermaid diagrams inside a sandboxed CSP iframe
-              with versioned snapshots, one-click export, and share links.
+            <p className="mt-3 max-w-[50ch] text-[15px] leading-[1.58] text-[var(--text-secondary)]">
+              Turn an answer into something you can run, preview, and share.
+              Inspect versions alongside your thread inside a sealed browser
+              sandbox.
             </p>
           </div>
 
           {/* Right 7 Columns: Living Canvas Code + Sandboxed Preview */}
           <div
+            ref={cardRef}
             data-weave-anchor="canvas"
             data-rim-card="true"
             className="loom-card-rim loom-deck-card min-w-0 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7"
@@ -370,7 +390,7 @@ export function CanvasSection() {
                         onKeyDown={(e) => handleTabKeyDown(e, idx)}
                         data-testid={`canvas-version-${ver.id}`}
                         className={cn(
-                          'inline-flex min-h-[32px] items-center rounded border px-2.5 font-mono text-xs font-medium transition-colors',
+                          'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border px-2.5 font-mono text-xs font-medium transition-colors sm:min-h-[32px] sm:min-w-0',
                           selected
                             ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -386,10 +406,10 @@ export function CanvasSection() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setRunId((r) => r + 1)}
+                  onClick={handleReplay}
                   aria-label="Replay canvas build animation"
                   data-testid="canvas-replay-btn"
-                  className="inline-flex size-8 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  className="inline-flex size-11 items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:size-8"
                 >
                   <RotateCcw className="size-3.5" />
                 </button>
@@ -397,7 +417,7 @@ export function CanvasSection() {
                   type="button"
                   onClick={handleCopy}
                   data-testid="canvas-copy-btn"
-                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] sm:min-h-[32px] sm:px-2.5"
                 >
                   {copied ? (
                     <>
@@ -413,11 +433,15 @@ export function CanvasSection() {
                 </button>
 
                 <span
-                  key={ledgerComplete ? `csp-sealed-${runId}-${versionIdx}` : 'csp-mounting'}
+                  key={
+                    ledgerComplete
+                      ? `csp-sealed-${playKey}-${manualRunId}-${versionIdx}`
+                      : 'csp-mounting'
+                  }
                   data-testid="canvas-csp-badge"
                   className={cn(
                     'inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)]',
-                    ledgerComplete && hasEntered && 'loom-once-pulse'
+                    ledgerComplete && (isFocused || userInteracted) && 'loom-once-pulse'
                   )}
                 >
                   <Lock className="size-3.5 text-[var(--status-live)]" />
@@ -428,10 +452,10 @@ export function CanvasSection() {
 
             {/* 250ms Cross-Fade Code + Progressive Live Usage Ledger Split */}
             <div
-              className="mt-4 grid gap-3 transition-opacity duration-[250ms] sm:grid-cols-2"
+              className="mt-4 grid gap-3 transition-opacity duration-[250ms] sm:grid-cols-[minmax(0,1.18fr)_minmax(0,0.82fr)]"
               style={{ opacity: fading ? 0.15 : 1 }}
             >
-              {/* Token-Only Syntax Tinted Code Pane (rises first; strict whitespace-nowrap per line) */}
+              {/* Token-Only Syntax Tinted Code Pane (single-line <span class="muted">AES-256-GCM</span> never wraps) */}
               <div className="loom-canvas-code flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="min-w-0">
                   <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs text-[var(--text-muted)]">
@@ -440,51 +464,60 @@ export function CanvasSection() {
                   </div>
                   <pre
                     tabIndex={0}
-                    className="overflow-x-auto font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
+                    className="overflow-x-auto font-mono text-[11px] leading-relaxed tracking-[-0.01em] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]"
                   >
                     <code>
-                      {snapshot.lines
-                        .slice(0, visibleLineCount)
-                        .map((line, lineIdx) => (
-                          <div
-                            key={lineIdx}
-                            style={{ paddingLeft: `${line.indent * 6}px` }}
-                            className="whitespace-nowrap"
-                          >
-                            {line.tokens.map((tok, tokIdx) => (
-                              <span
-                                key={tokIdx}
-                                className={
-                                  tok.kind === 'tag'
-                                    ? 'text-[var(--accent-text)]'
-                                    : tok.kind === 'attr'
-                                      ? 'text-[var(--text-muted)]'
-                                      : 'text-[var(--text-primary)]'
-                                }
-                              >
-                                {tok.text}
-                              </span>
-                            ))}
-                            {lineIdx === visibleLineCount - 1 &&
-                              streamProgress < 0.99 && (
+                      {visibleLineCount > 0 ? (
+                        snapshot.lines
+                          .slice(0, visibleLineCount)
+                          .map((line, lineIdx) => (
+                            <div
+                              key={lineIdx}
+                              style={{ paddingLeft: `${line.indent * 8}px` }}
+                              className="whitespace-nowrap"
+                            >
+                              {line.tokens.map((tok, tokIdx) => (
                                 <span
-                                  aria-hidden="true"
-                                  className="loom-caret ml-0.5 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
-                                />
-                              )}
-                          </div>
-                        ))}
+                                  key={tokIdx}
+                                  className={
+                                    tok.kind === 'tag'
+                                      ? 'text-[var(--accent-text)]'
+                                      : tok.kind === 'attr'
+                                        ? 'text-[var(--text-muted)]'
+                                        : 'text-[var(--text-primary)]'
+                                  }
+                                >
+                                  {tok.text}
+                                </span>
+                              ))}
+                              {lineIdx === visibleLineCount - 1 &&
+                                streamProgress < 0.99 && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="loom-caret ml-0.5 inline-block h-3.5 w-[2px] align-middle bg-[var(--accent-primary)]"
+                                  />
+                                )}
+                            </div>
+                          ))
+                      ) : (
+                        <div className="whitespace-nowrap text-[var(--text-muted)]">
+                          &lt;!-- Ready to stream {snapshot.filename} --&gt;
+                        </div>
+                      )}
                     </code>
                   </pre>
                 </div>
               </div>
 
-              {/* Live Sandboxed Preview (+140ms clip-path curtain wipe open + progressive tabular-nums counters) */}
-              <div className="loom-canvas-sandbox flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+              {/* Live Sandboxed Preview (520ms clip-path curtain wipe open + counters ticking from 0) */}
+              <div
+                data-testid="canvas-sandbox-preview"
+                className="loom-canvas-sandbox flex min-h-[208px] min-w-0 flex-col justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+              >
                 <div
                   className={cn(
                     'flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 transition-opacity duration-300',
-                    ledgerHeaderReady ? 'opacity-100' : 'opacity-25'
+                    ledgerHeaderReady ? 'opacity-100' : 'opacity-40'
                   )}
                 >
                   <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
@@ -500,32 +533,36 @@ export function CanvasSection() {
 
                 <div
                   className={cn(
-                    'my-3 grid grid-cols-3 gap-2 text-center font-mono transition-opacity duration-300',
-                    ledgerMetricsReady ? 'opacity-100' : 'opacity-25'
+                    'my-3 grid grid-cols-3 gap-1.5 text-center font-mono transition-opacity duration-300',
+                    ledgerMetricsReady ? 'opacity-100' : 'opacity-40'
                   )}
                 >
-                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
-                    <div className="text-xs text-[var(--text-muted)]">In</div>
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-2">
+                    <div className="text-[11px] text-[var(--text-muted)]">In</div>
                     <div
                       data-testid="canvas-preview-input"
+                      data-raw-value={syncedInput}
                       className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
                     >
                       {syncedInput.toLocaleString()}
                     </div>
                   </div>
-                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
-                    <div className="text-xs text-[var(--text-muted)]">
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-2">
+                    <div className="text-[11px] text-[var(--text-muted)]">
                       Cache
                     </div>
                     <div
                       data-testid="canvas-preview-cached"
+                      data-raw-value={syncedCached}
                       className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
                     >
                       {syncedCached.toLocaleString()}
                     </div>
                   </div>
-                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-2">
-                    <div className="text-xs text-[var(--text-muted)]">USD</div>
+                  <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-2">
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      USD
+                    </div>
                     <div className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--accent-text)]">
                       $0.00
                     </div>
@@ -534,8 +571,8 @@ export function CanvasSection() {
 
                 <p
                   className={cn(
-                    'text-[15px] leading-[1.45] text-[var(--text-secondary)] transition-opacity duration-300',
-                    ledgerComplete ? 'opacity-100' : 'opacity-45'
+                    'text-[14px] leading-[1.45] text-[var(--text-secondary)] transition-opacity duration-300',
+                    ledgerComplete ? 'opacity-100' : 'opacity-50'
                   )}
                 >
                   {snapshot.summary}
@@ -543,10 +580,17 @@ export function CanvasSection() {
               </div>
             </div>
 
-            {/* Footer */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs text-[var(--text-muted)]">
-              <span>Versioned snapshots · Export · Share links</span>
-              <span>Simulated demo — no network, no keys</span>
+            {/* Footer: Single live-updating 1-line status caption */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 font-mono text-xs">
+              <span
+                data-testid="canvas-status-caption"
+                className="text-[var(--text-secondary)]"
+              >
+                {canvasStatusCaption}
+              </span>
+              <span className="text-[var(--text-muted)]">
+                Simulated demo — no network, no keys
+              </span>
             </div>
           </div>
         </div>

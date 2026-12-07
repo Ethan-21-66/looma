@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Crosshair,
   MessageSquare,
   PanelRight,
   RotateCcw,
@@ -18,9 +19,10 @@ import {
   isStaticMotionPreferred,
   subscribeRaf,
 } from '@/lib/showcase/raf-scheduler';
+import { useBidirectionalDeckDemo } from '@/lib/showcase/use-deck-demo';
 import { cn } from '@/lib/utils';
 
-const STUDIO_CYCLE_MS = 3800;
+const STUDIO_CYCLE_MS = 3400;
 
 const FRAMES = [
   {
@@ -28,7 +30,7 @@ const FRAMES = [
     label: 'FRAME 01',
     mode: 'Text to Image',
     timecode: '00:00:01:08',
-    startAt: 0.0,
+    startAt: 0.02,
     endAt: 0.42,
     variant: 0 as const,
   },
@@ -57,54 +59,35 @@ function easeOutCubic(t: number): number {
 }
 
 export function StudioSection() {
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const [hasEntered, setHasEntered] = useState(false);
-  const [inViewport, setInViewport] = useState(false);
-  const [progress, setProgress] = useState(1);
-  const [runId, setRunId] = useState(0);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [userInteracted, setUserInteracted] = useState(false);
+  const { isFocused, playKey, staticMode, triggerReplay } =
+    useBidirectionalDeckDemo(cardRef, userInteracted);
+
+  // Armed at frame 0 (Queued) until >= 45% visible
+  const [progress, setProgress] = useState(0);
+  const [manualRunId, setManualRunId] = useState(0);
   const [sentToChat, setSentToChat] = useState(false);
   const [threadKey, setThreadKey] = useState(0);
   const [openedCanvas, setOpenedCanvas] = useState(false);
+  const [canvasThreadKey, setCanvasThreadKey] = useState(0);
   const chatTimerRef = useRef<number | null>(null);
   const canvasTimerRef = useRef<number | null>(null);
 
-  // Trigger filmstrip reel advance ONLY once Deck 05 arrives; pause idle Ready reticle pulse offscreen
   useEffect(() => {
-    const el = sectionRef.current;
-    if (!el) return;
-
-    const triggerEnter = () => setHasEntered(true);
-    const state = el.getAttribute('data-deck-state');
-    if (state === 'entered' || state === 'passed' || isStaticMotionPreferred()) {
-      const id = window.setTimeout(triggerEnter, 0);
-      return () => window.clearTimeout(id);
+    if (!isFocused && !userInteracted) {
+      const resetId = window.setTimeout(() => setProgress(0), 0);
+      return () => window.clearTimeout(resetId);
     }
 
-    el.addEventListener('looma:deck-enter', triggerEnter, { once: true });
-    return () => el.removeEventListener('looma:deck-enter', triggerEnter);
-  }, []);
-
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el || typeof IntersectionObserver !== 'function') return;
-    const visObserver = new IntersectionObserver(
-      (entries) => setInViewport(Boolean(entries[0]?.isIntersecting)),
-      { threshold: 0.1 }
-    );
-    visObserver.observe(el);
-    return () => visObserver.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!hasEntered) return;
-    if (isStaticMotionPreferred()) {
+    if (staticMode || isStaticMotionPreferred()) {
       const id = window.setTimeout(() => setProgress(1), 0);
       return () => window.clearTimeout(id);
     }
 
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    const startDelay = runId === 0 ? 340 : 0;
+    const startDelay = manualRunId === 0 ? 220 : 0;
     const initId = window.setTimeout(() => {
       if (!cancelled) setProgress(0);
     }, 0);
@@ -129,7 +112,7 @@ export function StudioSection() {
       window.clearTimeout(delayTimer);
       unsub?.();
     };
-  }, [hasEntered, runId]);
+  }, [isFocused, manualRunId, playKey, staticMode, userInteracted]);
 
   useEffect(() => {
     return () => {
@@ -140,6 +123,7 @@ export function StudioSection() {
   }, []);
 
   const handleSendToChat = () => {
+    setUserInteracted(true);
     setSentToChat(true);
     setThreadKey((k) => k + 1);
     if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
@@ -150,7 +134,9 @@ export function StudioSection() {
   };
 
   const handleOpenCanvas = () => {
+    setUserInteracted(true);
     setOpenedCanvas(true);
+    setCanvasThreadKey((k) => k + 1);
     if (canvasTimerRef.current !== null)
       window.clearTimeout(canvasTimerRef.current);
     canvasTimerRef.current = window.setTimeout(() => {
@@ -159,55 +145,66 @@ export function StudioSection() {
     }, 1800);
   };
 
+  const handleReplay = () => {
+    setManualRunId((r) => r + 1);
+    triggerReplay();
+  };
+
   const studioCaption =
-    progress < 0.42
-      ? 'Frame 01 generating (Text to Image) — Frames 02 & 03 queued idempotently.'
-      : progress < 0.74
-        ? 'Frame 01 ready · Frame 02 generating (Image to Video) with reusable camera preset.'
-        : progress < 0.98
-          ? 'Frames 01–02 ready · Frame 03 generating (Camera Dolly) for thread handoff.'
-          : 'All 3 storyboard frames ready — send directly to Chat or open inside Living Canvas.';
+    progress <= 0.02
+      ? 'Filmstrip armed · 3 storyboard jobs queued idempotently on kling-v1.6.'
+      : progress < 0.42
+        ? 'Frame 01 generating (Text to Image) — Frames 02 & 03 queued idempotently.'
+        : progress < 0.74
+          ? 'Frame 01 ready · Frame 02 generating (Image to Video) with reusable camera preset.'
+          : progress < 0.98
+            ? 'Frames 01–02 ready · Frame 03 generating (Camera Dolly) for thread handoff.'
+            : 'All 3 storyboard frames ready — send directly to Chat or open inside Living Canvas.';
+
+  const sprocketShiftPx = Math.round((1 - progress) * 18);
 
   return (
     <section
-      ref={sectionRef}
       id="studio"
-      data-deck-section="true"
+      data-scroll-deck="true"
+      data-scroll-deck-kind="feature"
       aria-labelledby="section-studio-heading"
-      className="relative z-10 scroll-mt-20 py-20 lg:py-28"
+      className="relative z-10 scroll-mt-20 py-14 lg:py-16"
     >
-      <div>
-        <LoomDivider className="mb-10" />
+      <div
+        data-deck-surface="true"
+        data-demo-focused={isFocused || userInteracted ? 'true' : 'false'}
+        className="loom-scroll-deck-surface"
+      >
+        <LoomDivider className="mb-8" />
 
         {/* Split Header Above Full-Width Architectural Filmstrip */}
-        <div className="grid items-end gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12">
+        <div className="grid items-end gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12">
           <div data-readable="true">
             <IndexLabelDecode text="05 · STUDIO" />
             <h2
               id="section-studio-heading"
-              className="loom-line-mask mt-3 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
+              className="mt-2.5 max-w-[24ch] text-balance text-3xl font-semibold tracking-[var(--tracking-heading)] leading-[1.08] text-[var(--text-primary)] sm:text-4xl"
             >
-              <span className="loom-deck-headline">
-                Async image and video generation, wired straight into your thread.
-              </span>
+              Generate images and video inside your thread.
             </h2>
           </div>
 
           <p
             data-readable="true"
-            className="loom-deck-body max-w-[62ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
+            className="max-w-[54ch] text-[15px] leading-[1.58] text-[var(--text-secondary)] lg:justify-self-end"
           >
-            Queue Text-to-Image and Image-to-Video jobs through Kling AI Studio
-            (kling-v1.6) with idempotent submissions, reusable settings,
-            favorites, and one-click handoff into Chat or Canvas.
+            Queue image and video shots without leaving your workspace. Send
+            finished frames straight back into Chat or Living Canvas.
           </p>
         </div>
 
         {/* Full-Width Architectural Filmstrip Card */}
         <div
+          ref={cardRef}
           data-weave-anchor="studio"
           data-rim-card="true"
-          className="loom-card-rim loom-deck-card mt-8 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6"
+          className="loom-card-rim loom-deck-card mt-6 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5"
         >
           {/* Filmstrip Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
@@ -222,9 +219,9 @@ export function StudioSection() {
               </span>
               <button
                 type="button"
-                onClick={() => setRunId((r) => r + 1)}
+                onClick={handleReplay}
                 data-testid="studio-replay-btn"
-                className="inline-flex min-h-[32px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:min-h-[32px] sm:px-2.5"
               >
                 <RotateCcw className="size-3.5" />
                 <span>Replay</span>
@@ -240,20 +237,25 @@ export function StudioSection() {
             {studioCaption}
           </p>
 
-          {/* Top Film-Strip Perforation Ticks (glide horizontally on arrival) */}
+          {/* Top Film-Strip Perforation Ticks (subtly moving horizontally with reel advance) */}
           <div
             aria-hidden="true"
-            className="loom-studio-sprockets mt-3 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="mt-3 overflow-hidden px-1"
           >
-            {Array.from({ length: 24 }).map((_, i) => (
-              <span
-                key={`perf-top-${i}`}
-                className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-              />
-            ))}
+            <div
+              className="loom-studio-sprockets flex items-center justify-between gap-1 will-change-transform"
+              style={{ transform: `translate3d(${sprocketShiftPx}px, 0, 0)` }}
+            >
+              {Array.from({ length: 24 }).map((_, i) => (
+                <span
+                  key={`perf-top-${i}`}
+                  className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                />
+              ))}
+            </div>
           </div>
 
-          {/* 3 Blueprint Storyboard Frames (right->left 36px slide, 90ms stagger + calm Ready reticle breath) */}
+          {/* 3 Blueprint Storyboard Frames (translateX(40px -> 0), 85ms stagger + calm Ready reticle paused offscreen) */}
           <div className="my-3 grid grid-cols-1 gap-3 md:grid-cols-3">
             {FRAMES.map((item, idx) => {
               const rawLocal =
@@ -268,7 +270,7 @@ export function StudioSection() {
                     ? 'Ready'
                     : 'Generating';
               const isHeroReadyFrame =
-                progress >= 0.99 && idx === 2 && inViewport;
+                progress >= 0.99 && idx === 2 && isFocused;
 
               return (
                 <div
@@ -314,10 +316,16 @@ export function StudioSection() {
                       showTimecode
                     />
                     {status === 'Generating' && (
-                      <span
-                        aria-hidden="true"
-                        className="loom-studio-scanline pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-[var(--accent-primary)]"
-                      />
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="loom-studio-scanline pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-[var(--accent-primary)]"
+                        />
+                        <Crosshair
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-2 right-2 size-3.5 text-[var(--accent-primary)] opacity-80"
+                        />
+                      </>
                     )}
                     {isHeroReadyFrame && (
                       <span
@@ -332,7 +340,7 @@ export function StudioSection() {
                     <span className="tabular-nums">{fillPct}%</span>
                   </div>
 
-                  {/* Thin Progress-Bar Shimmer ONLY while Generating */}
+                  {/* Thin Progress-Bar Fill + Shimmer while Generating */}
                   <div className="relative h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
                     <div
                       className={cn(
@@ -341,7 +349,7 @@ export function StudioSection() {
                           ? 'bg-[var(--status-live)]'
                           : 'bg-[var(--accent-fill-strong)]'
                       )}
-                      style={{ width: `${Math.max(4, fillPct)}%` }}
+                      style={{ width: `${fillPct}%` }}
                     />
                     {status === 'Generating' && (
                       <span
@@ -358,24 +366,29 @@ export function StudioSection() {
           {/* Bottom Film-Strip Perforation Ticks */}
           <div
             aria-hidden="true"
-            className="loom-studio-sprockets mb-4 flex items-center justify-between gap-1 overflow-hidden px-1"
+            className="mb-4 overflow-hidden px-1"
           >
-            {Array.from({ length: 24 }).map((_, i) => (
-              <span
-                key={`perf-bot-${i}`}
-                className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-              />
-            ))}
+            <div
+              className="loom-studio-sprockets flex items-center justify-between gap-1 will-change-transform"
+              style={{ transform: `translate3d(${-sprocketShiftPx}px, 0, 0)` }}
+            >
+              {Array.from({ length: 24 }).map((_, i) => (
+                <span
+                  key={`perf-bot-${i}`}
+                  className="h-1.5 w-3 shrink-0 rounded-[1px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                />
+              ))}
+            </div>
           </div>
 
-          {/* Interactive Handoff Rail: Send to Chat (hairline vermilion thread draw-in) + Open in Canvas */}
+          {/* Interactive Handoff Rail: Send to Chat + Open in Canvas (both fire hairline thread pulses) */}
           <div className="flex flex-col gap-3 border-t border-[var(--border-hairline)] pt-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleSendToChat}
                 data-testid="studio-send-to-chat"
-                className="loom-btn loom-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)]"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[44px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)] sm:min-h-[38px]"
               >
                 {sentToChat ? (
                   <>
@@ -392,7 +405,7 @@ export function StudioSection() {
                 )}
               </button>
 
-              {/* Hairline Vermilion Thread connecting Send to Chat -> Chat Thread badge */}
+              {/* Hairline Vermilion Thread connecting Send to Chat / Open in Canvas */}
               <svg
                 viewBox="0 0 84 16"
                 fill="none"
@@ -404,9 +417,9 @@ export function StudioSection() {
                   stroke="var(--border-hairline)"
                   strokeWidth="1"
                 />
-                {sentToChat && (
+                {(sentToChat || openedCanvas) && (
                   <path
-                    key={`thread-${threadKey}`}
+                    key={`thread-${threadKey}-${canvasThreadKey}`}
                     d="M2 8 H82"
                     stroke="var(--accent-primary)"
                     strokeWidth="1.5"
@@ -419,20 +432,26 @@ export function StudioSection() {
                 data-testid="studio-chat-badge"
                 className={cn(
                   'inline-flex min-h-[38px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 font-mono text-xs transition-colors',
-                  sentToChat
+                  sentToChat || openedCanvas
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                 )}
               >
                 <MessageSquare className="size-3.5 text-[var(--accent-primary)]" />
-                <span>{sentToChat ? 'Attached to Thread' : 'Chat Thread'}</span>
+                <span>
+                  {sentToChat
+                    ? 'Attached to Thread'
+                    : openedCanvas
+                      ? 'Mounted in Canvas'
+                      : 'Chat Thread'}
+                </span>
               </span>
 
               <button
                 type="button"
                 onClick={handleOpenCanvas}
                 data-testid="studio-open-canvas"
-                className="loom-btn loom-btn-secondary inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)]"
+                className="loom-btn loom-btn-secondary inline-flex min-h-[44px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 font-mono text-xs font-semibold text-[var(--text-primary)] sm:min-h-[38px]"
               >
                 {openedCanvas ? (
                   <>

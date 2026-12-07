@@ -3,9 +3,6 @@
 import { useRef, useState } from 'react';
 import {
   Dices,
-  Film,
-  ImageIcon,
-  Layers,
   Loader2,
   RefreshCw,
   SlidersHorizontal,
@@ -69,7 +66,6 @@ function MediaGeneratorFormInner({
     studioItems,
     studioMode,
     demoPreviewMode,
-    setStudioMode,
     setDemoPreviewMode,
     upsertStudioItem,
     cancelStudioJob,
@@ -327,58 +323,17 @@ function MediaGeneratorFormInner({
       <section
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDropReference}
-        className="@container/studio space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xs"
+        className="@container/studio space-y-4 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5"
       >
-        {/* Mode & Aspect Ratios */}
+        {/* Aspect Ratios (pipeline mode switched once cleanly in StudioHeader) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="group"
-            aria-label="Generation mode"
-            className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={studioMode === 't2i'}
-              onClick={() => setStudioMode('t2i')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                studioMode === 't2i'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <ImageIcon className="size-3.5" />
-              Text to Image
-            </button>
-            <button
-              type="button"
-              aria-pressed={studioMode === 'i2v'}
-              onClick={() => setStudioMode('i2v')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                studioMode === 'i2v'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Film className="size-3.5" />
-              Image to Video
-            </button>
-            <button
-              type="button"
-              aria-pressed={studioMode === 'i2i'}
-              onClick={() => setStudioMode('i2i')}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                studioMode === 'i2i'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Layers className="size-3.5" />
-              Image to Image
-            </button>
-          </div>
+          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            {studioMode === 'i2v'
+              ? 'Image to Video · Frame Controls'
+              : studioMode === 'i2i'
+                ? 'Image to Image · Reference Transform'
+                : 'Text to Image · Frame Controls'}
+          </span>
 
           <div
             role="group"
@@ -394,9 +349,9 @@ function MediaGeneratorFormInner({
                   aria-pressed={selected}
                   onClick={() => setAspectRatio(ratio)}
                   className={cn(
-                    'rounded-md border px-2 py-1 font-mono text-[11px] transition-colors',
+                    'min-h-[36px] rounded-md border px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors sm:min-h-[30px]',
                     selected
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/12 font-semibold text-[var(--accent-text)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   )}
                 >
@@ -502,9 +457,9 @@ function MediaGeneratorFormInner({
                   aria-pressed={duration === sec}
                   onClick={() => setDuration(sec)}
                   className={cn(
-                    'rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors',
+                    'min-h-[36px] rounded-md border px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors sm:min-h-[30px]',
                     duration === sec
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 font-semibold text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/12 font-semibold text-[var(--accent-text)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                   )}
                 >

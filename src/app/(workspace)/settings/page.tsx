@@ -42,7 +42,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PromptPresetsManager } from '@/components/settings/PromptPresetsManager';
 import { UsageDashboardTab } from '@/components/settings/UsageDashboardTab';
-import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import {
+  isClerkSessionSignedIn,
+  syncThemePreference,
+  useWorkspaceStore,
+} from '@/stores/useWorkspaceStore';
 import type { ApiKeyProvider } from '@/types/database';
 
 type SettingsTabId =
@@ -272,20 +276,24 @@ function SettingsContent() {
       })
       .catch(() => {});
 
-    fetch('/api/keys')
-      .then((res) => res.json() as Promise<{ keys?: KeySummary[] }>)
-      .then((data) => {
-        if (!active || !data.keys) return;
-        const map: Record<string, KeySummary> = {};
-        for (const item of data.keys) {
-          map[item.provider] = item;
-        }
-        setSavedKeys(map);
-      })
-      .catch(() => {});
+    if (isClerkSessionSignedIn()) {
+      fetch('/api/keys')
+        .then((res) =>
+          res.ok ? (res.json() as Promise<{ keys?: KeySummary[] }>) : { keys: [] }
+        )
+        .then((data) => {
+          if (!active || !data.keys) return;
+          const map: Record<string, KeySummary> = {};
+          for (const item of data.keys) {
+            map[item.provider] = item;
+          }
+          setSavedKeys(map);
+        })
+        .catch(() => {});
 
-    void refreshModelsAndProviders();
-    void fetchLiveModels();
+      void refreshModelsAndProviders();
+      void fetchLiveModels();
+    }
 
     return () => {
       active = false;
@@ -582,10 +590,13 @@ function SettingsContent() {
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
+            CONSOLE · CONFIGURATION
+          </p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">
             Workspace Settings &amp; BYOK
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Manage keys, models, prompt presets, spend budgets, privacy, and shortcuts.
           </p>
         </div>
@@ -598,9 +609,9 @@ function SettingsContent() {
             router.push('/workspace');
             startFeatureTour(0);
           }}
-          className="gap-1.5 text-xs"
+          className="min-h-[44px] gap-1.5 text-xs sm:min-h-[34px]"
         >
-          <Compass className="size-3.5 text-primary" />
+          <Compass className="size-3.5 text-[var(--accent-primary)]" />
           Replay Feature Tour
         </Button>
       </div>
@@ -614,14 +625,14 @@ function SettingsContent() {
             onChange={(e) => setSettingsSearch(e.target.value)}
             placeholder="Search settings (e.g., AES-256, budget, privacy, presets, motion)..."
             aria-label="Search settings"
-            className="h-9 bg-[var(--bg-surface)] pl-9 text-xs"
+            className="h-10 bg-[var(--bg-surface)] pl-9 text-xs sm:h-9"
           />
         </div>
 
         <nav
           role="tablist"
           aria-label="Settings sections"
-          className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-1"
+          className="flex flex-wrap gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1"
         >
           {SETTINGS_TABS.map((tab) => {
             const active = selectedTab === tab.id && !settingsSearch.trim();
@@ -636,10 +647,10 @@ function SettingsContent() {
                   setSelectedTab(tab.id);
                 }}
                 className={cn(
-                  'min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition-colors',
+                  'min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-[34px]',
                   active
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--border-hairline)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 )}
               >
                 {tab.label}
@@ -717,16 +728,18 @@ function SettingsContent() {
                   aria-label="Toggle demo preview mode"
                   onClick={() => setDemoPreviewMode(!demoPreviewMode)}
                   className={cn(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
                     demoPreviewMode
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                      : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+                      ? 'border-[var(--accent-fill-strong)] bg-[var(--accent-fill-strong)]'
+                      : 'border-[rgba(38,34,30,0.28)] bg-[rgba(38,34,30,0.08)] dark:border-[rgba(232,228,218,0.28)] dark:bg-[rgba(232,228,218,0.12)]'
                   )}
                 >
                   <span
                     className={cn(
-                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
-                      demoPreviewMode ? 'translate-x-6' : 'translate-x-1'
+                      'inline-block size-4 rounded-full transition-transform',
+                      demoPreviewMode
+                        ? 'translate-x-[25px] bg-[var(--accent-ink)]'
+                        : 'translate-x-[4px] bg-[#141312] dark:bg-[#F3F2EE]'
                     )}
                   />
                 </button>
@@ -771,14 +784,14 @@ function SettingsContent() {
                   syncThemePreference('dark');
                 }}
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                  'inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border px-3.5 py-2 text-xs font-medium transition-colors sm:min-h-[36px]',
                   isDark
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 )}
               >
                 <Moon className="size-3.5 text-[var(--accent-primary)]" />
-                <span>Dark Mode · Obsidian Studio</span>
+                <span>Obsidian Studio (Dark)</span>
               </button>
               <button
                 type="button"
@@ -787,14 +800,14 @@ function SettingsContent() {
                   syncThemePreference('light');
                 }}
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors',
+                  'inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border px-3.5 py-2 text-xs font-medium transition-colors sm:min-h-[36px]',
                   !isDark
                     ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 )}
               >
                 <Sun className="size-3.5 text-[var(--accent-primary)]" />
-                <span>Light Mode · Warm Studio Paper</span>
+                <span>Warm Paper (Light)</span>
               </button>
             </div>
 
@@ -807,7 +820,7 @@ function SettingsContent() {
                   <div className="text-[11px] text-[var(--text-secondary)]">
                     {prefersReducedMotion
                       ? 'Paused automatically (OS prefers-reduced-motion)'
-                      : 'Soft CSS motion grid behind workspace'}
+                      : 'Hairline coordinate grid behind workspace'}
                   </div>
                 </div>
                 <button
@@ -817,18 +830,18 @@ function SettingsContent() {
                   aria-label="Toggle ambient background motion"
                   onClick={() => setAmbientMotion(!ambientMotion)}
                   className={cn(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
                     ambientMotion && !prefersReducedMotion && !reducedMotionOverride
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                      : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                      ? 'border-[var(--accent-fill-strong)] bg-[var(--accent-fill-strong)]'
+                      : 'border-[rgba(38,34,30,0.28)] bg-[rgba(38,34,30,0.08)] dark:border-[rgba(232,228,218,0.28)] dark:bg-[rgba(232,228,218,0.12)]'
                   )}
                 >
                   <span
                     className={cn(
-                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                      'inline-block size-4 rounded-full transition-transform',
                       ambientMotion && !prefersReducedMotion && !reducedMotionOverride
-                        ? 'translate-x-6'
-                        : 'translate-x-1'
+                        ? 'translate-x-[25px] bg-[var(--accent-ink)]'
+                        : 'translate-x-[4px] bg-[#141312] dark:bg-[#F3F2EE]'
                     )}
                   />
                 </button>
@@ -848,18 +861,18 @@ function SettingsContent() {
                   aria-label="Toggle reduced motion"
                   onClick={() => setReducedMotionOverride(!reducedMotionOverride)}
                   className={cn(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                    'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
                     reducedMotionOverride || prefersReducedMotion
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                      : 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+                      ? 'border-[var(--accent-fill-strong)] bg-[var(--accent-fill-strong)]'
+                      : 'border-[rgba(38,34,30,0.28)] bg-[rgba(38,34,30,0.08)] dark:border-[rgba(232,228,218,0.28)] dark:bg-[rgba(232,228,218,0.12)]'
                   )}
                 >
                   <span
                     className={cn(
-                      'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
+                      'inline-block size-4 rounded-full transition-transform',
                       reducedMotionOverride || prefersReducedMotion
-                        ? 'translate-x-6'
-                        : 'translate-x-1'
+                        ? 'translate-x-[25px] bg-[var(--accent-ink)]'
+                        : 'translate-x-[4px] bg-[#141312] dark:bg-[#F3F2EE]'
                     )}
                   />
                 </button>
@@ -1398,7 +1411,7 @@ function SettingsContent() {
                       href={provider.keyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-[var(--accent-text)] hover:underline"
                     >
                       <span>Get API Key</span>
                       <ExternalLink className="size-3" />
@@ -1547,16 +1560,18 @@ function SettingsContent() {
                 aria-label="Toggle privacy mode"
                 onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                  'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
                   privacyMode
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
-                    : 'border-[var(--border-strong)] bg-[var(--bg-surface)]'
+                    ? 'border-[var(--accent-fill-strong)] bg-[var(--accent-fill-strong)]'
+                    : 'border-[rgba(38,34,30,0.28)] bg-[rgba(38,34,30,0.08)] dark:border-[rgba(232,228,218,0.28)] dark:bg-[rgba(232,228,218,0.12)]'
                 )}
               >
                 <span
                   className={cn(
-                    'inline-block size-4 rounded-full bg-white shadow-xs transition-transform',
-                    privacyMode ? 'translate-x-6' : 'translate-x-1'
+                    'inline-block size-4 rounded-full transition-transform',
+                    privacyMode
+                      ? 'translate-x-[25px] bg-[var(--accent-ink)]'
+                      : 'translate-x-[4px] bg-[#141312] dark:bg-[#F3F2EE]'
                   )}
                 />
               </button>

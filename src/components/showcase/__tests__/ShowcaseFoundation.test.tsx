@@ -102,15 +102,18 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     ).toHaveAttribute('href', '#live-console-preview');
     expect(screen.getAllByTestId('showcase-theme-toggle')).toHaveLength(1);
 
-    // Verified Provider Strip derives count directly from MODEL_CATALOG (17 live models)
-    const providerStrip = screen.getByTestId('verified-provider-strip');
-    expect(providerStrip).toHaveTextContent(/Google Gemini/i);
-    expect(providerStrip).toHaveTextContent(/Groq/i);
-    expect(providerStrip).toHaveTextContent(/Cohere/i);
-    expect(providerStrip).toHaveTextContent(/OpenRouter/i);
-    expect(providerStrip).toHaveTextContent(/Kling/i);
-    expect(screen.getByTestId('verified-model-count')).toHaveTextContent(
-      '17 live models'
+    // VerifiedProviderStrip, 17 live models copy, WeaveTelemetryRail, 3-box step notes, and Canvas thumbnail removed
+    expect(screen.queryByTestId('verified-provider-strip')).not.toBeInTheDocument();
+    expect(screen.queryByText(/17 live models/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('real-workspace-proof-band')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('route-step-notes')).not.toBeInTheDocument();
+
+    // Live 1-line status captions inside Canvas & Control footers + Inspect 429 folded inside Spend Caps card
+    expect(screen.getByTestId('canvas-status-caption')).toBeInTheDocument();
+    expect(screen.getByTestId('control-status-caption')).toBeInTheDocument();
+    const spendCapsCard = screen.getByTestId('control-spend-caps-card');
+    expect(spendCapsCard).toContainElement(
+      screen.getByTestId('control-inspect-429')
     );
 
     // Short/default thread title ("Hi") falls back to "Continue: your last thread"
@@ -185,11 +188,13 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     ).toHaveTextContent(/Zero-history active/i);
 
     // Stage 5/7 Live Console Preview: relatable Kyoto prompt + launch intent contract across all 4 scenes
-    // Single canonical ARIA tab strip (redundant mobile dropdown & oversensitive scroll-scrub runway removed)
+    // Canonical ARIA tab strip + compact mobile thread switcher (<1024px) + zero empty standby void
     const launchLink = await screen.findByTestId('open-in-live-console-link');
-    expect(
-      screen.queryByTestId('mobile-thread-switcher')
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('mobile-thread-switcher')).toBeInTheDocument();
+    expect(screen.queryByTestId('stage-c-standby')).not.toBeInTheDocument();
+    expect(screen.getByTestId('stage-c-user-bubble')).toHaveTextContent(
+      /Plan a 3-day Kyoto architectural walking itinerary/i
+    );
     expect(screen.getByTestId('demo-tablist-edge-fade')).toBeInTheDocument();
     expect(launchLink).toHaveAttribute('data-variant', 'secondary');
     expect(launchLink.getAttribute('href')).toContain('mode=chat');
