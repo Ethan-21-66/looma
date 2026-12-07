@@ -339,16 +339,13 @@ function TopBarImpl() {
       ? 'Close Living Canvas drawer'
       : 'Open Living Canvas drawer';
 
-  const isMobile = useMediaQuery('(max-width: 639px)');
   const isTightViewport = useMediaQuery('(max-width: 1120px)');
-  const shouldCompactModelPicker = Boolean(
-    isCanvasOpen || (isTightViewport && !isMobile)
-  );
+  const shouldCompactModelPicker = Boolean(isCanvasOpen || isTightViewport);
 
   return (
     <header className="@container/topbar sticky top-0 z-20 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-4 @[900px]/topbar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* Column 1 (Fixed flex track): Mobile Drawer Trigger + Model Picker */}
-      <div className="flex min-w-0 items-center gap-2 justify-self-start">
+      <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden justify-self-start sm:gap-2">
         <Tooltip>
           <TooltipTrigger
             render={
@@ -824,7 +821,7 @@ function TopBarImpl() {
                 aria-label="Toggle Living Canvas"
                 title={canvasTooltipLabel}
                 className={cn(
-                  'relative h-8 gap-1.5 rounded-md px-2',
+                  'relative hidden h-8 gap-1.5 rounded-md px-2 sm:inline-flex',
                   isCanvasOpen &&
                     'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
                 )}
