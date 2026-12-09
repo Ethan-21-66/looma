@@ -181,7 +181,10 @@ function mapProviderToApiKeyProvider(
     provider === 'gemini' ||
     provider === 'anthropic' ||
     provider === 'openai' ||
-    provider === 'openrouter'
+    provider === 'openrouter' ||
+    provider === 'groq' ||
+    provider === 'mistral' ||
+    provider === 'cohere'
   ) {
     return provider;
   }
@@ -327,7 +330,9 @@ export function buildModelMessages(
   attachments: AttachmentRef[] = []
 ): ModelMessage[] {
   const imageAttachments = modelDef.supportsVision
-    ? attachments.filter((att) => att.type.startsWith('image/') && att.dataUrl)
+    ? attachments.filter(
+        (att) => att.type.startsWith('image/') && (att.dataUrl || att.signedUrl)
+      )
     : [];
 
   if (imageAttachments.length === 0) {
@@ -353,7 +358,7 @@ export function buildModelMessages(
         { type: 'text', text: msg.content },
         ...imageAttachments.map((img) => ({
           type: 'image' as const,
-          image: img.dataUrl!,
+          image: img.dataUrl ?? new URL(img.signedUrl!),
         })),
       ],
     };
@@ -877,7 +882,10 @@ export async function streamWithFallback(options: {
   }
 
   if (!attemptedLiveProvider) {
-    if (options.demoPreviewMode === false) {
+    const disallowImplicitMock =
+      options.demoPreviewMode === false ||
+      (process.env.NODE_ENV === 'production' && options.demoPreviewMode !== true);
+    if (disallowImplicitMock) {
       throw new MissingApiKeyError(
         `No API key configured for ${primaryModel.name}. Add your BYOK key in Settings or toggle Demo Preview Mode.`
       );

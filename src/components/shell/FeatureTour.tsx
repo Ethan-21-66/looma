@@ -33,7 +33,7 @@ export const TOUR_SLIDES: TourSlide[] = [
     title: 'Multi-Model Routing & Smart Auto-Route',
     badge: '01 / 05 · ROUTING',
     description:
-      'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-6.2 Sol, OpenRouter, or custom endpoints mid-thread while preserving context.',
+      'Switch seamlessly between Auto-Route, Gemini 4 Hydrogen, Gemini 3.5 Flash, Groq GPT-OSS 120B, Cohere Command A, OpenRouter, or custom endpoints mid-thread while preserving context.',
   },
   {
     id: 'mode-toggle',

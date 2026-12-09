@@ -45,6 +45,7 @@ const RETIRED_MODEL_REMAPS: Record<string, string> = {
   'claude-3-5-haiku-latest': DEFAULT_ORCHESTRATOR_MODEL_ID,
   'gpt-4o': DEFAULT_MODEL_ID,
   'gpt-4o-mini': DEFAULT_ORCHESTRATOR_MODEL_ID,
+  'codestral-latest': 'openai/gpt-oss-120b',
   'deepseek/deepseek-r1': 'deepseek/deepseek-v4-pro',
 };
 
@@ -908,8 +909,8 @@ export function selectModelForIntent(params: {
         modelId: pickAvailable(
           [
             'openai/gpt-oss-120b',
-            'codestral-latest',
             'gemini-4-hydrogen',
+            'gemini-3.5-flash',
             'nvidia/nemotron-3-ultra-550b-a55b:free',
             'command-a-03-2025',
           ],

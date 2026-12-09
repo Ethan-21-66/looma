@@ -1,5 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import { createGoogle, type GoogleEmbeddingModelOptions } from '@ai-sdk/google';
+import { createOpenAI } from '@ai-sdk/openai';
 import { embedMany } from 'ai';
 import { extractText, getDocumentProxy } from 'unpdf';
 import {
@@ -283,35 +284,75 @@ export function createDeterministicEmbedding(
   return vec.map((v) => v / denom);
 }
 
+export type EmbeddingMode =
+  | 'semantic-gemini'
+  | 'semantic-openai'
+  | 'keyword-fallback';
+
+export async function embedTextsWithMeta(
+  texts: string[],
+  userId?: string | null,
+  taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' = 'RETRIEVAL_DOCUMENT'
+): Promise<{ embeddings: number[][]; mode: EmbeddingMode }> {
+  if (texts.length === 0) {
+    return { embeddings: [], mode: 'keyword-fallback' };
+  }
+
+  const [geminiKey, openaiKey] = await Promise.all([
+    resolveProviderApiKey('gemini', userId),
+    resolveProviderApiKey('openai', userId),
+  ]);
+
+  if (geminiKey) {
+    try {
+      const google = createGoogle({ apiKey: geminiKey.apiKey });
+      const { embeddings } = await embedMany({
+        model: google.embedding('gemini-embedding-001'),
+        values: texts,
+        providerOptions: {
+          google: {
+            outputDimensionality: EMBEDDING_DIMENSIONS,
+            taskType,
+          } satisfies GoogleEmbeddingModelOptions,
+        },
+      });
+      return { embeddings, mode: 'semantic-gemini' };
+    } catch (err) {
+      console.warn('Gemini embedding failed, checking OpenAI/fallback:', err);
+    }
+  }
+
+  if (openaiKey) {
+    try {
+      const openai = createOpenAI({ apiKey: openaiKey.apiKey });
+      const { embeddings } = await embedMany({
+        model: openai.embedding('text-embedding-3-small'),
+        values: texts,
+        providerOptions: {
+          openai: {
+            dimensions: EMBEDDING_DIMENSIONS,
+          },
+        },
+      });
+      return { embeddings, mode: 'semantic-openai' };
+    } catch (err) {
+      console.warn('OpenAI embedding failed, using deterministic fallback:', err);
+    }
+  }
+
+  return {
+    embeddings: texts.map((t) => createDeterministicEmbedding(t)),
+    mode: 'keyword-fallback',
+  };
+}
+
 export async function embedTexts(
   texts: string[],
   userId?: string | null,
   taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' = 'RETRIEVAL_DOCUMENT'
 ): Promise<number[][]> {
-  if (texts.length === 0) return [];
-
-  const resolvedKey = await resolveProviderApiKey('gemini', userId);
-  if (!resolvedKey) {
-    return texts.map((t) => createDeterministicEmbedding(t));
-  }
-
-  try {
-    const google = createGoogle({ apiKey: resolvedKey.apiKey });
-    const { embeddings } = await embedMany({
-      model: google.embedding('gemini-embedding-001'),
-      values: texts,
-      providerOptions: {
-        google: {
-          outputDimensionality: EMBEDDING_DIMENSIONS,
-          taskType,
-        } satisfies GoogleEmbeddingModelOptions,
-      },
-    });
-    return embeddings;
-  } catch (err) {
-    console.warn('Gemini embedding failed, using deterministic fallback:', err);
-    return texts.map((t) => createDeterministicEmbedding(t));
-  }
+  const { embeddings } = await embedTextsWithMeta(texts, userId, taskType);
+  return embeddings;
 }
 
 export function formatRagSystemContext(matches: DocumentChunkMatch[]): string {
@@ -328,6 +369,27 @@ export function formatRagSystemContext(matches: DocumentChunkMatch[]): string {
   ].join('\n\n');
 }
 
+function computeLexicalOverlap(query: string, content: string): number {
+  const queryTerms = new Set(
+    query
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 2)
+  );
+  if (queryTerms.size === 0) return 0;
+  const contentTerms = new Set(
+    content
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+  );
+  let hits = 0;
+  for (const term of queryTerms) {
+    if (contentTerms.has(term)) hits += 1;
+  }
+  return hits / queryTerms.size;
+}
+
 export async function retrieveThreadRagContext(params: {
   threadId: string;
   userId: string;
@@ -337,17 +399,37 @@ export async function retrieveThreadRagContext(params: {
   const trimmed = params.query.trim();
   if (!trimmed) return [];
 
-  const [queryEmbedding] = await embedTexts(
+  const desiredCount = params.matchCount ?? 5;
+  const { embeddings } = await embedTextsWithMeta(
     [trimmed],
     params.userId,
     'RETRIEVAL_QUERY'
   );
+  const queryEmbedding = embeddings[0];
   if (!queryEmbedding) return [];
 
-  return queryMatchingDocumentChunks({
+  const candidates = await queryMatchingDocumentChunks({
     threadId: params.threadId,
     userId: params.userId,
     queryEmbedding,
-    matchCount: params.matchCount ?? 5,
+    matchCount: Math.min(20, desiredCount * 2),
   });
+
+  if (candidates.length <= 1) {
+    return candidates;
+  }
+
+  // Hybrid vector + lexical reranking so exact identifiers/filenames surface cleanly
+  return [...candidates]
+    .map((chunk) => {
+      const lexical = computeLexicalOverlap(
+        trimmed,
+        `${chunk.file_name} ${chunk.content}`
+      );
+      const hybridScore = chunk.similarity * 0.8 + lexical * 0.2;
+      return { chunk, hybridScore };
+    })
+    .sort((a, b) => b.hybridScore - a.hybridScore)
+    .slice(0, desiredCount)
+    .map((item) => item.chunk);
 }

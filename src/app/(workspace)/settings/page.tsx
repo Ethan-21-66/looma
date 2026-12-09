@@ -44,6 +44,7 @@ import { PromptPresetsManager } from '@/components/settings/PromptPresetsManager
 import { UsageDashboardTab } from '@/components/settings/UsageDashboardTab';
 import {
   isClerkSessionSignedIn,
+  subscribeClerkSessionChange,
   syncThemePreference,
   useWorkspaceStore,
 } from '@/stores/useWorkspaceStore';
@@ -125,6 +126,27 @@ const PROVIDERS: Array<{
     placeholder: 'sk-or-...',
     guide: 'Get one unified key for DeepSeek, Llama, Qwen, Mistral & more',
     keyUrl: 'https://openrouter.ai/keys',
+  },
+  {
+    id: 'groq',
+    label: 'Groq (LPU Inference)',
+    placeholder: 'gsk_...',
+    guide: 'Get an ultra-fast Groq API key for GPT-OSS 120B, Qwen 3.8 & ALLaM',
+    keyUrl: 'https://console.groq.com/keys',
+  },
+  {
+    id: 'cohere',
+    label: 'Cohere (Command A)',
+    placeholder: 'co-...',
+    guide: 'Create a Cohere API key for Command A, Vision & Reasoning models',
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral AI',
+    placeholder: 'mis-...',
+    guide: 'Generate a Mistral API key for custom or Mistral endpoints',
+    keyUrl: 'https://console.mistral.ai/api-keys',
   },
   {
     id: 'kling',
@@ -276,7 +298,8 @@ function SettingsContent() {
       })
       .catch(() => {});
 
-    if (isClerkSessionSignedIn()) {
+    const loadSignedInKeys = () => {
+      if (!isClerkSessionSignedIn()) return;
       fetch('/api/keys')
         .then((res) =>
           res.ok ? (res.json() as Promise<{ keys?: KeySummary[] }>) : { keys: [] }
@@ -293,10 +316,18 @@ function SettingsContent() {
 
       void refreshModelsAndProviders();
       void fetchLiveModels();
-    }
+    };
+
+    loadSignedInKeys();
+    const unsubAuth = subscribeClerkSessionChange((signedIn) => {
+      if (signedIn && active) {
+        loadSignedInKeys();
+      }
+    });
 
     return () => {
       active = false;
+      unsubAuth();
     };
   }, [fetchLiveModels, refreshModelsAndProviders]);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dices,
   Loader2,
@@ -112,77 +112,98 @@ function MediaGeneratorFormInner({
   const [showAdvanced, setShowAdvanced] = useState(Boolean(initialDraft));
   const [submitting, setSubmitting] = useState(false);
 
-  const pollUntilComplete = async (jobId: string, expectedType: MediaType) => {
-    for (let attempt = 0; attempt < 15; attempt += 1) {
-      const storeTask = useWorkspaceStore
-        .getState()
-        .studioItems.find((i) => i.taskId === jobId);
-      if (
-        storeTask?.status === 'cancelled' ||
-        storeTask?.status === 'succeed' ||
-        storeTask?.status === 'failed'
-      ) {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 650));
-      const res = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`);
-      if (!res.ok) break;
-      const data = (await res.json()) as {
-        job?: {
-          id: string;
-          mode: 't2i' | 'i2v' | 'i2i';
-          prompt: string;
-          status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-          progress: number;
-          result_url: string | null;
-          error_message: string | null;
-          created_at: string;
-          settings: Record<string, unknown> | null;
+  const activePollIdsRef = useRef<Set<string>>(new Set());
+
+  const pollUntilComplete = useCallback(async (jobId: string, expectedType: MediaType) => {
+    if (activePollIdsRef.current.has(jobId)) return;
+    activePollIdsRef.current.add(jobId);
+    try {
+      // Exponential backoff up to ~4 minutes for real Kling video renders
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const storeTask = useWorkspaceStore
+          .getState()
+          .studioItems.find((i) => i.taskId === jobId);
+        if (
+          storeTask?.status === 'cancelled' ||
+          storeTask?.status === 'succeed' ||
+          storeTask?.status === 'failed'
+        ) {
+          break;
+        }
+        const delayMs = Math.min(5000, Math.round(700 * Math.pow(1.25, Math.min(attempt, 10))));
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const res = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`);
+        if (!res.ok) break;
+        const data = (await res.json()) as {
+          job?: {
+            id: string;
+            mode: 't2i' | 'i2v' | 'i2i';
+            prompt: string;
+            status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+            progress: number;
+            result_url: string | null;
+            error_message: string | null;
+            created_at: string;
+            settings: Record<string, unknown> | null;
+          };
+          task?: MediaGenerationTask;
         };
-        task?: MediaGenerationTask;
-      };
-      if (!data.job) break;
-      const cfg = (data.job.settings ?? {}) as Record<string, unknown>;
-      const mappedStatus =
-        data.job.status === 'done'
-          ? 'succeed'
-          : data.job.status === 'running'
-            ? 'processing'
-            : data.job.status === 'queued'
-              ? 'submitted'
-              : data.job.status;
-      upsertStudioItem({
-        ...(data.task ?? {}),
-        taskId: data.job.id,
-        mediaType:
-          cfg.mediaType === 'video' || data.job.mode === 'i2v'
-            ? 'video'
-            : expectedType,
-        prompt: data.job.prompt,
-        aspectRatio:
-          typeof cfg.aspectRatio === 'string' ? cfg.aspectRatio : '16:9',
-        status: mappedStatus,
-        progress: data.job.progress,
-        etaSeconds: typeof cfg.etaSeconds === 'number' ? cfg.etaSeconds : 0,
-        mediaUrl: data.job.result_url ?? data.task?.mediaUrl,
-        mediaUrls: Array.isArray(cfg.mediaUrls)
-          ? (cfg.mediaUrls as string[])
-          : data.job.result_url
-            ? [data.job.result_url]
-            : data.task?.mediaUrls,
-        source: cfg.source === 'live' ? 'live' : 'mock',
-        createdAt: data.job.created_at,
-        error: data.job.error_message ?? undefined,
-      });
-      if (
-        mappedStatus === 'succeed' ||
-        mappedStatus === 'failed' ||
-        mappedStatus === 'cancelled'
-      ) {
-        break;
+        if (!data.job) break;
+        const cfg = (data.job.settings ?? {}) as Record<string, unknown>;
+        const mappedStatus =
+          data.job.status === 'done'
+            ? 'succeed'
+            : data.job.status === 'running'
+              ? 'processing'
+              : data.job.status === 'queued'
+                ? 'submitted'
+                : data.job.status;
+        upsertStudioItem({
+          ...(data.task ?? {}),
+          taskId: data.job.id,
+          mediaType:
+            cfg.mediaType === 'video' || data.job.mode === 'i2v'
+              ? 'video'
+              : expectedType,
+          prompt: data.job.prompt,
+          aspectRatio:
+            typeof cfg.aspectRatio === 'string' ? cfg.aspectRatio : '16:9',
+          status: mappedStatus,
+          progress: data.job.progress,
+          etaSeconds: typeof cfg.etaSeconds === 'number' ? cfg.etaSeconds : 0,
+          mediaUrl: data.job.result_url ?? data.task?.mediaUrl,
+          mediaUrls: Array.isArray(cfg.mediaUrls)
+            ? (cfg.mediaUrls as string[])
+            : data.job.result_url
+              ? [data.job.result_url]
+              : data.task?.mediaUrls,
+          source: cfg.source === 'live' ? 'live' : 'mock',
+          createdAt: data.job.created_at,
+          error: data.job.error_message ?? undefined,
+        });
+        if (
+          mappedStatus === 'succeed' ||
+          mappedStatus === 'failed' ||
+          mappedStatus === 'cancelled'
+        ) {
+          break;
+        }
       }
+    } finally {
+      activePollIdsRef.current.delete(jobId);
     }
-  };
+  }, [upsertStudioItem]);
+
+  useEffect(() => {
+    const pending = useWorkspaceStore
+      .getState()
+      .studioItems.filter(
+        (item) => item.status === 'submitted' || item.status === 'processing'
+      );
+    for (const item of pending) {
+      void pollUntilComplete(item.taskId, item.mediaType);
+    }
+  }, [pollUntilComplete]);
 
   const launchGeneration = async (payload: {
     prompt: string;

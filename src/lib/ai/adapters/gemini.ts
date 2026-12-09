@@ -142,7 +142,7 @@ export const geminiAdapter: ProviderAdapter = {
         ok: true,
         status: 'valid',
         latencyMs: Date.now() - startedAt,
-        message: 'Gemini 3.8 Flash responded cleanly.',
+        message: 'Gemini 3.5 Flash responded cleanly.',
       };
     } catch (err) {
       const normalized = normalizeProviderError(err, { provider: 'gemini' });
