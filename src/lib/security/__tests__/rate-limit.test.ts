@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireStreamSlot,
+  acquireThreadTurnLock,
   buildRateLimitKey,
   checkRateLimit,
   checkRateLimitAsync,
@@ -10,6 +11,7 @@ import {
   MAX_CONCURRENT_STREAMS,
   recordTokenUsage,
   releaseStreamSlot,
+  releaseThreadTurnLock,
   resetRateLimiterForTests,
 } from '../rate-limit';
 
@@ -70,34 +72,58 @@ describe('Per-user sliding-window rate limiter', () => {
     expect(result.retryAfterSeconds).toBeGreaterThan(0);
   });
 
-  it('uses in-memory fallback when Upstash env vars are absent and uses Upstash Redis pipeline when configured', async () => {
+  it('uses in-memory fallback when Upstash env vars are absent and uses atomic Upstash Lua EVAL when configured', async () => {
     expect(getRateLimitBackend()).toBe('memory');
 
     vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://example-redis.upstash.io');
     vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'upstash-test-token');
     expect(getRateLimitBackend()).toBe('upstash-redis');
 
-    const mockFetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify([
-          { result: 0 }, // zremrangebyscore
-          { result: 1 }, // zcard before add -> under limit (1 < 5)
-          { result: 1 }, // zadd
-          { result: 1 }, // pexpire
-        ]),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ result: [1, 0, 1, 0, 0] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
       )
-    );
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ result: [0, 1, 5, 0, 17_000] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
     vi.stubGlobal('fetch', mockFetch);
 
-    const res = await checkRateLimitAsync('user-redis:chat', {
+    const allowed = await checkRateLimitAsync('user-redis:chat', {
       maxRequestsPerWindow: 5,
       windowMs: 60_000,
     });
-    expect(res.allowed).toBe(true);
-    expect(res.backend).toBe('upstash-redis');
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(String(mockFetch.mock.calls[0]?.[0])).toContain('/pipeline');
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.remainingRequests).toBe(3);
+    expect(allowed.backend).toBe('upstash-redis');
+    const firstBody = JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body));
+    expect(firstBody[0]).toBe('EVAL');
+
+    const blocked = await checkRateLimitAsync('user-redis:chat', {
+      maxRequestsPerWindow: 5,
+      windowMs: 60_000,
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.reason).toBe('request_limit_exceeded');
+    expect(blocked.retryAfterSeconds).toBe(17);
+  });
+
+  it('enforces distributed thread turn locks with clean release', async () => {
+    const lock1 = await acquireThreadTurnLock('user_1:thread_1');
+    expect(lock1.acquired).toBe(true);
+    const lock2 = await acquireThreadTurnLock('user_1:thread_1');
+    expect(lock2.acquired).toBe(false);
+
+    await releaseThreadTurnLock('user_1:thread_1', lock1.lockToken);
+    const lock3 = await acquireThreadTurnLock('user_1:thread_1');
+    expect(lock3.acquired).toBe(true);
+    await releaseThreadTurnLock('user_1:thread_1', lock3.lockToken);
   });
 
   it('scopes rate limit keys by userId + IP + bucket and enforces max-2 concurrent streams', async () => {

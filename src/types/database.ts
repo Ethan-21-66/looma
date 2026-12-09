@@ -11,6 +11,9 @@ export type ApiKeyProvider =
   | 'openrouter'
   | 'openai'
   | 'anthropic'
+  | 'groq'
+  | 'mistral'
+  | 'cohere'
   | 'kling'
   | 'tavily';
 
@@ -234,6 +237,7 @@ export type StudioJobRow = {
   result_url: string | null;
   storage_path?: string | null;
   idempotency_key?: string | null;
+  external_task_id?: string | null;
   is_favorite?: boolean;
   error_message: string | null;
   cost_usd: number | null;
@@ -702,6 +706,7 @@ export type Database = {
           result_url?: string | null;
           storage_path?: string | null;
           idempotency_key?: string | null;
+          external_task_id?: string | null;
           is_favorite?: boolean;
           error_message?: string | null;
           cost_usd?: number | null;
@@ -720,6 +725,7 @@ export type Database = {
           result_url?: string | null;
           storage_path?: string | null;
           idempotency_key?: string | null;
+          external_task_id?: string | null;
           is_favorite?: boolean;
           error_message?: string | null;
           cost_usd?: number | null;
@@ -826,6 +832,17 @@ export type Database = {
           p_thread_limit?: number;
         };
         Returns: Json;
+      };
+      get_user_monthly_and_daily_spend: {
+        Args: {
+          p_user_id: string;
+          p_month_start: string;
+          p_day_start: string;
+        };
+        Returns: Array<{
+          daily_spend_usd: number;
+          monthly_spend_usd: number;
+        }>;
       };
     };
     Enums: Record<string, never>;

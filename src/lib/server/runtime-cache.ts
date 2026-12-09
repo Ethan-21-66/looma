@@ -50,6 +50,15 @@ export function buildByokCacheKey(
   return `${userId}:${provider}:${keyVersion}:${updatedAt}`;
 }
 
+export function buildCustomKeyCacheKey(
+  userId: string,
+  providerId: string,
+  keyVersion = 1,
+  updatedAt = ''
+): string {
+  return `${userId}:${providerId}:${keyVersion}:${updatedAt}`;
+}
+
 export const bootstrapCache = new TtlLruCache<WorkspaceItem[]>({
   maxEntries: 500,
   ttlMs: RUNTIME_CACHE_TTL_MS,
@@ -108,6 +117,7 @@ export function invalidateCustomProviderCaches(
   customProvidersCache.delete(userId);
   liveModelsCache.deleteByPrefix(`${userId}:`);
   if (providerId) {
+    customKeyCache.deleteByPrefix(`${userId}:${providerId}:`);
     customKeyCache.delete(`${userId}:${providerId}`);
   } else {
     customKeyCache.deleteByPrefix(`${userId}:`);

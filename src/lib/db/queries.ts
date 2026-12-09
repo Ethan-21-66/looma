@@ -46,6 +46,7 @@ import { validateProviderBaseUrlStrict } from '@/lib/security/url-guard';
 import {
   bootstrapCache,
   buildByokCacheKey,
+  buildCustomKeyCacheKey,
   byokKeyCache,
   clearAllRuntimeCaches,
   customKeyCache,
@@ -108,6 +109,8 @@ const STUDIO_JOB_COLUMNS =
   'id, user_id, provider, mode, prompt, settings, status, progress, result_url, error_message, cost_usd, created_at, updated_at';
 const STUDIO_JOB_COLUMNS_V2 =
   'id, user_id, provider, mode, prompt, settings, status, progress, result_url, storage_path, idempotency_key, is_favorite, error_message, cost_usd, created_at, updated_at';
+const STUDIO_JOB_COLUMNS_V3 =
+  'id, user_id, provider, mode, prompt, settings, status, progress, result_url, storage_path, idempotency_key, external_task_id, is_favorite, error_message, cost_usd, created_at, updated_at';
 const PROMPT_PRESET_COLUMNS =
   'id, user_id, slash_command, title, prompt_template, preferred_model, mode, variables, sort_order, created_at';
 
@@ -1010,6 +1013,103 @@ export async function uploadFileToWorkspaceStorage(params: {
   }
 
   return { storagePath, mode: 'live' };
+}
+
+export async function createSignedWorkspaceUploadUrl(params: {
+  userId: string;
+  threadId: string;
+  fileName: string;
+}): Promise<{
+  storagePath: string;
+  signedUrl: string | null;
+  token: string | null;
+  mode: 'live' | 'mocked';
+}> {
+  const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const safeThreadSeg = params.threadId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeUserSeg = params.userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const storagePath = `${safeUserSeg}/${safeThreadSeg}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode()) {
+    return {
+      storagePath,
+      signedUrl: null,
+      token: null,
+      mode: 'mocked',
+    };
+  }
+
+  const { data, error } = await admin.storage
+    .from('workspace-uploads')
+    .createSignedUploadUrl(storagePath);
+
+  if (error || !data?.signedUrl) {
+    throw new Error(
+      `Failed to create signed upload URL: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return {
+    storagePath,
+    signedUrl: data.signedUrl,
+    token: data.token ?? null,
+    mode: 'live',
+  };
+}
+
+export async function downloadWorkspaceStorageFileBytes(params: {
+  userId: string;
+  storagePath: string;
+  maxBytes?: number;
+}): Promise<Uint8Array> {
+  const safeUserSeg = params.userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const trimmedPath = params.storagePath.replace(/^\/+/, '');
+  if (!trimmedPath.startsWith(`${safeUserSeg}/`) || trimmedPath.includes('..')) {
+    throw new Error('Forbidden storage path.');
+  }
+
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode()) {
+    const mock = mockStorageFiles.get(trimmedPath);
+    if (!mock) {
+      throw new Error('Uploaded file not found in storage.');
+    }
+    return mock.bytes;
+  }
+
+  const { data, error } = await admin.storage
+    .from('workspace-uploads')
+    .download(trimmedPath);
+  if (error || !data) {
+    throw new Error(
+      `Failed to download uploaded file: ${error?.message ?? 'not found'}`
+    );
+  }
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  if (params.maxBytes && bytes.byteLength > params.maxBytes) {
+    throw new Error('Uploaded file exceeds maximum allowed size.');
+  }
+  return bytes;
+}
+
+export async function createSignedWorkspaceDownloadUrl(
+  storagePath: string,
+  expiresInSeconds = 3600
+): Promise<string | null> {
+  const admin = createAdminSupabaseClient();
+  if (!admin || isSupabaseMockMode() || !storagePath.trim()) {
+    return null;
+  }
+  try {
+    const { data, error } = await admin.storage
+      .from('workspace-uploads')
+      .createSignedUrl(storagePath, expiresInSeconds);
+    if (error) return null;
+    return data?.signedUrl ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function saveDocumentChunks(params: {
@@ -2406,7 +2506,6 @@ export async function getDecryptedCustomProviderKey(
   userId: string,
   providerId: string
 ): Promise<string | null> {
-  const cacheKey = `${userId}:${providerId}`;
   const admin = createAdminSupabaseClient();
 
   if (!admin || isSupabaseMockMode()) {
@@ -2431,6 +2530,39 @@ export async function getDecryptedCustomProviderKey(
     }
   }
 
+  const primary = await admin
+    .from('custom_providers')
+    .select('encrypted_key, iv, auth_tag, key_version, updated_at')
+    .eq('id', providerId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  let rowData = primary.data as {
+    encrypted_key: string | null;
+    iv: string | null;
+    auth_tag: string | null;
+    key_version?: number;
+    updated_at?: string;
+  } | null;
+
+  if (primary.error) {
+    const legacy = await admin
+      .from('custom_providers')
+      .select('encrypted_key, iv, auth_tag')
+      .eq('id', providerId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (legacy.error) return null;
+    rowData = legacy.data;
+  }
+
+  const cacheKey = buildCustomKeyCacheKey(
+    userId,
+    providerId,
+    rowData?.key_version ?? 1,
+    rowData?.updated_at ?? ''
+  );
+
   const cached = customKeyCache.get(cacheKey);
   if (cached !== undefined) {
     if (cached === null) return null;
@@ -2441,26 +2573,17 @@ export async function getDecryptedCustomProviderKey(
     }
   }
 
-  const { data, error } = await admin
-    .from('custom_providers')
-    .select('encrypted_key, iv, auth_tag')
-    .eq('id', providerId)
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (error) {
-    return null;
-  }
-
-  if (!data?.encrypted_key || !data.iv || !data.auth_tag) {
+  if (!rowData?.encrypted_key || !rowData.iv || !rowData.auth_tag) {
     customKeyCache.set(cacheKey, null);
     return null;
   }
 
   const entry = {
-    encryptedKey: data.encrypted_key,
-    iv: data.iv,
-    authTag: data.auth_tag,
+    encryptedKey: rowData.encrypted_key,
+    iv: rowData.iv,
+    authTag: rowData.auth_tag,
+    keyVersion: rowData.key_version,
+    updatedAt: rowData.updated_at,
   };
   try {
     const decrypted = decryptApiKey(entry);
@@ -3041,12 +3164,23 @@ export async function createStudioJob(params: {
   resultUrl?: string | null;
   storagePath?: string | null;
   idempotencyKey?: string | null;
+  externalTaskId?: string | null;
   isFavorite?: boolean;
   errorMessage?: string | null;
   costUsd?: number | null;
 }): Promise<StudioJobRow> {
   const now = new Date().toISOString();
   const id = params.id ?? crypto.randomUUID();
+  const settingsObj =
+    params.settings && typeof params.settings === 'object' && !Array.isArray(params.settings)
+      ? (params.settings as Record<string, unknown>)
+      : null;
+  const resolvedExternalTaskId =
+    params.externalTaskId ??
+    (typeof settingsObj?.externalTaskId === 'string'
+      ? settingsObj.externalTaskId
+      : null);
+
   const row: StudioJobRow = {
     id,
     user_id: params.userId,
@@ -3059,6 +3193,7 @@ export async function createStudioJob(params: {
     result_url: params.resultUrl ?? null,
     storage_path: params.storagePath ?? null,
     idempotency_key: params.idempotencyKey ?? null,
+    external_task_id: resolvedExternalTaskId,
     is_favorite: Boolean(params.isFavorite),
     error_message: params.errorMessage ?? null,
     cost_usd: params.costUsd ?? null,
@@ -3086,17 +3221,18 @@ export async function createStudioJob(params: {
       result_url: row.result_url,
       storage_path: row.storage_path,
       idempotency_key: row.idempotency_key,
+      external_task_id: row.external_task_id,
       is_favorite: row.is_favorite,
       error_message: row.error_message,
       cost_usd: row.cost_usd,
     })
-    .select(STUDIO_JOB_COLUMNS_V2)
+    .select(STUDIO_JOB_COLUMNS_V3)
     .single();
   let data: StudioJobRow | null = (primary.data as StudioJobRow | null) ?? null;
   let error = primary.error;
 
   if (error) {
-    // Graceful pre-0011 fallback
+    // Graceful pre-0014 / pre-0011 fallback
     const legacy = await admin
       .from('studio_jobs')
       .insert({
@@ -3173,7 +3309,11 @@ export async function findStudioJobByExternalTaskId(
         job.settings && typeof job.settings === 'object'
           ? (job.settings as Record<string, unknown>)
           : null;
-      if (job.id === safeId || settings?.externalTaskId === safeId) {
+      if (
+        job.id === safeId ||
+        job.external_task_id === safeId ||
+        settings?.externalTaskId === safeId
+      ) {
         return job;
       }
     }
@@ -3181,9 +3321,30 @@ export async function findStudioJobByExternalTaskId(
   }
 
   try {
+    // O(1) indexed lookup via external_task_id (migration 0014)
+    const direct = await admin
+      .from('studio_jobs')
+      .select(STUDIO_JOB_COLUMNS_V3)
+      .eq('external_task_id', safeId)
+      .limit(1)
+      .maybeSingle();
+    if (!direct.error && direct.data) {
+      return direct.data;
+    }
+
+    if (UUID_REGEX.test(safeId)) {
+      const byId = await admin
+        .from('studio_jobs')
+        .select(STUDIO_JOB_COLUMNS_V2)
+        .eq('id', safeId)
+        .maybeSingle();
+      if (!byId.error && byId.data) return byId.data;
+    }
+
+    // Fallback for pre-0014 rows where externalTaskId lived only inside JSONB settings
     const { data: recent } = await admin
       .from('studio_jobs')
-      .select(STUDIO_JOB_COLUMNS)
+      .select(STUDIO_JOB_COLUMNS_V2)
       .order('created_at', { ascending: false })
       .limit(100);
     for (const row of recent ?? []) {
@@ -3201,6 +3362,26 @@ export async function findStudioJobByExternalTaskId(
   }
 }
 
+async function refreshStudioJobSignedUrl(
+  admin: NonNullable<ReturnType<typeof createAdminSupabaseClient>>,
+  job: StudioJobRow
+): Promise<StudioJobRow> {
+  if (!job.storage_path || job.status !== 'done') {
+    return job;
+  }
+  try {
+    const { data } = await admin.storage
+      .from('workspace-uploads')
+      .createSignedUrl(job.storage_path, 60 * 60 * 24 * 7);
+    if (data?.signedUrl) {
+      return { ...job, result_url: data.signedUrl };
+    }
+  } catch {
+    // Keep stored result_url if signing fails transiently
+  }
+  return job;
+}
+
 export async function getStudioJobById(
   userId: string,
   jobId: string
@@ -3215,13 +3396,24 @@ export async function getStudioJobById(
     const job = mockStudioJobs.get(jobId);
     return job && job.user_id === userId ? job : null;
   }
-  const { data } = await admin
+  const primary = await admin
     .from('studio_jobs')
-    .select(STUDIO_JOB_COLUMNS)
+    .select(STUDIO_JOB_COLUMNS_V3)
     .eq('id', jobId)
     .eq('user_id', userId)
     .maybeSingle();
-  return data ?? null;
+  const data = primary.error
+    ? (
+        await admin
+          .from('studio_jobs')
+          .select(STUDIO_JOB_COLUMNS)
+          .eq('id', jobId)
+          .eq('user_id', userId)
+          .maybeSingle()
+      ).data
+    : primary.data;
+  if (!data) return null;
+  return refreshStudioJobSignedUrl(admin, data);
 }
 
 export async function listStudioJobs(
@@ -3236,13 +3428,23 @@ export async function listStudioJobs(
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .slice(0, safeLimit);
   }
-  const { data } = await admin
+  const primary = await admin
     .from('studio_jobs')
-    .select(STUDIO_JOB_COLUMNS)
+    .select(STUDIO_JOB_COLUMNS_V3)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(safeLimit);
-  return data ?? [];
+  const rows = primary.error
+    ? (
+        await admin
+          .from('studio_jobs')
+          .select(STUDIO_JOB_COLUMNS)
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(safeLimit)
+      ).data ?? []
+    : primary.data ?? [];
+  return Promise.all(rows.map((row) => refreshStudioJobSignedUrl(admin, row)));
 }
 
 export async function updateStudioJob(params: {
@@ -3768,6 +3970,7 @@ export async function checkUserBudgetLimit(
 
   const nowIso = new Date().toISOString();
   const todayKey = nowIso.slice(0, 10);
+  const dayStartIso = `${todayKey}T00:00:00.000Z`;
   const monthPrefix = nowIso.slice(0, 7);
   const monthStartIso = `${monthPrefix}-01T00:00:00.000Z`;
 
@@ -3800,40 +4003,52 @@ export async function checkUserBudgetLimit(
     }
   } else {
     try {
-      const [ledgerRes, msgRes] = await Promise.all([
-        admin
-          .from('usage_ledger')
-          .select('cost_usd, created_at')
-          .eq('user_id', userId)
-          .gte('created_at', monthStartIso)
-          .limit(1000),
-        admin
-          .from('messages')
-          .select('cost_usd, token_usage, created_at')
-          .eq('user_id', userId)
-          .eq('role', 'assistant')
-          .gte('created_at', monthStartIso)
-          .limit(1000),
-      ]);
+      const rpcRes = await admin.rpc('get_user_monthly_and_daily_spend', {
+        p_user_id: userId,
+        p_month_start: monthStartIso,
+        p_day_start: dayStartIso,
+      });
+      const rpcRow = Array.isArray(rpcRes.data) ? rpcRes.data[0] : null;
+      if (!rpcRes.error && rpcRow) {
+        ledgerDaily = Math.max(0, Number(rpcRow.daily_spend_usd ?? 0) || 0);
+        ledgerMonthly = Math.max(0, Number(rpcRow.monthly_spend_usd ?? 0) || 0);
+      } else {
+        // Fallback if migration 0014 RPC is not yet deployed
+        const [ledgerRes, msgRes] = await Promise.all([
+          admin
+            .from('usage_ledger')
+            .select('cost_usd, created_at')
+            .eq('user_id', userId)
+            .gte('created_at', monthStartIso)
+            .limit(1000),
+          admin
+            .from('messages')
+            .select('cost_usd, token_usage, created_at')
+            .eq('user_id', userId)
+            .eq('role', 'assistant')
+            .gte('created_at', monthStartIso)
+            .limit(1000),
+        ]);
 
-      for (const row of ledgerRes.data ?? []) {
-        const cost = Math.max(0, Number(row.cost_usd ?? 0) || 0);
-        const day = row.created_at.slice(0, 10);
-        if (day === todayKey) ledgerDaily += cost;
-        if (day.slice(0, 7) === monthPrefix) ledgerMonthly += cost;
-      }
-      for (const row of msgRes.data ?? []) {
-        const usage =
-          row.token_usage && typeof row.token_usage === 'object'
-            ? (row.token_usage as { estimatedCostUsd?: number })
-            : null;
-        const cost = Math.max(
-          0,
-          Number(row.cost_usd ?? usage?.estimatedCostUsd ?? 0) || 0
-        );
-        const day = row.created_at.slice(0, 10);
-        if (day === todayKey) msgDaily += cost;
-        if (day.slice(0, 7) === monthPrefix) msgMonthly += cost;
+        for (const row of ledgerRes.data ?? []) {
+          const cost = Math.max(0, Number(row.cost_usd ?? 0) || 0);
+          const day = row.created_at.slice(0, 10);
+          if (day === todayKey) ledgerDaily += cost;
+          if (day.slice(0, 7) === monthPrefix) ledgerMonthly += cost;
+        }
+        for (const row of msgRes.data ?? []) {
+          const usage =
+            row.token_usage && typeof row.token_usage === 'object'
+              ? (row.token_usage as { estimatedCostUsd?: number })
+              : null;
+          const cost = Math.max(
+            0,
+            Number(row.cost_usd ?? usage?.estimatedCostUsd ?? 0) || 0
+          );
+          const day = row.created_at.slice(0, 10);
+          if (day === todayKey) msgDaily += cost;
+          if (day.slice(0, 7) === monthPrefix) msgMonthly += cost;
+        }
       }
     } catch {
       // Fail open on transient DB lookup failure so legitimate requests are not blocked by telemetry outage
@@ -3915,8 +4130,48 @@ export async function deleteAllUserWorkspaceData(userId: string): Promise<void> 
       }
     }
     invalidateUserBootstrapCache(userId);
+    invalidateProfilePrefsCache(userId);
+    invalidateUserApiKeyCache(userId);
+    invalidateCustomProviderCaches(userId);
+    const safeUserSeg = userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    for (const path of mockStorageFiles.keys()) {
+      if (path.startsWith(`${safeUserSeg}/`)) {
+        mockStorageFiles.delete(path);
+      }
+    }
     return;
   }
+
+  const safeUserSeg = userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const purgeUserStorage = async () => {
+    try {
+      const { data: topEntries } = await admin.storage
+        .from('workspace-uploads')
+        .list(safeUserSeg, { limit: 100 });
+      if (!topEntries || topEntries.length === 0) return;
+      const pathsToRemove: string[] = [];
+      for (const entry of topEntries) {
+        if (!entry.id) {
+          // Folder (threadId or studio/)
+          const { data: children } = await admin.storage
+            .from('workspace-uploads')
+            .list(`${safeUserSeg}/${entry.name}`, { limit: 200 });
+          for (const child of children ?? []) {
+            if (child.name) {
+              pathsToRemove.push(`${safeUserSeg}/${entry.name}/${child.name}`);
+            }
+          }
+        } else if (entry.name) {
+          pathsToRemove.push(`${safeUserSeg}/${entry.name}`);
+        }
+      }
+      if (pathsToRemove.length > 0) {
+        await admin.storage.from('workspace-uploads').remove(pathsToRemove);
+      }
+    } catch {
+      // Best-effort storage purge
+    }
+  };
 
   await Promise.all([
     admin.from('messages').delete().eq('user_id', userId),
@@ -3928,6 +4183,7 @@ export async function deleteAllUserWorkspaceData(userId: string): Promise<void> 
     admin.from('routing_logs').delete().eq('user_id', userId),
     admin.from('usage_ledger').delete().eq('user_id', userId),
     admin.from('prompt_presets').delete().eq('user_id', userId),
+    purgeUserStorage(),
   ]);
   await Promise.all([
     admin.from('threads').delete().eq('user_id', userId),
@@ -3935,6 +4191,9 @@ export async function deleteAllUserWorkspaceData(userId: string): Promise<void> 
   ]);
 
   invalidateUserBootstrapCache(userId);
+  invalidateProfilePrefsCache(userId);
+  invalidateUserApiKeyCache(userId);
+  invalidateCustomProviderCaches(userId);
 }
 
 function hydrateUnifiedArtifact(

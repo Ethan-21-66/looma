@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/studio/reaper",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}
