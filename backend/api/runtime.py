@@ -6,25 +6,39 @@ import os
 
 DEV_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1")
 DEV_PORTS: tuple[int, ...] = (3000, 5173, 8501, 8000)
+VERCEL_FRONTEND_ORIGINS: tuple[str, ...] = ("https://looma-ashy.vercel.app",)
 
 
 def default_dev_origins() -> list[str]:
-    return [f"http://{host}:{port}" for port in DEV_PORTS for host in DEV_HOSTS]
+    return [
+        *(f"http://{host}:{port}" for port in DEV_PORTS for host in DEV_HOSTS),
+        *VERCEL_FRONTEND_ORIGINS,
+    ]
 
 
-DEFAULT_DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+DEFAULT_DEV_ORIGIN_REGEX = (
+    r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+    r"|^https://looma(-[a-z0-9-]+)?\.vercel\.app$"
+)
+
+
+def default_db_path() -> str:
+    """Use writable /tmp on Vercel serverless when CONTINUUM_DB_PATH is unset."""
+    if os.getenv("VERCEL") == "1":
+        return "/tmp/workspace_ledger.sqlite3"
+    return "workspace_ledger.sqlite3"
 
 
 @dataclass
 class ApiSettings:
-    db_path: str = "workspace_ledger.sqlite3"
+    db_path: str = field(default_factory=default_db_path)
     cors_origins: list[str] = field(default_factory=default_dev_origins)
     cors_origin_regex: str | None = DEFAULT_DEV_ORIGIN_REGEX
 
 
 def load_api_settings() -> ApiSettings:
     """Load API server settings from environment variables with local-dev defaults."""
-    db_path = os.getenv("CONTINUUM_DB_PATH", "workspace_ledger.sqlite3")
+    db_path = os.getenv("CONTINUUM_DB_PATH") or default_db_path()
     raw_origins = os.getenv("CONTINUUM_CORS_ORIGINS", "").strip()
     if raw_origins:
         origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
