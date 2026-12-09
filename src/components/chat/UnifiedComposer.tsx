@@ -742,14 +742,103 @@ function UnifiedComposerImpl({
 
     if (pending.length === 0) return alreadyUploaded;
 
-    const formData = new FormData();
-    formData.append('threadId', targetThreadId);
-    for (const item of pending) {
-      formData.append('files', item.file);
-    }
+    const totalPendingBytes = pending.reduce((sum, item) => sum + item.file.size, 0);
+    const DIRECT_UPLOAD_THRESHOLD_BYTES = 3.8 * 1024 * 1024;
 
     setIsUploading(true);
     try {
+      if (totalPendingBytes > DIRECT_UPLOAD_THRESHOLD_BYTES) {
+        const signRes = await fetch('/api/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'sign',
+            threadId: targetThreadId,
+            files: pending.map((item) => ({
+              name: item.file.name,
+              type: item.file.type || 'application/octet-stream',
+              size: item.file.size,
+            })),
+          }),
+        });
+        const signData = (await signRes.json()) as {
+          ok?: boolean;
+          mode?: 'live' | 'mocked';
+          error?: string;
+          message?: string;
+          targets?: Array<{
+            name: string;
+            type: string;
+            size: number;
+            storagePath: string;
+            signedUrl: string | null;
+          }>;
+        };
+
+        if (!signRes.ok || !signData.targets) {
+          throw new Error(
+            signData.message || signData.error || 'Failed to prepare upload'
+          );
+        }
+
+        if (
+          signData.mode === 'live' &&
+          signData.targets.every((t) => Boolean(t.signedUrl))
+        ) {
+          await Promise.all(
+            pending.map(async (item, idx) => {
+              const target = signData.targets![idx];
+              const putRes = await fetch(target.signedUrl!, {
+                method: 'PUT',
+                headers: {
+                  'Content-Type':
+                    item.file.type || target.type || 'application/octet-stream',
+                },
+                body: item.file,
+              });
+              if (!putRes.ok) {
+                throw new Error(
+                  `Direct storage upload failed for ${item.file.name} (${putRes.status})`
+                );
+              }
+            })
+          );
+
+          const indexRes = await fetch('/api/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'index',
+              threadId: targetThreadId,
+              files: pending.map((item, idx) => ({
+                name: item.file.name,
+                type: item.file.type || 'application/octet-stream',
+                size: item.file.size,
+                storagePath: signData.targets![idx].storagePath,
+              })),
+            }),
+          });
+          const indexData = (await indexRes.json()) as {
+            ok?: boolean;
+            error?: string;
+            message?: string;
+            attachments?: AttachmentRef[];
+          };
+          if (!indexRes.ok || !indexData.attachments) {
+            throw new Error(
+              indexData.message || indexData.error || 'Failed to index uploaded files'
+            );
+          }
+          return [...alreadyUploaded, ...indexData.attachments];
+        }
+      }
+
+      const formData = new FormData();
+      formData.append('threadId', targetThreadId);
+      for (const item of pending) {
+        formData.append('files', item.file);
+      }
+
       const res = await fetch('/api/upload', {
         method: 'POST',
         body: formData,
@@ -757,11 +846,12 @@ function UnifiedComposerImpl({
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        message?: string;
         attachments?: AttachmentRef[];
       };
 
       if (!res.ok || !data.attachments) {
-        throw new Error(data.error || 'Upload failed');
+        throw new Error(data.message || data.error || 'Upload failed');
       }
 
       return [...alreadyUploaded, ...data.attachments];
@@ -887,6 +977,7 @@ function UnifiedComposerImpl({
     const trimmed = value.trim();
     if (!trimmed && queuedItems.length === 0) return;
 
+    const draftSnapshot = value;
     const itemsSnapshot = queuedItems;
     cancelPendingDraftSync();
     writeStoredDraft(threadKey, '');
@@ -896,24 +987,29 @@ function UnifiedComposerImpl({
     setPreEnhanceDraft(null);
     setPendingEnhancement(null);
     setHistoryCursor(-1);
-    for (const item of itemsSnapshot) {
-      if (item.previewUrl && typeof URL.revokeObjectURL === 'function') {
-        try {
-          URL.revokeObjectURL(item.previewUrl);
-        } catch {
-          // ignore
-        }
-      }
-    }
     setQueuedItems([]);
 
+    const revokeItemPreviews = () => {
+      for (const item of itemsSnapshot) {
+        if (item.previewUrl && typeof URL.revokeObjectURL === 'function') {
+          try {
+            URL.revokeObjectURL(item.previewUrl);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
     if (trimmed.startsWith('/image')) {
+      revokeItemPreviews();
       setMode('studio');
       router.push('/studio');
       return;
     }
 
     if (onSendMessage) {
+      revokeItemPreviews();
       onSendMessage({
         content: trimmed,
         files: itemsSnapshot.map((i) => i.file),
@@ -969,7 +1065,11 @@ function UnifiedComposerImpl({
           resolvedThreadId,
           itemsSnapshot
         );
+        revokeItemPreviews();
       } catch (err) {
+        // Restore unsent draft & attached files so upload errors never lose user work
+        commitDraftImmediately(draftSnapshot);
+        setQueuedItems(itemsSnapshot);
         toast.error(
           err instanceof Error ? err.message : 'File upload failed'
         );

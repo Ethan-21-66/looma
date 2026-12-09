@@ -17,7 +17,7 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
+    await page.goto('/workspace');
 
     // Wait for first-visit FeatureTour dialog (mounts after 300ms + dynamic import) and dismiss it cleanly
     const tourDialog = page.locator('[aria-labelledby="feature-tour-title"]');
@@ -172,7 +172,7 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
 
     // 1024px desktop boundary
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/');
+    await page.goto('/workspace');
     await expect(page.getByRole('main')).toBeVisible();
 
     const unsupportedVoiceBtn = page.getByRole('button', {
@@ -191,7 +191,7 @@ test.describe('Looma End-to-End Verification, A11y & Responsive Layout', () => {
 
     // 390px mobile viewport: bottom nav + full-screen bottom Canvas sheet
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/');
+    await page.goto('/workspace');
 
     const mobileNav = page.getByRole('navigation', {
       name: /Mobile workspace bar/i,

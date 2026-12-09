@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Loader2, Sparkles, Wand2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Loader2, Save, Sparkles, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ChatSSEEvent, UnifiedArtifact } from '@/types/ai';
+
+const EDITOR_COMMIT_DEBOUNCE_MS = 1500;
 
 export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
   const {
@@ -22,12 +24,60 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
   const [instruction, setInstruction] = useState('');
   const [refining, setRefining] = useState(false);
 
+  const serverContent = artifact.content ?? '';
+  const artifactRevisionKey = `${artifact.id}:${artifact.currentVersion}:${artifact.selectedVersion ?? artifact.currentVersion}`;
+  const [draftState, setDraftState] = useState<{
+    key: string;
+    text: string;
+  }>(() => ({ key: artifactRevisionKey, text: serverContent }));
+
+  const draftText =
+    draftState.key === artifactRevisionKey ? draftState.text : serverContent;
+  const isDirty = draftText !== serverContent;
+  const commitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (commitTimerRef.current !== null) {
+        window.clearTimeout(commitTimerRef.current);
+      }
+    };
+  }, [artifactRevisionKey]);
+
   if (artifact.artifactType === 'image' || artifact.artifactType === 'video') {
     return null;
   }
 
-  const content = artifact.content ?? '';
+  const content = serverContent;
   const activeSelection = selectedText || canvasSelectedSnippet || '';
+
+  const commitDraftSnapshot = (nextText: string, note = 'Manual inline edit') => {
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+    if (nextText === (artifact.content ?? '')) return;
+    appendArtifactVersion(artifact.id, {
+      content: nextText,
+      promptNote: note,
+    });
+  };
+
+  const handleEditorChange = (nextValue: string) => {
+    setDraftState({ key: artifactRevisionKey, text: nextValue });
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+    }
+    commitTimerRef.current = window.setTimeout(() => {
+      commitTimerRef.current = null;
+      if (nextValue !== (artifact.content ?? '')) {
+        appendArtifactVersion(artifact.id, {
+          content: nextValue,
+          promptNote: 'Manual inline edit',
+        });
+      }
+    }, EDITOR_COMMIT_DEBOUNCE_MS);
+  };
 
   const handleSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const target = e.currentTarget;
@@ -117,35 +167,45 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
 
   return (
     <div className="space-y-2.5 rounded-xl border border-border bg-background/60 p-3">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex items-center justify-between gap-2 text-xs">
         <span className="flex items-center gap-1.5 font-medium">
           <Wand2 className="size-3.5 text-primary" />
           Ask AI to edit selection
         </span>
-        {activeSelection && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedText('');
-              setCanvasSelectedSnippet(null);
-            }}
-            title="Clear selection"
-            className="max-w-[180px] truncate font-mono text-[10px] text-primary hover:underline"
-          >
-            Selected: “{activeSelection}” ×
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {isDirty && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => commitDraftSnapshot(draftText)}
+              className="h-6 gap-1 px-2 font-mono text-[10px] text-[var(--accent-text)]"
+            >
+              <Save className="size-3" />
+              Save snapshot
+            </Button>
+          )}
+          {activeSelection && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedText('');
+                setCanvasSelectedSnippet(null);
+              }}
+              title="Clear selection"
+              className="max-w-[180px] truncate font-mono text-[10px] text-primary hover:underline"
+            >
+              Selected: “{activeSelection}” ×
+            </button>
+          )}
+        </div>
       </div>
 
       <Textarea
-        value={content}
+        value={draftText}
         onSelect={handleSelect}
-        onChange={(e) =>
-          appendArtifactVersion(artifact.id, {
-            content: e.target.value,
-            promptNote: 'Manual inline edit',
-          })
-        }
+        onChange={(e) => handleEditorChange(e.target.value)}
+        onBlur={() => commitDraftSnapshot(draftText)}
         rows={4}
         aria-label="Artifact source editor"
         className="font-mono text-xs"

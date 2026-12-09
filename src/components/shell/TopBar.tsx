@@ -152,6 +152,7 @@ function TopBarImpl() {
     toggleCanvas,
     setCommandPaletteOpen,
     setShortcutsModalOpen,
+    isTourOpen,
   } = useWorkspaceStore(
     useShallow((s) => ({
       activeModel: s.activeModel,
@@ -181,13 +182,31 @@ function TopBarImpl() {
       toggleCanvas: s.toggleCanvas,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
       setShortcutsModalOpen: s.setShortcutsModalOpen,
+      isTourOpen: s.isTourOpen,
     }))
   );
 
-  const [shareEnabled, setShareEnabled] = useState(false);
-  const [shareIncludeAttachments, setShareIncludeAttachments] = useState(false);
-  const [shareUrl, setShareUrl] = useState('');
+  const [shareState, setShareState] = useState<{
+    threadId: string | null;
+    enabled: boolean;
+    includeAttachments: boolean;
+    url: string;
+  }>({
+    threadId: null,
+    enabled: false,
+    includeAttachments: false,
+    url: '',
+  });
   const [updatingShare, setUpdatingShare] = useState(false);
+
+  const shareEnabled =
+    shareState.threadId === activeThreadId ? shareState.enabled : false;
+  const shareIncludeAttachments =
+    shareState.threadId === activeThreadId
+      ? shareState.includeAttachments
+      : false;
+  const shareUrl =
+    shareState.threadId === activeThreadId ? shareState.url : '';
 
   const handleToggleShare = async (nextEnabled: boolean, includeAtt: boolean) => {
     if (!activeThreadId) return;
@@ -204,14 +223,16 @@ function TopBarImpl() {
       });
       if (!res.ok) throw new Error('Share link unavailable for unsaved thread');
       const data = (await res.json()) as { shareToken?: string | null };
-      setShareEnabled(nextEnabled);
-      setShareIncludeAttachments(includeAtt);
-      if (nextEnabled && data.shareToken && typeof window !== 'undefined') {
-        const url = `${window.location.origin}/share?token=${encodeURIComponent(data.shareToken)}`;
-        setShareUrl(url);
-      } else {
-        setShareUrl('');
-      }
+      const nextUrl =
+        nextEnabled && data.shareToken && typeof window !== 'undefined'
+          ? `${window.location.origin}/share?token=${encodeURIComponent(data.shareToken)}`
+          : '';
+      setShareState({
+        threadId: activeThreadId,
+        enabled: nextEnabled,
+        includeAttachments: includeAtt,
+        url: nextUrl,
+      });
     } catch {
       toast.info('Send a message first to generate a persisted Share Thread Link.');
     } finally {
@@ -536,7 +557,14 @@ function TopBarImpl() {
                     checked={shareIncludeAttachments}
                     onChange={(e) => {
                       const next = e.target.checked;
-                      setShareIncludeAttachments(next);
+                      setShareState((prev) => ({
+                        threadId: activeThreadId ?? null,
+                        enabled:
+                          prev.threadId === activeThreadId ? prev.enabled : false,
+                        includeAttachments: next,
+                        url:
+                          prev.threadId === activeThreadId ? prev.url : '',
+                      }));
                       if (shareEnabled) {
                         void handleToggleShare(true, next);
                       }
@@ -599,8 +627,8 @@ function TopBarImpl() {
           </TooltipContent>
         </Tooltip>
 
-        {/* Interactive Session Telemetry Pill — hidden until actual usage */}
-        {hasVisibleUsage && (
+        {/* Interactive Session Telemetry Pill — hidden until actual usage (or while FeatureTour highlights it) */}
+        {(hasVisibleUsage || isTourOpen) && (
         <Popover>
           <PopoverTrigger
             render={

@@ -99,8 +99,29 @@ export function isClerkSessionSignedIn(): boolean {
   return clerkSessionSignedIn;
 }
 
+const clerkSessionListeners = new Set<(signedIn: boolean) => void>();
+
 export function setClerkSessionSignedIn(signedIn: boolean): void {
+  const changed = clerkSessionSignedIn !== signedIn;
   clerkSessionSignedIn = signedIn;
+  if (changed) {
+    for (const listener of clerkSessionListeners) {
+      try {
+        listener(signedIn);
+      } catch {
+        // Ignore listener errors
+      }
+    }
+  }
+}
+
+export function subscribeClerkSessionChange(
+  listener: (signedIn: boolean) => void
+): () => void {
+  clerkSessionListeners.add(listener);
+  return () => {
+    clerkSessionListeners.delete(listener);
+  };
 }
 
 function persistProfilePrefsToServer(patch: {
@@ -152,6 +173,26 @@ export function createSafeLocalStorage(
     }
   };
 
+  let pendingTimer: number | null = null;
+  let pendingWrite: { name: string; value: string } | null = null;
+  let flushRegistered = false;
+
+  const flushPendingWrite = () => {
+    if (pendingTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    if (!pendingWrite) return;
+    const { name, value } = pendingWrite;
+    pendingWrite = null;
+    try {
+      const target = resolveStorage();
+      target?.setItem(name, value);
+    } catch {
+      // Swallow QuotaExceededError / SecurityError so store mutations stay responsive in memory
+    }
+  };
+
   return {
     getItem: (name) => {
       try {
@@ -167,15 +208,30 @@ export function createSafeLocalStorage(
     },
     setItem: (name, value) => {
       memoryFallback.set(name, value);
-      try {
-        const target = resolveStorage();
-        target?.setItem(name, value);
-      } catch {
-        // Swallow QuotaExceededError / SecurityError so store mutations stay responsive in memory
+      if (backing !== undefined || typeof window === 'undefined') {
+        try {
+          const target = resolveStorage();
+          target?.setItem(name, value);
+        } catch {
+          // Swallow QuotaExceededError / SecurityError so store mutations stay responsive in memory
+        }
+        return;
       }
+      pendingWrite = { name, value };
+      if (!flushRegistered) {
+        flushRegistered = true;
+        window.addEventListener('pagehide', flushPendingWrite);
+      }
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer);
+      }
+      pendingTimer = window.setTimeout(flushPendingWrite, 320);
     },
     removeItem: (name) => {
       memoryFallback.delete(name);
+      if (pendingWrite?.name === name) {
+        pendingWrite = null;
+      }
       try {
         const target = resolveStorage();
         target?.removeItem(name);
@@ -1683,7 +1739,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   map.set(local.id, local);
                 }
                 for (const remote of tData.threads!) {
-                  if (!map.has(remote.id)) {
+                  const existing = map.get(remote.id);
+                  if (!existing) {
                     map.set(remote.id, {
                       id: remote.id,
                       workspaceId:
@@ -1691,6 +1748,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                       title: remote.title,
                       activeModel: remote.active_model,
                       mode: remote.mode,
+                      isPinned: remote.is_pinned,
+                      updatedAt: remote.updated_at,
+                    });
+                  } else if (
+                    remote.updated_at >= existing.updatedAt ||
+                    existing.title === 'New Conversation'
+                  ) {
+                    map.set(remote.id, {
+                      ...existing,
+                      workspaceId:
+                        remote.workspace_id ?? existing.workspaceId,
+                      title: remote.title || existing.title,
+                      activeModel: remote.active_model || existing.activeModel,
+                      mode: remote.mode || existing.mode,
                       isPinned: remote.is_pinned,
                       updatedAt: remote.updated_at,
                     });
@@ -3248,32 +3319,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               if (
                 isFirstTurn &&
                 accumulatedText.trim().length > 0 &&
-                typeof fetch === 'function'
+                !get().privacyMode &&
+                typeof fetch === 'function' &&
+                typeof window !== 'undefined'
               ) {
-                void fetch('/api/title', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    threadId: resolvedThreadId,
-                    userMessage: trimmed,
-                    assistantMessage: accumulatedText.slice(0, 600),
-                    orchestratorModelId: get().orchestratorModel,
-                    fallbackModelId: resolvedModelId,
-                  }),
-                })
-                  .then((res) => (res?.ok ? res.json() : null))
-                  .then((data: { title?: string } | null) => {
-                    const nextTitle = data?.title?.trim();
-                    if (!nextTitle) return;
-                    set((prev) => ({
-                      threads: prev.threads.map((t) =>
-                        t.id === resolvedThreadId
-                          ? { ...t, title: nextTitle }
-                          : t
-                      ),
-                    }));
-                  })
-                  .catch(() => {});
+                // Server /api/chat schedules auto-titling inside after(); sync updated title without a duplicate LLM call
+                window.setTimeout(() => {
+                  void fetch('/api/threads?limit=25')
+                    .then((res) => (res?.ok ? res.json() : null))
+                    .then(
+                      (
+                        data: {
+                          threads?: Array<{ id: string; title: string }>;
+                        } | null
+                      ) => {
+                        const match = data?.threads?.find(
+                          (t) => t.id === resolvedThreadId
+                        );
+                        if (!match?.title?.trim()) return;
+                        set((prev) => ({
+                          threads: prev.threads.map((t) =>
+                            t.id === resolvedThreadId
+                              ? { ...t, title: match.title }
+                              : t
+                          ),
+                        }));
+                      }
+                    )
+                    .catch(() => {});
+                }, 1400);
               }
             }
           };
@@ -3636,10 +3710,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else if (event.type === 'column-meta') {
               const targetId = columnMessageIds.get(event.modelId);
               if (!targetId) return;
+              const resolvedModelId = event.resolvedModelId ?? event.modelId;
               const fallbackInfo = event.fallbackUsed
                 ? {
                     requestedModelId: event.requestedModelId,
-                    resolvedModelId: event.modelId,
+                    resolvedModelId,
                     reason: event.fallbackReason ?? 'Fallback used',
                   }
                 : null;
@@ -3650,7 +3725,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                     prev.messagesByThread[resolvedThreadId] ?? []
                   ).map((m) =>
                     m.id === targetId
-                      ? { ...m, fallbackInfo, citations: sharedCitations }
+                      ? {
+                          ...m,
+                          modelId: resolvedModelId,
+                          fallbackInfo,
+                          citations: sharedCitations,
+                        }
                       : m
                   ),
                 },
@@ -3703,7 +3783,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else if (event.type === 'column-done') {
               compareCoalescer.flush();
               const targetId = columnMessageIds.get(event.modelId);
-              if (targetId && typeof event.latencyMs === 'number') {
+              const resolvedModelId = event.resolvedModelId ?? event.modelId;
+              if (targetId) {
                 set((prev) => ({
                   messagesByThread: {
                     ...prev.messagesByThread,
@@ -3711,7 +3792,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                       prev.messagesByThread[resolvedThreadId] ?? []
                     ).map((m) =>
                       m.id === targetId
-                        ? { ...m, compareLatencyMs: event.latencyMs }
+                        ? {
+                            ...m,
+                            modelId: resolvedModelId,
+                            ...(typeof event.latencyMs === 'number'
+                              ? { compareLatencyMs: event.latencyMs }
+                              : {}),
+                          }
                         : m
                     ),
                   },
@@ -3918,6 +4005,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
           const reader = response.body.getReader();
           const parser = createSseEventParser<CompareSSEEvent>();
+          const retryCoalescer = createStreamCoalescer((batchedByTargetId) => {
+            const chunk = batchedByTargetId[columnMsg.id];
+            if (!chunk) return;
+            set((prev) => ({
+              messagesByThread: {
+                ...prev.messagesByThread,
+                [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                  m.id === columnMsg.id
+                    ? { ...m, content: m.content + chunk }
+                    : m
+                ),
+              },
+            }));
+          });
           while (true) {
             const { done, value } = await reader.read();
             const events = done
@@ -3926,18 +4027,32 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 ? parser.push(value)
                 : [];
             for (const ev of events) {
-              if (ev.type === 'column-delta' && ev.modelId === modelId) {
+              if (ev.type === 'column-meta' && ev.modelId === modelId) {
+                const resolvedId = ev.resolvedModelId ?? ev.modelId;
                 set((prev) => ({
                   messagesByThread: {
                     ...prev.messagesByThread,
                     [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
                       m.id === columnMsg.id
-                        ? { ...m, content: m.content + ev.text }
+                        ? {
+                            ...m,
+                            modelId: resolvedId,
+                            fallbackInfo: ev.fallbackUsed
+                              ? {
+                                  requestedModelId: ev.requestedModelId,
+                                  resolvedModelId: resolvedId,
+                                  reason: ev.fallbackReason ?? 'Fallback used',
+                                }
+                              : null,
+                          }
                         : m
                     ),
                   },
                 }));
+              } else if (ev.type === 'column-delta' && ev.modelId === modelId) {
+                retryCoalescer.push(columnMsg.id, ev.text);
               } else if (ev.type === 'column-usage' && ev.modelId === modelId) {
+                retryCoalescer.flush();
                 set((prev) => ({
                   messagesByThread: {
                     ...prev.messagesByThread,
@@ -3947,17 +4062,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   },
                 }));
               } else if (ev.type === 'column-done' && ev.modelId === modelId) {
+                retryCoalescer.flush();
+                const resolvedId = ev.resolvedModelId ?? ev.modelId;
                 set((prev) => ({
                   messagesByThread: {
                     ...prev.messagesByThread,
                     [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
                       m.id === columnMsg.id
-                        ? { ...m, compareLatencyMs: ev.latencyMs }
+                        ? {
+                            ...m,
+                            modelId: resolvedId,
+                            compareLatencyMs: ev.latencyMs,
+                          }
                         : m
                     ),
                   },
                 }));
               } else if (ev.type === 'column-error' && ev.modelId === modelId) {
+                retryCoalescer.flush();
                 set((prev) => ({
                   messagesByThread: {
                     ...prev.messagesByThread,
@@ -3970,7 +4092,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 }));
               }
             }
-            if (done) break;
+            if (done) {
+              retryCoalescer.flush();
+              break;
+            }
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Retry failed';
@@ -4048,6 +4173,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               threadId,
               compareGroupId,
               synthesize: true,
+              stream: true,
               synthesizerModelId: get().orchestratorModel,
               orchestratorModelId: get().orchestratorModel,
               columnResponses: columns.map((c) => ({
@@ -4061,57 +4187,147 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             throw new Error(`Synthesis failed (${res.status})`);
           }
 
-          const data = (await res.json()) as {
-            message?: {
-              id: string;
-              modelId: string;
-              content: string;
-              isSynthesized: boolean;
-              tokenUsage?: {
-                promptTokens: number;
-                completionTokens: number;
-                estimatedCostUsd: number;
+          const contentType = res.headers.get('content-type') ?? '';
+          if (contentType.includes('text/event-stream') && res.body) {
+            const reader = res.body.getReader();
+            const parser = createSseEventParser<CompareSSEEvent>();
+            let synthMessageId: string | null = null;
+            const synthCoalescer = createStreamCoalescer((batched) => {
+              if (!synthMessageId) return;
+              const chunk = batched[synthMessageId];
+              if (!chunk) return;
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [threadId]: (prev.messagesByThread[threadId] ?? []).map((m) =>
+                    m.id === synthMessageId
+                      ? { ...m, content: m.content + chunk }
+                      : m
+                  ),
+                },
+              }));
+            });
+
+            while (true) {
+              const { done, value } = await reader.read();
+              const events = done
+                ? parser.flush()
+                : value
+                  ? parser.push(value)
+                  : [];
+              for (const ev of events) {
+                if (ev.type === 'synthesize-meta') {
+                  synthMessageId = ev.messageId;
+                  const placeholder: UnifiedMessage = {
+                    id: ev.messageId,
+                    threadId,
+                    role: 'assistant',
+                    content: '',
+                    modelId: ev.modelId,
+                    compareGroupId,
+                    isSynthesized: true,
+                    attachments: [],
+                    citations: columns[0]?.citations ?? [],
+                    tokenUsage: null,
+                    createdAt: new Date().toISOString(),
+                  };
+                  set((prev) => ({
+                    messagesByThread: {
+                      ...prev.messagesByThread,
+                      [threadId]: [
+                        ...(prev.messagesByThread[threadId] ?? []),
+                        placeholder,
+                      ],
+                    },
+                  }));
+                } else if (ev.type === 'synthesize-delta' && synthMessageId) {
+                  synthCoalescer.push(synthMessageId, ev.text);
+                } else if (ev.type === 'synthesize-done') {
+                  synthCoalescer.flush();
+                  const u = ev.tokenUsage;
+                  get().addSessionUsage(
+                    u.promptTokens + u.completionTokens,
+                    u.estimatedCostUsd,
+                    {
+                      modelId: ev.modelId,
+                      inputTokens: u.promptTokens,
+                      outputTokens: u.completionTokens,
+                    }
+                  );
+                  set((prev) => ({
+                    messagesByThread: {
+                      ...prev.messagesByThread,
+                      [threadId]: (prev.messagesByThread[threadId] ?? []).map(
+                        (m) =>
+                          m.id === ev.messageId
+                            ? { ...m, tokenUsage: u, modelId: ev.modelId }
+                            : m
+                      ),
+                    },
+                  }));
+                } else if (ev.type === 'synthesize-error') {
+                  synthCoalescer.flush();
+                  throw new Error(ev.message);
+                }
+              }
+              if (done) {
+                synthCoalescer.flush();
+                break;
+              }
+            }
+          } else {
+            const data = (await res.json()) as {
+              message?: {
+                id: string;
+                modelId: string;
+                content: string;
+                isSynthesized: boolean;
+                tokenUsage?: {
+                  promptTokens: number;
+                  completionTokens: number;
+                  estimatedCostUsd: number;
+                };
               };
             };
-          };
 
-          if (data.message) {
-            const synthMessage: UnifiedMessage = {
-              id: data.message.id,
-              threadId,
-              role: 'assistant',
-              content: data.message.content,
-              modelId: data.message.modelId,
-              compareGroupId,
-              isSynthesized: true,
-              attachments: [],
-              citations: columns[0]?.citations ?? [],
-              tokenUsage: data.message.tokenUsage ?? null,
-              createdAt: new Date().toISOString(),
-            };
+            if (data.message) {
+              const synthMessage: UnifiedMessage = {
+                id: data.message.id,
+                threadId,
+                role: 'assistant',
+                content: data.message.content,
+                modelId: data.message.modelId,
+                compareGroupId,
+                isSynthesized: true,
+                attachments: [],
+                citations: columns[0]?.citations ?? [],
+                tokenUsage: data.message.tokenUsage ?? null,
+                createdAt: new Date().toISOString(),
+              };
 
-            if (data.message.tokenUsage) {
-              const u = data.message.tokenUsage;
-              get().addSessionUsage(
-                u.promptTokens + u.completionTokens,
-                u.estimatedCostUsd,
-                {
-                  modelId: data.message.modelId,
-                  inputTokens: u.promptTokens,
-                  outputTokens: u.completionTokens,
-                }
-              );
+              if (data.message.tokenUsage) {
+                const u = data.message.tokenUsage;
+                get().addSessionUsage(
+                  u.promptTokens + u.completionTokens,
+                  u.estimatedCostUsd,
+                  {
+                    modelId: data.message.modelId,
+                    inputTokens: u.promptTokens,
+                    outputTokens: u.completionTokens,
+                  }
+                );
+              }
+
+              set((prev) => ({
+                messagesByThread: {
+                  ...prev.messagesByThread,
+                  [threadId]: [
+                    ...(prev.messagesByThread[threadId] ?? []),
+                    synthMessage,
+                  ],
+                },
+              }));
             }
-
-            set((prev) => ({
-              messagesByThread: {
-                ...prev.messagesByThread,
-                [threadId]: [
-                  ...(prev.messagesByThread[threadId] ?? []),
-                  synthMessage,
-                ],
-              },
-            }));
           }
         } catch (err) {
           set({

@@ -722,6 +722,7 @@ function MessageCardImpl({
             >
               <MarkdownRenderer
                 content={visibleContent}
+                isStreaming={isStreaming}
                 onOpenInCanvas={({ title, artifactType, language, content }) =>
                   openOrCreateArtifact({
                     threadId: message.threadId,

@@ -29,7 +29,7 @@ const DynamicMermaidBlock = dynamic(
 );
 
 type ParsedBlock =
-  | { type: 'code'; language: string; content: string }
+  | { type: 'code'; language: string; content: string; closed: boolean }
   | { type: 'math'; content: string }
   | { type: 'hr' }
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
@@ -181,11 +181,13 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
         codeLines.push(lines[i]);
         i += 1;
       }
-      if (i < lines.length) i += 1;
+      const closed = i < lines.length;
+      if (closed) i += 1;
       blocks.push({
         type: 'code',
         language: lang,
         content: codeLines.join('\n'),
+        closed,
       });
       continue;
     }
@@ -313,11 +315,189 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
   return blocks;
 }
 
+const MarkdownBlockItem = memo(function MarkdownBlockItem({
+  block,
+  isBlockStreaming,
+  onOpenInCanvas,
+}: {
+  block: ParsedBlock;
+  isBlockStreaming: boolean;
+  onOpenInCanvas?: (params: {
+    title: string;
+    artifactType: ArtifactType;
+    language: string;
+    content: string;
+  }) => void;
+}) {
+  if (block.type === 'code') {
+    // While streaming an unclosed fence, render lightweight monospace to avoid repeated Shiki/Mermaid runs per token
+    if (isBlockStreaming && !block.closed) {
+      return (
+        <div className="my-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
+          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]">
+            <span>{block.language || 'code'} · streaming</span>
+          </div>
+          <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-[var(--text-primary)]">
+            <code>{block.content}</code>
+          </pre>
+        </div>
+      );
+    }
+
+    if (block.language.toLowerCase() === 'mermaid') {
+      return (
+        <LocalErrorBoundary
+          label="Mermaid diagram render failed"
+          rawText={block.content}
+        >
+          <DynamicMermaidBlock
+            content={block.content}
+            onOpenInCanvas={onOpenInCanvas}
+          />
+        </LocalErrorBoundary>
+      );
+    }
+    return (
+      <DynamicCodeBlockCard
+        language={block.language}
+        content={block.content}
+        onOpenInCanvas={onOpenInCanvas}
+      />
+    );
+  }
+
+  if (block.type === 'math') {
+    const html = renderKatexHtml(block.content, true);
+    return html ? (
+      <div
+        className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-4 py-2 text-center"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    ) : (
+      <pre className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 font-mono text-xs">
+        <code>{block.content}</code>
+      </pre>
+    );
+  }
+
+  if (block.type === 'heading') {
+    if (block.level === 1) {
+      return (
+        <h1 className="pt-1 text-base font-bold tracking-tight">
+          {renderInlineFormatting(block.text)}
+        </h1>
+      );
+    }
+    if (block.level === 2) {
+      return (
+        <h2 className="pt-1 text-sm font-semibold">
+          {renderInlineFormatting(block.text)}
+        </h2>
+      );
+    }
+    return (
+      <h3 className="font-mono text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+        {renderInlineFormatting(block.text)}
+      </h3>
+    );
+  }
+
+  if (block.type === 'blockquote') {
+    return (
+      <blockquote className="border-l-2 border-[var(--accent-primary)]/60 pl-3 text-xs italic text-[var(--text-secondary)]">
+        {renderInlineFormatting(block.text)}
+      </blockquote>
+    );
+  }
+
+  if (block.type === 'hr') {
+    return <hr className="my-2 border-[var(--border-hairline)]" />;
+  }
+
+  if (block.type === 'tasklist') {
+    return (
+      <ul className="space-y-1 pl-1">
+        {block.items.map((item, itemIdx) => (
+          <li key={itemIdx} className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={item.checked}
+              readOnly
+              aria-label={item.text}
+              className="mt-1 size-3.5 accent-[var(--accent-primary)]"
+            />
+            <span className={item.checked ? 'line-through opacity-70' : ''}>
+              {renderInlineFormatting(item.text)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  if (block.type === 'list') {
+    const Tag = block.ordered ? 'ol' : 'ul';
+    return (
+      <Tag
+        className={cn(
+          'space-y-1 pl-5',
+          block.ordered ? 'list-decimal' : 'list-disc'
+        )}
+      >
+        {block.items.map((item, itemIdx) => (
+          <li key={itemIdx}>{renderInlineFormatting(item)}</li>
+        ))}
+      </Tag>
+    );
+  }
+
+  if (block.type === 'table') {
+    return (
+      <div className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)]">
+        <table className="w-full border-collapse text-left text-xs">
+          <thead className="bg-[var(--bg-subtle)] font-semibold">
+            <tr>
+              {block.headers.map((header, hIdx) => (
+                <th
+                  key={hIdx}
+                  className="border-b border-[var(--border-hairline)] px-3 py-2"
+                >
+                  {renderInlineFormatting(header)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row, rIdx) => (
+              <tr
+                key={rIdx}
+                className="border-b border-[var(--border-hairline)] last:border-b-0"
+              >
+                {row.map((cell, cIdx) => (
+                  <td key={cIdx} className="px-3 py-2">
+                    {renderInlineFormatting(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <p className="whitespace-pre-wrap">{renderInlineFormatting(block.text)}</p>
+  );
+});
+
 function MarkdownRendererImpl({
   content,
+  isStreaming = false,
   onOpenInCanvas,
 }: {
   content: string;
+  isStreaming?: boolean;
   onOpenInCanvas?: (params: {
     title: string;
     artifactType: ArtifactType;
@@ -329,177 +509,14 @@ function MarkdownRendererImpl({
 
   return (
     <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
-      {blocks.map((block, idx) => {
-        if (block.type === 'code') {
-          if (block.language.toLowerCase() === 'mermaid') {
-            return (
-              <LocalErrorBoundary
-                key={idx}
-                label="Mermaid diagram render failed"
-                rawText={block.content}
-              >
-                <DynamicMermaidBlock
-                  content={block.content}
-                  onOpenInCanvas={onOpenInCanvas}
-                />
-              </LocalErrorBoundary>
-            );
-          }
-          return (
-            <DynamicCodeBlockCard
-              key={idx}
-              language={block.language}
-              content={block.content}
-              onOpenInCanvas={onOpenInCanvas}
-            />
-          );
-        }
-
-        if (block.type === 'math') {
-          const html = renderKatexHtml(block.content, true);
-          return html ? (
-            <div
-              key={idx}
-              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-4 py-2 text-center"
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
-          ) : (
-            <pre
-              key={idx}
-              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 font-mono text-xs"
-            >
-              <code>{block.content}</code>
-            </pre>
-          );
-        }
-
-        if (block.type === 'heading') {
-          if (block.level === 1) {
-            return (
-              <h1 key={idx} className="pt-1 text-base font-bold tracking-tight">
-                {renderInlineFormatting(block.text)}
-              </h1>
-            );
-          }
-          if (block.level === 2) {
-            return (
-              <h2 key={idx} className="pt-1 text-sm font-semibold">
-                {renderInlineFormatting(block.text)}
-              </h2>
-            );
-          }
-          return (
-            <h3
-              key={idx}
-              className="font-mono text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
-            >
-              {renderInlineFormatting(block.text)}
-            </h3>
-          );
-        }
-
-        if (block.type === 'blockquote') {
-          return (
-            <blockquote
-              key={idx}
-              className="border-l-2 border-[var(--accent-primary)]/60 pl-3 text-xs italic text-[var(--text-secondary)]"
-            >
-              {renderInlineFormatting(block.text)}
-            </blockquote>
-          );
-        }
-
-        if (block.type === 'hr') {
-          return (
-            <hr
-              key={idx}
-              className="my-2 border-[var(--border-hairline)]"
-            />
-          );
-        }
-
-        if (block.type === 'tasklist') {
-          return (
-            <ul key={idx} className="space-y-1 pl-1">
-              {block.items.map((item, itemIdx) => (
-                <li key={itemIdx} className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    readOnly
-                    aria-label={item.text}
-                    className="mt-1 size-3.5 accent-[var(--accent-primary)]"
-                  />
-                  <span className={item.checked ? 'line-through opacity-70' : ''}>
-                    {renderInlineFormatting(item.text)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          );
-        }
-
-        if (block.type === 'list') {
-          const Tag = block.ordered ? 'ol' : 'ul';
-          return (
-            <Tag
-              key={idx}
-              className={cn(
-                'space-y-1 pl-5',
-                block.ordered ? 'list-decimal' : 'list-disc'
-              )}
-            >
-              {block.items.map((item, itemIdx) => (
-                <li key={itemIdx}>{renderInlineFormatting(item)}</li>
-              ))}
-            </Tag>
-          );
-        }
-
-        if (block.type === 'table') {
-          return (
-            <div
-              key={idx}
-              className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)]"
-            >
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="bg-[var(--bg-subtle)] font-semibold">
-                  <tr>
-                    {block.headers.map((header, hIdx) => (
-                      <th
-                        key={hIdx}
-                        className="border-b border-[var(--border-hairline)] px-3 py-2"
-                      >
-                        {renderInlineFormatting(header)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row, rIdx) => (
-                    <tr
-                      key={rIdx}
-                      className="border-b border-[var(--border-hairline)] last:border-b-0"
-                    >
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="px-3 py-2">
-                          {renderInlineFormatting(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-
-        return (
-          <p key={idx} className="whitespace-pre-wrap">
-            {renderInlineFormatting(block.text)}
-          </p>
-        );
-      })}
+      {blocks.map((block, idx) => (
+        <MarkdownBlockItem
+          key={idx}
+          block={block}
+          isBlockStreaming={isStreaming && idx === blocks.length - 1}
+          onOpenInCanvas={onOpenInCanvas}
+        />
+      ))}
     </div>
   );
 }
