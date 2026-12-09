@@ -26,6 +26,7 @@ import { isSupabaseMockMode } from '@/lib/db/env';
 import {
   checkUserBudgetLimit,
   ensureThreadExists,
+  getThreadContextSnapshot,
   getUserProfilePreferences,
   saveArenaEval,
   saveThreadMessage,
@@ -49,6 +50,7 @@ export const maxDuration = 60;
 
 const COMPARE_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
 
 function formatCompareFrame(event: CompareSSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
@@ -135,15 +137,19 @@ export async function POST(req: Request) {
 
   const compareGroupId = body.compareGroupId ?? crypto.randomUUID();
   const resolvedThreadKey = body.threadId ?? crypto.randomUUID();
+  const isPrivacyMode = Boolean(profilePrefs.privacyMode);
 
   // Judge Mode: score competing responses against user criteria with reasoning
   if (body.judge) {
     const columns = body.columnResponses ?? [];
     if (columns.length < 2) {
-      return NextResponse.json(
-        { error: 'At least 2 column responses are required to judge.' },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'VALIDATION',
+        message: 'At least 2 column responses are required to judge.',
+        retryable: false,
+        status: 400,
+        requestId,
+      });
     }
 
     const criteria =
@@ -255,27 +261,33 @@ export async function POST(req: Request) {
     });
     const best = [...fallbackScores].sort((a, b) => b.score - a.score)[0];
 
-    return NextResponse.json({
-      ok: true,
-      compareGroupId,
-      judgeResult: {
-        winnerModelId: best?.modelId ?? columns[0].modelId,
-        summary: `Demo Preview rubric score (${best?.score ?? 8.0}/10) for ${criteria}.`,
-        criteria,
-        evaluatedBy: 'demo-preview-judge',
-        scores: fallbackScores,
-      },
-    });
+    return withRequestIdHeader(
+      NextResponse.json({
+        ok: true,
+        compareGroupId,
+        judgeResult: {
+          winnerModelId: best?.modelId ?? columns[0].modelId,
+          summary: `Demo Preview rubric score (${best?.score ?? 8.0}/10) for ${criteria}.`,
+          criteria,
+          evaluatedBy: 'demo-preview-judge',
+          scores: fallbackScores,
+        },
+      }),
+      requestId
+    );
   }
 
   // Synthesis Mode: merge parallel column answers into one canonical response
   if (body.synthesize) {
     const columns = body.columnResponses ?? [];
     if (columns.length < 2) {
-      return NextResponse.json(
-        { error: 'At least 2 column responses are required to synthesize.' },
-        { status: 400 }
-      );
+      return jsonErrorResponse({
+        code: 'VALIDATION',
+        message: 'At least 2 column responses are required to synthesize.',
+        retryable: false,
+        status: 400,
+        requestId,
+      });
     }
 
     const synthesisPrompt = [
@@ -296,83 +308,240 @@ export async function POST(req: Request) {
     const effectiveSynthesizerId =
       resolvedSynth?.modelDef.id ?? orchestratorTarget ?? DEFAULT_MODEL_ID;
 
-    const synthStartedAt = Date.now();
-    const [thread, streamResult] = await Promise.all([
-      ensureThreadExists({
-        threadId: resolvedThreadKey,
-        userId: effectiveUserId,
-        workspaceId: body.workspaceId ?? null,
-        activeModel: effectiveSynthesizerId,
-        mode: 'compare',
-      }),
-      streamWithFallback({
-        requestedModelId: effectiveSynthesizerId,
-        orchestratorModelId: body.orchestratorModelId,
-        userId: effectiveUserId,
-        systemPrompt:
-          'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',
-        messages: [{ role: 'user', content: synthesisPrompt }],
-        abortSignal: req.signal,
-      }),
-    ]);
+    if (body.stream) {
+      const encoder = new TextEncoder();
+      const synthStream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const emitSynth = (event: CompareSSEEvent) => {
+            if (req.signal.aborted) return;
+            try {
+              controller.enqueue(encoder.encode(formatCompareFrame(event)));
+            } catch {
+              // Stream already closed
+            }
+          };
+          const synthStartedAt = Date.now();
+          const synthMessageId = crypto.randomUUID();
+          let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+          try {
+            keepAliveTimer = setInterval(() => {
+              if (req.signal.aborted) return;
+              try {
+                controller.enqueue(encoder.encode(': ping\n\n'));
+              } catch {
+                // Stream closed
+              }
+            }, SSE_KEEPALIVE_INTERVAL_MS);
 
-    let mergedContent = '';
-    for await (const delta of streamResult.textStream) {
-      if (req.signal.aborted) break;
-      mergedContent += delta;
+            const [thread, streamResult] = await Promise.all([
+              isPrivacyMode
+                ? Promise.resolve({ id: resolvedThreadKey })
+                : ensureThreadExists({
+                    threadId: resolvedThreadKey,
+                    userId: effectiveUserId,
+                    workspaceId: body.workspaceId ?? null,
+                    activeModel: effectiveSynthesizerId,
+                    mode: 'compare',
+                  }),
+              streamWithFallback({
+                requestedModelId: effectiveSynthesizerId,
+                orchestratorModelId: body.orchestratorModelId,
+                userId: effectiveUserId,
+                systemPrompt:
+                  'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',
+                messages: [{ role: 'user', content: synthesisPrompt }],
+                abortSignal: req.signal,
+                demoPreviewMode: body.demoPreviewMode,
+              }),
+            ]);
+
+            emitSynth({
+              type: 'synthesize-meta',
+              threadId: thread.id,
+              compareGroupId,
+              modelId: streamResult.modelId,
+              messageId: synthMessageId,
+            });
+
+            let mergedContent = '';
+            for await (const delta of streamResult.textStream) {
+              if (req.signal.aborted) break;
+              mergedContent += delta;
+              emitSynth({ type: 'synthesize-delta', text: delta });
+            }
+
+            if (!req.signal.aborted) {
+              const usage = await streamResult.getUsage();
+              recordTokenUsage(
+                effectiveUserId,
+                usage.promptTokens + usage.completionTokens
+              );
+              if (!isPrivacyMode) {
+                await saveThreadMessage({
+                  id: synthMessageId,
+                  threadId: thread.id,
+                  userId: effectiveUserId,
+                  role: 'assistant',
+                  content: mergedContent,
+                  modelId: streamResult.modelId,
+                  compareGroupId,
+                  isSynthesized: true,
+                  tokenUsage: usage,
+                });
+              }
+              recordModelCallTrace({
+                userId: effectiveUserId,
+                threadId: thread.id,
+                policy: 'synthesize',
+                requestedModelId: effectiveSynthesizerId,
+                selectedModelId: streamResult.modelId,
+                provider: streamResult.provider,
+                reason: streamResult.fallbackReason ?? 'compare synthesis',
+                latencyMs: Date.now() - synthStartedAt,
+                inputTokens: usage.promptTokens,
+                outputTokens: usage.completionTokens,
+                cachedTokens: usage.cachedTokens,
+                reasoningTokens: usage.reasoningTokens,
+                estimatedCostUsd: usage.estimatedCostUsd,
+                fallbackUsed: streamResult.fallbackUsed,
+                requestId,
+                privacyMode: profilePrefs.privacyMode,
+                status: 'ok',
+              });
+              emitSynth({
+                type: 'synthesize-done',
+                threadId: thread.id,
+                compareGroupId,
+                messageId: synthMessageId,
+                modelId: streamResult.modelId,
+                tokenUsage: usage,
+              });
+            }
+          } catch (err) {
+            const normalized = normalizeProviderError(err, {
+              requestId,
+              fallbackCode: 'UPSTREAM_5XX',
+            });
+            emitSynth({
+              type: 'synthesize-error',
+              code: normalized.code,
+              message: normalized.message,
+            });
+          } finally {
+            if (keepAliveTimer) clearInterval(keepAliveTimer);
+            try {
+              controller.close();
+            } catch {
+              // Stream already closed
+            }
+          }
+        },
+      });
+
+      return new Response(synthStream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+          'x-request-id': requestId,
+        },
+      });
     }
-    const usage = await streamResult.getUsage();
-    recordTokenUsage(
-      effectiveUserId,
-      usage.promptTokens + usage.completionTokens
-    );
 
-    const saved = await saveThreadMessage({
-      threadId: thread.id,
-      userId: effectiveUserId,
-      role: 'assistant',
-      content: mergedContent,
-      modelId: streamResult.modelId,
-      compareGroupId,
-      isSynthesized: true,
-      tokenUsage: usage,
-    });
+    const synthStartedAt = Date.now();
+    try {
+      const [thread, streamResult] = await Promise.all([
+        isPrivacyMode
+          ? Promise.resolve({ id: resolvedThreadKey })
+          : ensureThreadExists({
+              threadId: resolvedThreadKey,
+              userId: effectiveUserId,
+              workspaceId: body.workspaceId ?? null,
+              activeModel: effectiveSynthesizerId,
+              mode: 'compare',
+            }),
+        streamWithFallback({
+          requestedModelId: effectiveSynthesizerId,
+          orchestratorModelId: body.orchestratorModelId,
+          userId: effectiveUserId,
+          systemPrompt:
+            'You are Looma Synthesis Engine. Produce a crisp, high-signal synthesis combining the strongest insights from each model.',
+          messages: [{ role: 'user', content: synthesisPrompt }],
+          abortSignal: req.signal,
+          demoPreviewMode: body.demoPreviewMode,
+        }),
+      ]);
 
-    recordModelCallTrace({
-      userId: effectiveUserId,
-      threadId: thread.id,
-      policy: 'synthesize',
-      requestedModelId: effectiveSynthesizerId,
-      selectedModelId: streamResult.modelId,
-      provider: streamResult.provider,
-      reason: streamResult.fallbackReason ?? 'compare synthesis',
-      latencyMs: Date.now() - synthStartedAt,
-      inputTokens: usage.promptTokens,
-      outputTokens: usage.completionTokens,
-      cachedTokens: usage.cachedTokens,
-      reasoningTokens: usage.reasoningTokens,
-      estimatedCostUsd: usage.estimatedCostUsd,
-      fallbackUsed: streamResult.fallbackUsed,
-      requestId,
-      privacyMode: profilePrefs.privacyMode,
-      status: 'ok',
-    });
+      let mergedContent = '';
+      for await (const delta of streamResult.textStream) {
+        if (req.signal.aborted) break;
+        mergedContent += delta;
+      }
+      const usage = await streamResult.getUsage();
+      recordTokenUsage(
+        effectiveUserId,
+        usage.promptTokens + usage.completionTokens
+      );
 
-    return withRequestIdHeader(
-      NextResponse.json({
-        ok: true,
-        threadId: thread.id,
-        compareGroupId,
-        message: {
-          id: saved.id,
-          modelId: streamResult.modelId,
+      const savedId = crypto.randomUUID();
+      if (!isPrivacyMode) {
+        await saveThreadMessage({
+          id: savedId,
+          threadId: thread.id,
+          userId: effectiveUserId,
+          role: 'assistant',
           content: mergedContent,
+          modelId: streamResult.modelId,
+          compareGroupId,
           isSynthesized: true,
           tokenUsage: usage,
-        },
-      }),
-      requestId
-    );
+        });
+      }
+
+      recordModelCallTrace({
+        userId: effectiveUserId,
+        threadId: thread.id,
+        policy: 'synthesize',
+        requestedModelId: effectiveSynthesizerId,
+        selectedModelId: streamResult.modelId,
+        provider: streamResult.provider,
+        reason: streamResult.fallbackReason ?? 'compare synthesis',
+        latencyMs: Date.now() - synthStartedAt,
+        inputTokens: usage.promptTokens,
+        outputTokens: usage.completionTokens,
+        cachedTokens: usage.cachedTokens,
+        reasoningTokens: usage.reasoningTokens,
+        estimatedCostUsd: usage.estimatedCostUsd,
+        fallbackUsed: streamResult.fallbackUsed,
+        requestId,
+        privacyMode: profilePrefs.privacyMode,
+        status: 'ok',
+      });
+
+      return withRequestIdHeader(
+        NextResponse.json({
+          ok: true,
+          threadId: thread.id,
+          compareGroupId,
+          message: {
+            id: savedId,
+            modelId: streamResult.modelId,
+            content: mergedContent,
+            isSynthesized: true,
+            tokenUsage: usage,
+          },
+        }),
+        requestId
+      );
+    } catch (err) {
+      const normalized = normalizeProviderError(err, {
+        requestId,
+        fallbackCode: 'UPSTREAM_5XX',
+      });
+      return jsonErrorResponse(normalized);
+    }
   }
 
   // Parallel Split-Compare Streaming Mode
@@ -416,25 +585,42 @@ export async function POST(req: Request) {
     async start(controller) {
       const emit = (event: CompareSSEEvent) => {
         if (req.signal.aborted) return;
-        controller.enqueue(encoder.encode(formatCompareFrame(event)));
+        try {
+          controller.enqueue(encoder.encode(formatCompareFrame(event)));
+        } catch {
+          // Stream already closed
+        }
       };
 
       let userSavePromise: Promise<unknown> = Promise.resolve();
       const columnSavePromises: Array<Promise<unknown>> = [];
+      let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
 
       try {
+        keepAliveTimer = setInterval(() => {
+          if (req.signal.aborted) return;
+          try {
+            controller.enqueue(encoder.encode(': ping\n\n'));
+          } catch {
+            // Stream closed
+          }
+        }, SSE_KEEPALIVE_INTERVAL_MS);
+
         // Immediate byte-0 ping for sub-50ms TTFB
         controller.enqueue(encoder.encode(': ping\n\n'));
 
-        const [thread, ragMatches, searchResult] = await Promise.all([
-          ensureThreadExists({
-            threadId: resolvedThreadKey,
-            userId: effectiveUserId,
-            workspaceId: body.workspaceId ?? null,
-            activeModel: body.models[0] ?? DEFAULT_MODEL_ID,
-            mode: 'compare',
-            title: lastUserMessage?.content.slice(0, 60) || 'Split Compare',
-          }),
+        const [threadSnapshot, thread, ragMatches, searchResult] = await Promise.all([
+          getThreadContextSnapshot(resolvedThreadKey, effectiveUserId),
+          isPrivacyMode
+            ? Promise.resolve({ id: resolvedThreadKey })
+            : ensureThreadExists({
+                threadId: resolvedThreadKey,
+                userId: effectiveUserId,
+                workspaceId: body.workspaceId ?? null,
+                activeModel: body.models[0] ?? DEFAULT_MODEL_ID,
+                mode: 'compare',
+                title: lastUserMessage?.content.slice(0, 60) || 'Split Compare',
+              }),
           userQuery
             ? retrieveThreadRagContext({
                 threadId: resolvedThreadKey,
@@ -455,7 +641,7 @@ export async function POST(req: Request) {
           return;
         }
 
-        if (lastUserMessage) {
+        if (lastUserMessage && !isPrivacyMode) {
           userSavePromise = saveThreadMessage({
             threadId: thread.id,
             userId: effectiveUserId,
@@ -468,12 +654,31 @@ export async function POST(req: Request) {
           });
         }
 
+        const effectivePinnedContexts =
+          body.pinnedContexts.length > 0
+            ? body.pinnedContexts
+            : Array.isArray(threadSnapshot?.pinned_context)
+              ? (threadSnapshot.pinned_context as Array<{
+                  title?: string;
+                  content?: string;
+                }>)
+                  .filter(
+                    (p) =>
+                      typeof p?.title === 'string' &&
+                      typeof p?.content === 'string'
+                  )
+                  .map((p) => ({
+                    title: p.title as string,
+                    content: p.content as string,
+                  }))
+              : [];
+
         const citations: CitationRef[] = searchResult?.citations ?? [];
         const pinnedContextBlock =
-          body.pinnedContexts.length > 0
+          effectivePinnedContexts.length > 0
             ? [
                 '<pinned_context>',
-                ...body.pinnedContexts.map(
+                ...effectivePinnedContexts.map(
                   (pin) => `### ${pin.title}\n${pin.content}`
                 ),
                 '</pinned_context>',
@@ -481,7 +686,10 @@ export async function POST(req: Request) {
             : '';
         const combinedBaseInstructions = [
           body.systemPrompt?.trim(),
-          body.threadSystemPrompt?.trim(),
+          body.threadSystemPrompt?.trim() ||
+            (typeof threadSnapshot?.system_prompt === 'string'
+              ? threadSnapshot.system_prompt.trim()
+              : ''),
         ]
           .filter(Boolean)
           .join('\n\n');
@@ -527,6 +735,7 @@ export async function POST(req: Request) {
                 threadId: thread.id,
                 compareGroupId,
                 modelId: requestedModelId,
+                resolvedModelId: result.modelId,
                 requestedModelId: result.requestedModelId,
                 fallbackUsed: result.fallbackUsed,
                 fallbackReason: result.fallbackReason,
@@ -554,23 +763,25 @@ export async function POST(req: Request) {
                 recordTokenUsage(effectiveUserId, totalTokens);
 
                 const latencyMs = Date.now() - startedAt;
-                columnSavePromises.push(
-                  saveThreadMessage({
-                    threadId: thread.id,
-                    userId: effectiveUserId,
-                    role: 'assistant',
-                    content: accumulatedText,
-                    modelId: result.modelId,
-                    compareGroupId,
-                    citations,
-                    tokenUsage: usage,
-                    latencyMs,
-                    costUsd: usage.estimatedCostUsd,
-                    status: 'complete',
-                  }).catch((err) => {
-                    console.error('Compare column persistence failed:', err);
-                  })
-                );
+                if (!isPrivacyMode) {
+                  columnSavePromises.push(
+                    saveThreadMessage({
+                      threadId: thread.id,
+                      userId: effectiveUserId,
+                      role: 'assistant',
+                      content: accumulatedText,
+                      modelId: result.modelId,
+                      compareGroupId,
+                      citations,
+                      tokenUsage: usage,
+                      latencyMs,
+                      costUsd: usage.estimatedCostUsd,
+                      status: 'complete',
+                    }).catch((err) => {
+                      console.error('Compare column persistence failed:', err);
+                    })
+                  );
+                }
 
                 emit({
                   type: 'column-usage',
@@ -584,6 +795,7 @@ export async function POST(req: Request) {
                   type: 'column-done',
                   columnId,
                   modelId: requestedModelId,
+                  resolvedModelId: result.modelId,
                   fallbackUsed: result.fallbackUsed,
                   latencyMs,
                   tokens: totalTokens,
@@ -658,6 +870,9 @@ export async function POST(req: Request) {
           compareGroupId,
         });
       } finally {
+        if (keepAliveTimer) {
+          clearInterval(keepAliveTimer);
+        }
         await releaseStreamSlot(effectiveUserId, streamLeaseId);
         try {
           controller.close();

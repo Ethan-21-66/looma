@@ -35,8 +35,10 @@ import {
 } from '@/lib/db/queries';
 import {
   acquireStreamSlot,
+  acquireThreadTurnLock,
   recordTokenUsage,
   releaseStreamSlot,
+  releaseThreadTurnLock,
 } from '@/lib/security/rate-limit';
 import { logger } from '@/lib/telemetry/logger';
 import { recordModelCallTrace, scheduleAfter } from '@/lib/telemetry/tracer';
@@ -54,7 +56,6 @@ const CHAT_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STREAM_PERSIST_INTERVAL_MS = 1500;
 const SSE_KEEPALIVE_INTERVAL_MS = 15_000;
-const activeChatThreadLocks = new Set<string>();
 
 function formatSseFrame(event: ChatSSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
@@ -141,8 +142,9 @@ export async function POST(req: Request) {
 
   const resolvedThreadKey = parsedBody.threadId ?? crypto.randomUUID();
   const threadLockKey = `${effectiveUserId}:${resolvedThreadKey}`;
+  const isPrivacyMode = Boolean(profilePrefs.privacyMode);
 
-  if (parsedBody.clientMessageId) {
+  if (parsedBody.clientMessageId && !isPrivacyMode) {
     const existingDuplicate = await findMessageByClientMessageId(
       effectiveUserId,
       parsedBody.clientMessageId
@@ -158,7 +160,8 @@ export async function POST(req: Request) {
     }
   }
 
-  if (activeChatThreadLocks.has(threadLockKey)) {
+  const threadLock = await acquireThreadTurnLock(threadLockKey);
+  if (!threadLock.acquired) {
     return jsonErrorResponse({
       code: 'RATE_LIMITED',
       message: 'A response is already streaming for this thread. Wait or stop the active turn first.',
@@ -168,11 +171,9 @@ export async function POST(req: Request) {
     });
   }
 
-  activeChatThreadLocks.add(threadLockKey);
-
   const streamSlot = await acquireStreamSlot(effectiveUserId);
   if (!streamSlot.allowed) {
-    activeChatThreadLocks.delete(threadLockKey);
+    await releaseThreadTurnLock(threadLockKey, threadLock.lockToken);
     return jsonErrorResponse(
       {
         code: 'RATE_LIMITED',
@@ -185,6 +186,15 @@ export async function POST(req: Request) {
     );
   }
   const streamLeaseId = streamSlot.leaseId;
+  let lockReleased = false;
+  const releaseLocks = async () => {
+    if (lockReleased) return;
+    lockReleased = true;
+    await Promise.all([
+      releaseThreadTurnLock(threadLockKey, threadLock.lockToken),
+      releaseStreamSlot(effectiveUserId, streamLeaseId),
+    ]);
+  };
 
   const lastUserMessage = [...parsedBody.messages]
     .reverse()
@@ -286,13 +296,18 @@ export async function POST(req: Request) {
             ensureUserBootstrap(effectiveUserId),
             prewarmUserProviderKeys(effectiveUserId),
             getThreadContextSnapshot(resolvedThreadKey, effectiveUserId),
-            ensureThreadExists({
-              threadId: resolvedThreadKey,
-              userId: effectiveUserId,
-              workspaceId: parsedBody.workspaceId ?? null,
-              activeModel: initialResolvedModel,
-              title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
-            }),
+            isPrivacyMode
+              ? Promise.resolve({
+                  id: resolvedThreadKey,
+                  title: lastUserMessage?.content.slice(0, 60) || 'Privacy Thread',
+                })
+              : ensureThreadExists({
+                  threadId: resolvedThreadKey,
+                  userId: effectiveUserId,
+                  workspaceId: parsedBody.workspaceId ?? null,
+                  activeModel: initialResolvedModel,
+                  title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
+                }),
             userQuery
               ? retrieveThreadRagContext({
                   threadId: resolvedThreadKey,
@@ -314,7 +329,7 @@ export async function POST(req: Request) {
         }
 
         const userMsgId = crypto.randomUUID();
-        if (lastUserMessage) {
+        if (lastUserMessage && !isPrivacyMode) {
           userSavePromise = saveThreadMessage({
             id: userMsgId,
             threadId: thread.id,
@@ -484,7 +499,7 @@ export async function POST(req: Request) {
           });
 
           const nowMs = Date.now();
-          if (nowMs - lastPersistAt >= STREAM_PERSIST_INTERVAL_MS) {
+          if (!isPrivacyMode && nowMs - lastPersistAt >= STREAM_PERSIST_INTERVAL_MS) {
             lastPersistAt = nowMs;
             const snapshotText = accumulatedText;
             persistInFlight = persistInFlight
@@ -515,7 +530,7 @@ export async function POST(req: Request) {
 
         if (upstreamAbort.signal.aborted) {
           await Promise.all([userSavePromise, persistInFlight]);
-          if (accumulatedText.trim().length > 0) {
+          if (!isPrivacyMode && accumulatedText.trim().length > 0) {
             await upsertStreamingMessage({
               id: assistantMessageId,
               threadId: thread.id,
@@ -558,34 +573,36 @@ export async function POST(req: Request) {
         await Promise.all([
           userSavePromise,
           persistInFlight,
-          upsertStreamingMessage({
-            id: assistantMessageId,
-            threadId: thread.id,
-            userId: effectiveUserId,
-            content: accumulatedText,
-            modelId: activeStream.modelId,
-            status: 'complete',
-            citations,
-            toolCalls,
-            tokenUsage: usage,
-            parentMessageId: parsedBody.parentMessageId ?? userMsgId,
-            branchIndex: parsedBody.branchIndex ?? 0,
-            reasoningText: parsedThought.thinking || null,
-            routedFrom: activeStream.autoRouted ? parsedBody.modelId : null,
-            routingReason: activeStream.routingReason ?? null,
-            latencyMs,
-            costUsd: usage.estimatedCostUsd,
-            errorInfo: activeStream.fallbackUsed
-              ? {
-                  code: 'MODEL_FALLBACK',
-                  message:
-                    activeStream.fallbackReason ?? 'Fallback activated',
-                  fallbackUsed: true,
-                }
-              : null,
-          }).catch((err) => {
-            console.error('Assistant message persistence failed:', err);
-          }),
+          isPrivacyMode
+            ? Promise.resolve()
+            : upsertStreamingMessage({
+                id: assistantMessageId,
+                threadId: thread.id,
+                userId: effectiveUserId,
+                content: accumulatedText,
+                modelId: activeStream.modelId,
+                status: 'complete',
+                citations,
+                toolCalls,
+                tokenUsage: usage,
+                parentMessageId: parsedBody.parentMessageId ?? userMsgId,
+                branchIndex: parsedBody.branchIndex ?? 0,
+                reasoningText: parsedThought.thinking || null,
+                routedFrom: activeStream.autoRouted ? parsedBody.modelId : null,
+                routingReason: activeStream.routingReason ?? null,
+                latencyMs,
+                costUsd: usage.estimatedCostUsd,
+                errorInfo: activeStream.fallbackUsed
+                  ? {
+                      code: 'MODEL_FALLBACK',
+                      message:
+                        activeStream.fallbackReason ?? 'Fallback activated',
+                      fallbackUsed: true,
+                    }
+                  : null,
+              }).catch((err) => {
+                console.error('Assistant message persistence failed:', err);
+              }),
         ]);
 
         emit({
@@ -599,6 +616,7 @@ export async function POST(req: Request) {
         const defaultPrefixTitle =
           lastUserMessage?.content.slice(0, 60) || 'New Conversation';
         if (
+          !isPrivacyMode &&
           userQuery.trim().length > 0 &&
           accumulatedText.trim().length > 0 &&
           (thread.title === 'New Conversation' ||
@@ -651,7 +669,7 @@ export async function POST(req: Request) {
       } catch (err) {
         await Promise.all([userSavePromise, persistInFlight]);
         if (upstreamAbort.signal.aborted) {
-          if (accumulatedText.trim().length > 0) {
+          if (!isPrivacyMode && accumulatedText.trim().length > 0) {
             await upsertStreamingMessage({
               id: assistantMessageId,
               threadId: resolvedThreadKey,
@@ -706,8 +724,7 @@ export async function POST(req: Request) {
           clearInterval(keepAliveTimer);
         }
         req.signal.removeEventListener('abort', onClientAbort);
-        activeChatThreadLocks.delete(threadLockKey);
-        await releaseStreamSlot(effectiveUserId, streamLeaseId);
+        await releaseLocks();
         try {
           controller.close();
         } catch {
@@ -717,8 +734,7 @@ export async function POST(req: Request) {
     },
     async cancel() {
       activeAbortFn?.();
-      activeChatThreadLocks.delete(threadLockKey);
-      await releaseStreamSlot(effectiveUserId, streamLeaseId);
+      await releaseLocks();
     },
   });
 

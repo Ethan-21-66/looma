@@ -6,6 +6,7 @@ const dsn = resolveSentryDsn();
 Sentry.init({
   dsn: dsn ?? undefined,
   enabled: Boolean(dsn),
+  tunnel: dsn ? '/sentry-tunnel' : undefined,
   tracesSampleRate: 0.2,
   beforeSend: (event) => scrubSentryEvent(event),
 });

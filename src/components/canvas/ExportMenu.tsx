@@ -125,15 +125,41 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
 
   const handlePrintPdf = () => {
     if (!exportText) return;
+    if (artifact.artifactType === 'html') {
+      // Render HTML inside an isolated sandboxed iframe (no allow-same-origin) so scripts cannot access Looma's origin
+      const printFrame = document.createElement('iframe');
+      printFrame.setAttribute('sandbox', 'allow-modals');
+      printFrame.setAttribute('title', `Print ${artifact.title}`);
+      printFrame.style.position = 'fixed';
+      printFrame.style.right = '0';
+      printFrame.style.bottom = '0';
+      printFrame.style.width = '0';
+      printFrame.style.height = '0';
+      printFrame.style.border = '0';
+      const cspSafeHtml = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https:;"><title>${escapeHtml(artifact.title)}</title></head><body style="padding:24px;font-family:system-ui,sans-serif;">${exportText}</body></html>`;
+      printFrame.onload = () => {
+        try {
+          printFrame.contentWindow?.focus();
+          printFrame.contentWindow?.print();
+        } catch {
+          toast.error('Print blocked by browser sandbox; use Download HTML instead');
+        } finally {
+          window.setTimeout(() => {
+            printFrame.remove();
+          }, 1500);
+        }
+      };
+      printFrame.srcdoc = cspSafeHtml;
+      document.body.appendChild(printFrame);
+      return;
+    }
+
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) {
       toast.error('Allow popups to print or save as PDF');
       return;
     }
-    const bodyMarkup =
-      artifact.artifactType === 'html'
-        ? exportText
-        : `<pre style="white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;">${escapeHtml(exportText)}</pre>`;
+    const bodyMarkup = `<pre style="white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;">${escapeHtml(exportText)}</pre>`;
     win.document.write(
       `<!DOCTYPE html><html><head><title>${escapeHtml(artifact.title)}</title></head><body style="padding:24px;font-family:system-ui,sans-serif;">${bodyMarkup}</body></html>`
     );

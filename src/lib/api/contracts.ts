@@ -42,6 +42,7 @@ export const AttachmentSchema = z.object({
     .string()
     .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i)
     .optional(),
+  signedUrl: z.string().url().max(2000).optional(),
   chunkCount: z.number().int().nonnegative().optional(),
 });
 
@@ -104,6 +105,7 @@ export const CompareRequestSchema = z.object({
     .default(DEFAULT_COMPARE_MODELS),
   compareGroupId: z.string().max(128).optional(),
   synthesize: z.boolean().default(false),
+  stream: z.boolean().default(false),
   judge: z.boolean().default(false),
   judgeCriteria: z.string().max(1000).optional(),
   synthesizerModelId: z.string().max(160).optional(),
@@ -165,6 +167,9 @@ export const ApiKeyProviderSchema = z.enum([
   'openrouter',
   'openai',
   'anthropic',
+  'groq',
+  'mistral',
+  'cohere',
   'kling',
   'tavily',
 ]);

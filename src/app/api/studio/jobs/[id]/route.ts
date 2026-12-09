@@ -24,6 +24,8 @@ import {
 import { scheduleAfter } from '@/lib/telemetry/tracer';
 import type { Json } from '@/types/database';
 
+export const maxDuration = 60;
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }

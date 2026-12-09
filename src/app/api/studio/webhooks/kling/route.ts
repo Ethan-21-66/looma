@@ -14,6 +14,8 @@ import { isPlaceholderValue } from '@/lib/env';
 import { scheduleAfter } from '@/lib/telemetry/tracer';
 import type { Json } from '@/types/database';
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   const requestId = getOrCreateRequestId(req);
   const rawBody = await req.text().catch(() => '');

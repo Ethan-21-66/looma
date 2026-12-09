@@ -135,6 +135,7 @@ export interface AttachmentRef {
   size: number;
   kind?: 'image' | 'document';
   dataUrl?: string;
+  signedUrl?: string;
   chunkCount?: number;
 }
 
@@ -374,6 +375,7 @@ export type CompareSSEEvent =
       threadId: string;
       compareGroupId: string;
       modelId: string;
+      resolvedModelId?: string;
       requestedModelId: string;
       fallbackUsed: boolean;
       fallbackReason?: string;
@@ -404,10 +406,35 @@ export type CompareSSEEvent =
       type: 'column-done';
       columnId?: string;
       modelId: string;
+      resolvedModelId?: string;
       fallbackUsed: boolean;
       latencyMs?: number;
       tokens?: number;
       costUsd?: number;
+    }
+  | {
+      type: 'synthesize-meta';
+      threadId: string;
+      compareGroupId: string;
+      modelId: string;
+      messageId: string;
+    }
+  | {
+      type: 'synthesize-delta';
+      text: string;
+    }
+  | {
+      type: 'synthesize-done';
+      threadId: string;
+      compareGroupId: string;
+      messageId: string;
+      modelId: string;
+      tokenUsage: TokenUsage;
+    }
+  | {
+      type: 'synthesize-error';
+      code: string;
+      message: string;
     }
   | {
       type: 'done';

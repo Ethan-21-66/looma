@@ -51,38 +51,51 @@ export async function POST(req: Request) {
   }
   const parsedBody = parsed.data;
 
-  const [, ledger] = await Promise.all([
-    ensureThreadExists({
+  try {
+    const [, ledger] = await Promise.all([
+      ensureThreadExists({
+        threadId: parsedBody.threadId,
+        userId: ctx.userId,
+        activeModel: parsedBody.nextModelId,
+      }),
+      generateHandoffLedger({
+        previousModelId: parsedBody.previousModelId,
+        nextModelId: parsedBody.nextModelId,
+        messages: parsedBody.messages,
+        previousLedger: parsedBody.previousLedger ?? null,
+        orchestratorModelId: parsedBody.orchestratorModelId,
+        userId: ctx.userId,
+        abortSignal: req.signal,
+      }),
+    ]);
+
+    await updateThreadModelAndHandoff({
       threadId: parsedBody.threadId,
       userId: ctx.userId,
       activeModel: parsedBody.nextModelId,
-    }),
-    generateHandoffLedger({
-      previousModelId: parsedBody.previousModelId,
-      nextModelId: parsedBody.nextModelId,
-      messages: parsedBody.messages,
-      previousLedger: parsedBody.previousLedger ?? null,
-      orchestratorModelId: parsedBody.orchestratorModelId,
-      userId: ctx.userId,
-      abortSignal: req.signal,
-    }),
-  ]);
+      handoffSummary: ledger,
+    });
 
-  await updateThreadModelAndHandoff({
-    threadId: parsedBody.threadId,
-    userId: ctx.userId,
-    activeModel: parsedBody.nextModelId,
-    handoffSummary: ledger,
-  });
-
-  return withRequestIdHeader(
-    NextResponse.json({
-      ok: true,
-      threadId: parsedBody.threadId,
-      activeModel: parsedBody.nextModelId,
-      ledger,
-      systemPromptPreview: formatHandoffSystemPrompt(ledger),
-    }),
-    ctx.requestId
-  );
+    return withRequestIdHeader(
+      NextResponse.json({
+        ok: true,
+        threadId: parsedBody.threadId,
+        activeModel: parsedBody.nextModelId,
+        ledger,
+        systemPromptPreview: formatHandoffSystemPrompt(ledger),
+      }),
+      ctx.requestId
+    );
+  } catch (err) {
+    return jsonErrorResponse({
+      code: 'UPSTREAM_5XX',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Failed to compute context handoff.',
+      retryable: true,
+      status: 500,
+      requestId: ctx.requestId,
+    });
+  }
 }
