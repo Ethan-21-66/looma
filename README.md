@@ -28,6 +28,9 @@
 - **Security & Infra**: AES-256-GCM BYOK encryption, DOMPurify, CSP headers, optional Upstash Redis rate limiting, optional VirusTotal upload scanning
 - **Observability**: `@sentry/nextjs` (with secret scrubbing), structured JSON logger, optional Arize AX OTLP tracing
 - **Testing & Quality**: Vitest, Testing Library, Playwright, `@axe-core/playwright`, ESLint 9
+- **Local/Desktop Backend Engine (`backend/`)**: Python `>= 3.11`, FastAPI, Uvicorn, LiteLLM, SQLite ledger, OS Keyring, PyWebView (optional), Pytest
+
+> **Deployment Architecture:** The live Vercel deployment runs exclusively on the Next.js API routes (`src/app/api/`) + Supabase. The `backend/` directory is the standalone local/desktop Python orchestration engine (`continuum-orchestrator`) and is not used by the Vercel deployment.
 
 ---
 
@@ -39,6 +42,14 @@ looma/
 ├── next.config.ts               # Next.js 16 config, CSP headers, Sentry integration
 ├── playwright.config.ts         # Playwright E2E configuration
 ├── vitest.config.mts            # Vitest unit/integration test configuration
+├── backend/                     # Standalone local/desktop Python/FastAPI orchestration engine
+│   ├── api/                     # FastAPI server, OS keyring vault & debug test UI
+│   ├── orchestrator/            # SQLite ledger, span compression, routing, handoffs & CLI
+│   ├── tests/                   # Pytest suite for backend & orchestrator
+│   ├── desktop.py               # Standalone desktop window launcher (PyWebView / Chromium)
+│   ├── pyproject.toml           # Python package metadata & dependencies (Python >= 3.11)
+│   ├── start.ps1                # Windows local startup script
+│   └── start.sh                 # macOS/Linux local startup script
 ├── docs/                        # Architecture audits, hardening ledger, Postman collection
 ├── e2e/                         # Playwright E2E & accessibility specs
 ├── public/                      # Static assets & provider SVG icons
@@ -82,6 +93,7 @@ looma/
 ## Prerequisites
 
 - **Node.js** `>= 20` (developed with Node `v26.x`) and **npm**
+- **Python** `>= 3.11` (optional — only needed to run or test the standalone local/desktop `backend/` engine)
 - **Clerk** application (publishable & secret keys)
 - **Supabase** project with `pgvector` enabled (or `SUPABASE_MOCK_MODE=true` for offline UI development)
 - At least one AI provider API key (e.g., `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY`) — or add user-scoped keys via **Settings** (BYOK)
@@ -113,6 +125,38 @@ looma/
    npm run dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
+
+### Standalone Local/Desktop Python Backend (`backend/`)
+
+> While the live Vercel deployment uses Next.js API routes (`src/app/api/`) + Supabase, `backend/` contains the standalone local/desktop Python orchestration engine (`continuum-orchestrator`) powered by FastAPI, LiteLLM, and SQLite.
+
+1. **Create and activate a virtual environment inside `backend/`**
+   ```bash
+   cd backend
+   python3 -m venv .venv
+   # macOS / Linux:
+   source .venv/bin/activate
+   # Windows (PowerShell):
+   # .\.venv\Scripts\Activate.ps1
+   ```
+
+2. **Install dependencies from `backend/pyproject.toml`**
+   ```bash
+   pip install -e ".[api,dev]"
+   # Optional native desktop window support:
+   # pip install -e ".[api,desktop,dev]"
+   ```
+
+3. **Run the Python test suite**
+   ```bash
+   pytest
+   ```
+
+4. **Start the local FastAPI backend (optional)**
+   ```bash
+   uvicorn api.app:app --host 127.0.0.1 --port 8000 --reload
+   # Or use ./start.sh (macOS/Linux) / .\start.ps1 (Windows), with --desktop for desktop mode
+   ```
 
 ---
 
