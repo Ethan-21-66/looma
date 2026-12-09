@@ -57,3 +57,10 @@ supabase/.temp/
 /playwright-report/
 /test-results/
 /playwright-artifacts/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

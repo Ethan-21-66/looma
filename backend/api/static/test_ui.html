@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Continuum — API Test & Debug Console</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --border: #2a2f3d;
+      --text: #e6e9f2;
+      --muted: #8b93a7;
+      --accent: #6c8cff;
+      --warn: #f59e0b;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    main {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-width: 1000px;
+    }
+    h1 { font-size: 1.05rem; margin: 0 0 4px; }
+    h2 { font-size: 0.85rem; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin: 6px 0 3px; }
+    input, select, textarea {
+      width: 100%;
+      background: #0c0e14;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 68px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #262c3b; color: var(--text); }
+    button.warn { background: var(--warn); color: #111; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+    #log {
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 260px;
+      max-height: 440px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    .banner {
+      display: none;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid var(--warn);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .banner.visible { display: block; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      background: #232838;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>Continuum Test UI</h1>
+      <span class="badge">Decoupled Debug Console</span>
+    </div>
+
+    <div class="card">
+      <h2>Session & Settings</h2>
+      <label>Session ID</label>
+      <input id="sessionId" value="demo-session" />
+      <label>Active Model</label>
+      <input id="model" value="gemini/gemini-2.5-flash" />
+      <label>Fallback Models (comma-separated)</label>
+      <input id="fallbacks" placeholder="openai/gpt-4o, ollama/qwen2.5-coder" />
+      <div class="row">
+        <div>
+          <label>Handoff Ratio</label>
+          <input id="handoffRatio" type="number" step="0.05" min="0.2" max="0.95" value="0.85" />
+        </div>
+        <div>
+          <label>Passthrough Limit</label>
+          <input id="passthroughLimit" type="number" step="1000" value="30000" />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Layer Mode</label>
+          <select id="layerMode">
+            <option value="auto" selected>Auto</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
+        <div>
+          <label>On Limit</label>
+          <select id="autoSwitch">
+            <option value="false" selected>Ask</option>
+            <option value="true">Auto</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <button class="secondary" onclick="saveSettings()">Save Settings</button>
+        <button class="secondary" onclick="inspectSession()">Inspect</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Rules & Artifact Block</h2>
+      <label>Add Pinned Rule</label>
+      <div class="row">
+        <input id="ruleText" placeholder="Output concise Markdown" />
+        <button class="secondary" style="flex:0;" onclick="addRule()">Pin</button>
+      </div>
+      <label>Block ID / Title</label>
+      <div class="row">
+        <input id="blockId" value="draft-1" />
+        <input id="blockTitle" value="Draft Spec" />
+      </div>
+      <label>Block Content</label>
+      <textarea id="blockContent" placeholder="Optional partial artifact content..."></textarea>
+      <div class="row" style="margin-top: 8px;">
+        <button class="secondary" onclick="saveBlock()">Save Block</button>
+        <button class="secondary" onclick="handoffBlock()">Handoff → Model</button>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <div id="pauseBanner" class="banner">
+      <strong>Limit Paused:</strong> <span id="pauseReason"></span>
+      <div class="row" style="margin-top: 8px;">
+        <input id="resumeModel" placeholder="Target model to switch/resume..." value="gemini/gemini-2.5-pro" />
+        <button class="warn" style="flex:0;" onclick="resumeSwitch()">Switch & Resume</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Stream / Chat</h2>
+      <label>Prompt</label>
+      <textarea id="prompt" placeholder="Ask something, switch models mid-chat, or stream into a block..."></textarea>
+      <div class="row" style="margin-top: 10px;">
+        <button onclick="sendStreamSSE()">Stream (SSE)</button>
+        <button class="secondary" onclick="sendStreamWS()">Stream (WebSocket)</button>
+        <button class="secondary" onclick="sendNonStream()">Send (REST)</button>
+        <button class="secondary" onclick="compressSpan()">Compress Span</button>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;">
+      <h2>Live Output & Events</h2>
+      <div id="log">Ready. Set a session, configure settings, and test streaming or handoffs.</div>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const appendLog = (text) => {
+      const el = $("log");
+      el.textContent += text;
+      el.scrollTop = el.scrollHeight;
+    };
+    const clearLog = (header) => { $("log").textContent = header + "\n"; };
+
+    function showPause(reason) {
+      $("pauseReason").textContent = reason;
+      $("pauseBanner").classList.add("visible");
+    }
+    function hidePause() {
+      $("pauseBanner").classList.remove("visible");
+    }
+
+    async function saveSettings() {
+      const sid = $("sessionId").value.trim();
+      const fallbacks = $("fallbacks").value.split(",").map(s => s.trim()).filter(Boolean);
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/settings`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          handoff_threshold_ratio: parseFloat($("handoffRatio").value),
+          passthrough_token_limit: parseInt($("passthroughLimit").value, 10),
+          layer_mode: $("layerMode").value,
+          auto_switch_on_limit: $("autoSwitch").value === "true",
+          fallback_models: fallbacks
+        })
+      });
+      clearLog("[SETTINGS UPDATED]");
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function inspectSession() {
+      const sid = $("sessionId").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}?include_inactive=true`);
+      clearLog(`[INSPECT ${sid}]`);
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function addRule() {
+      const sid = $("sessionId").value.trim();
+      const content = $("ruleText").value.trim();
+      if (!content) return;
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/rules`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content })
+      });
+      clearLog("[PINNED RULE]");
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function saveBlock() {
+      const sid = $("sessionId").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/blocks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          block_id: $("blockId").value.trim(),
+          title: $("blockTitle").value.trim(),
+          content: $("blockContent").value,
+          status: "PARTIAL",
+          model_used: $("model").value.trim()
+        })
+      });
+      clearLog("[BLOCK SAVED]");
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function handoffBlock() {
+      const sid = $("sessionId").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/handoffs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          block_id: $("blockId").value.trim(),
+          target_model: $("model").value.trim(),
+          mark_committed: true
+        })
+      });
+      clearLog("[BLOCK HANDOFF]");
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function compressSpan() {
+      const sid = $("sessionId").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/compress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: $("model").value.trim() })
+      });
+      clearLog("[SPAN COMPRESSION]");
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+
+    async function sendNonStream() {
+      hidePause();
+      const sid = $("sessionId").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/turns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: $("prompt").value,
+          model: $("model").value.trim(),
+          multi_model_enabled: true
+        })
+      });
+      const data = await res.json();
+      clearLog("[REST TURN]");
+      appendLog(JSON.stringify(data, null, 2));
+      if (data.limit_reached) showPause(data.reason);
+    }
+
+    async function sendStreamSSE() {
+      hidePause();
+      const sid = $("sessionId").value.trim();
+      clearLog(`[SSE STREAM -> ${$("model").value.trim()}]`);
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/turns/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: $("prompt").value,
+          model: $("model").value.trim(),
+          multi_model_enabled: true,
+          target_block_id: $("blockId").value.trim() || null,
+          target_block_title: $("blockTitle").value.trim() || null
+        })
+      });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop();
+        for (const frame of frames) {
+          const lines = frame.split("\n");
+          const evLine = lines.find(l => l.startsWith("event: "));
+          const dataLine = lines.find(l => l.startsWith("data: "));
+          if (!dataLine) continue;
+          const ev = evLine ? evLine.slice(7).trim() : "message";
+          const payload = JSON.parse(dataLine.slice(6));
+          if (ev === "delta") appendLog(payload.delta);
+          else if (ev === "limit_pause") {
+            showPause(payload.reason);
+            appendLog("\n\n[LIMIT PAUSE] " + JSON.stringify(payload, null, 2));
+          } else {
+            appendLog(`\n\n[${ev.toUpperCase()}] ` + JSON.stringify(payload, null, 2));
+          }
+        }
+      }
+    }
+
+    function sendStreamWS() {
+      hidePause();
+      const sid = $("sessionId").value.trim();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      clearLog(`[WS STREAM -> ${$("model").value.trim()}]`);
+      const ws = new WebSocket(`${proto}//${location.host}/ws/sessions/${encodeURIComponent(sid)}`);
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          type: "turn",
+          prompt: $("prompt").value,
+          model: $("model").value.trim(),
+          multi_model_enabled: true,
+          target_block_id: $("blockId").value.trim() || null,
+          target_block_title: $("blockTitle").value.trim() || null
+        }));
+      };
+      ws.onmessage = (evt) => {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === "delta") appendLog(msg.delta);
+        else if (msg.type === "limit_pause") {
+          showPause(msg.reason);
+          appendLog("\n\n[LIMIT PAUSE] " + JSON.stringify(msg, null, 2));
+          ws.close();
+        } else {
+          appendLog(`\n\n[${msg.type.toUpperCase()}] ` + JSON.stringify(msg, null, 2));
+          ws.close();
+        }
+      };
+    }
+
+    async function resumeSwitch() {
+      const sid = $("sessionId").value.trim();
+      const targetModel = $("resumeModel").value.trim();
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "switch_model",
+          model: targetModel
+        })
+      });
+      hidePause();
+      clearLog(`[RESUMED ON ${targetModel}]`);
+      appendLog(JSON.stringify(await res.json(), null, 2));
+    }
+  </script>
+</body>
+</html>
