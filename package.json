@@ -63,5 +63,9 @@
     "typescript": "^5",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "core-js@3.47.0": true,
+    "protobufjs@7.6.6": true
   }
 }
