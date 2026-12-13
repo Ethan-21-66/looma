@@ -3,6 +3,7 @@ import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey } from '@/lib/ai/router';
 import { HealthResponseSchema } from '@/lib/api/contracts';
 import { getOrCreateRequestId, withRequestIdHeader } from '@/lib/api/errors';
+import { checkBackendHealth } from '@/lib/backend/client';
 import { checkSupabaseHealth } from '@/lib/db/queries';
 import { isPlaceholderValue, validateEnvDiagnostics } from '@/lib/env';
 import { resolveSentryDsn } from '@/lib/security/sentry-scrub';
@@ -28,7 +29,10 @@ export async function GET(req?: Request) {
   const startedAt = performance.now();
 
   const dbStart = performance.now();
-  const health = await checkSupabaseHealth();
+  const [health, backendHealth] = await Promise.all([
+    checkSupabaseHealth(),
+    checkBackendHealth({ requestId }),
+  ]);
   const dbLatencyMs = Math.max(0, Math.round(performance.now() - dbStart));
 
   const envDiag = validateEnvDiagnostics();
@@ -79,6 +83,7 @@ export async function GET(req?: Request) {
         mockMode: envDiag.mockMode,
         missingRequired: envDiag.missingRequired,
       },
+      backend: backendHealth,
     },
     auth,
     providers,
