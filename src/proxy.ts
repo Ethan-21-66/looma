@@ -1,7 +1,17 @@
 import { clerkMiddleware } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import {
+  buildContentSecurityPolicy,
+  generateCspNonce,
+} from '@/lib/security/csp';
 
 export default clerkMiddleware(async (_auth, req) => {
+  const nonce = generateCspNonce();
+  const csp = buildContentSecurityPolicy({
+    nonce,
+    isProd: process.env.NODE_ENV === 'production',
+  });
+
   // Preserve legacy /?sharedArtifact=... deep links now that / renders the Showcase
   if (
     req.nextUrl.pathname === '/' &&
@@ -9,7 +19,9 @@ export default clerkMiddleware(async (_auth, req) => {
   ) {
     const target = req.nextUrl.clone();
     target.pathname = '/workspace';
-    return NextResponse.redirect(target);
+    const redirectResponse = NextResponse.redirect(target);
+    redirectResponse.headers.set('Content-Security-Policy', csp);
+    return redirectResponse;
   }
 
   const existingRequestId = req.headers.get('x-request-id')?.trim();
@@ -20,6 +32,8 @@ export default clerkMiddleware(async (_auth, req) => {
 
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set('x-request-id', requestId);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('content-security-policy', csp);
 
   const response = NextResponse.next({
     request: {
@@ -27,6 +41,7 @@ export default clerkMiddleware(async (_auth, req) => {
     },
   });
   response.headers.set('x-request-id', requestId);
+  response.headers.set('Content-Security-Policy', csp);
   return response;
 });
 
