@@ -399,6 +399,17 @@ export const HealthResponseSchema = z.object({
       mockMode: z.boolean(),
       missingRequired: z.array(z.string()),
     }),
+    backend: z
+      .object({
+        configured: z.boolean(),
+        ok: z.boolean(),
+        status: z.enum(['connected', 'unconfigured', 'error']),
+        latencyMs: z.number(),
+        version: z.string().optional(),
+        capabilities: z.array(z.string()).optional(),
+        message: z.string().optional(),
+      })
+      .optional(),
   }),
   auth: z.object({
     configured: z.boolean(),

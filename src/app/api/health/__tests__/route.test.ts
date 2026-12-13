@@ -23,6 +23,8 @@ describe('GET /api/health', () => {
     process.env.GROQ_API_KEY = 'gsk_test_groq_key_123456';
     process.env.MISTRAL_API_KEY = 'mistral_test_key_123456';
     process.env.COHERE_API_KEY = 'cohere_test_key_123456';
+    delete process.env.LOOMA_BACKEND_URL;
+    delete process.env.NEXT_PUBLIC_BACKEND_URL;
 
     const res = await GET();
     const body = await res.json();
@@ -38,6 +40,8 @@ describe('GET /api/health', () => {
     expect(body.mode).toBe('local-fallback');
     expect(body.checks?.db?.ok).toBe(true);
     expect(body.checks?.env?.mockMode).toBe(true);
+    expect(body.checks?.backend?.configured).toBe(false);
+    expect(body.checks?.backend?.status).toBe('unconfigured');
     expect(body.auth).toEqual({ configured: true, mode: 'clerk-dev' });
     expect(body.providers.gemini).toBe(true);
     expect(body.providers.groq).toBe(true);
