@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiErrorPayloadSchema } from '@/lib/api/contracts';
 import { classifyStreamError } from '@/lib/ai/error-classify';
+import {
+  buildContentSecurityPolicy,
+  generateCspNonce,
+} from '@/lib/security/csp';
 import { resetRateLimiterForTests } from '@/lib/security/rate-limit';
 import { validateProviderBaseUrlStrict } from '@/lib/security/url-guard';
 import nextConfig from '../../../../next.config';
@@ -316,7 +320,7 @@ describe('Phase 6 Security Audit Matrix', () => {
     expect(validResult.normalizedUrl).toBe('https://api.groq.com/openai/v1');
   });
 
-  it('configures CSP and defensive HTTP security headers on all routes in next.config.ts', async () => {
+  it('configures defensive HTTP security headers in next.config.ts and nonce CSP via csp builder', async () => {
     expect(typeof nextConfig.headers).toBe('function');
     const entries = await nextConfig.headers!();
     const globalRule = entries.find((entry) => entry.source === '/(.*)');
@@ -330,8 +334,15 @@ describe('Phase 6 Security Audit Matrix', () => {
     expect(headerMap.get('x-content-type-options')).toBe('nosniff');
     expect(headerMap.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
     expect(headerMap.get('permissions-policy')).toContain('camera=()');
-    expect(headerMap.get('content-security-policy')).toContain("default-src 'self'");
-    expect(headerMap.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    // CSP is now emitted dynamically per request in src/proxy.ts rather than statically in next.config.ts
+    expect(headerMap.has('content-security-policy')).toBe(false);
+
+    const nonce = generateCspNonce();
+    const prodCsp = buildContentSecurityPolicy({ nonce, isProd: true });
+    expect(prodCsp).toContain("default-src 'self'");
+    expect(prodCsp).toContain("frame-ancestors 'none'");
+    expect(prodCsp).toContain(`'nonce-${nonce}'`);
+    expect(prodCsp).toContain("'strict-dynamic'");
   });
 
   it('distinguishes Looma session AUTH_REQUIRED from provider invalid API key errors', () => {

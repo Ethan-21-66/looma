@@ -3,6 +3,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import { shadcn } from '@clerk/ui/themes';
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
+import { headers } from 'next/headers';
 import { Toaster } from 'sonner';
 import { AuthSessionSync } from '@/components/auth/AuthSessionSync';
 import { ThemeProvider } from '@/components/theme-provider';
@@ -52,6 +53,47 @@ export const metadata: Metadata = {
 const SCROLL_CHOREO_SCRIPT =
   "(function(){try{var rm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;var sd=navigator.connection&&navigator.connection.saveData;if(!rm&&!sd){document.documentElement.dataset.scrollChoreo='ready';}}catch(e){}})();";
 
+async function ScrollChoreoScript() {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  return (
+    <script
+      nonce={nonce}
+      dangerouslySetInnerHTML={{ __html: SCROLL_CHOREO_SCRIPT }}
+    />
+  );
+}
+
+async function NonceAwareAppShell({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  return (
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      nonce={nonce}
+    >
+      <ClerkProvider appearance={{ theme: shadcn }} nonce={nonce}>
+        <Suspense fallback={null}>
+          <AuthSessionSync />
+        </Suspense>
+        <TooltipProvider>
+          {children}
+          <Toaster
+            richColors
+            position="bottom-right"
+            className="!z-[70]"
+            style={{ zIndex: 70 }}
+          />
+        </TooltipProvider>
+      </ClerkProvider>
+    </ThemeProvider>
+  );
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -64,31 +106,14 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <head>
-        <script
-          dangerouslySetInnerHTML={{ __html: SCROLL_CHOREO_SCRIPT }}
-        />
+        <Suspense fallback={null}>
+          <ScrollChoreoScript />
+        </Suspense>
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-        >
-          <ClerkProvider appearance={{ theme: shadcn }}>
-            <Suspense fallback={null}>
-              <AuthSessionSync />
-            </Suspense>
-            <TooltipProvider>
-              {children}
-              <Toaster
-                richColors
-                position="bottom-right"
-                className="!z-[70]"
-                style={{ zIndex: 70 }}
-              />
-            </TooltipProvider>
-          </ClerkProvider>
-        </ThemeProvider>
+        <Suspense fallback={null}>
+          <NonceAwareAppShell>{children}</NonceAwareAppShell>
+        </Suspense>
       </body>
     </html>
   );
