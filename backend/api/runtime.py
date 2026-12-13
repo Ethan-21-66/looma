@@ -34,6 +34,8 @@ class ApiSettings:
     db_path: str = field(default_factory=default_db_path)
     cors_origins: list[str] = field(default_factory=default_dev_origins)
     cors_origin_regex: str | None = DEFAULT_DEV_ORIGIN_REGEX
+    service_secret: str | None = None
+    is_vercel: bool = field(default_factory=lambda: os.getenv("VERCEL") == "1")
 
 
 def load_api_settings() -> ApiSettings:
@@ -47,9 +49,13 @@ def load_api_settings() -> ApiSettings:
 
     raw_regex = os.getenv("CONTINUUM_CORS_ORIGIN_REGEX")
     origin_regex = DEFAULT_DEV_ORIGIN_REGEX if raw_regex is None else (raw_regex.strip() or None)
+    service_secret = os.getenv("LOOMA_BACKEND_SHARED_SECRET", "").strip() or None
+    is_vercel = os.getenv("VERCEL") == "1"
 
     return ApiSettings(
         db_path=db_path,
         cors_origins=origins,
         cors_origin_regex=origin_regex,
+        service_secret=service_secret,
+        is_vercel=is_vercel,
     )
