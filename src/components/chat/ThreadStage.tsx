@@ -14,6 +14,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -53,7 +54,21 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     setActiveModel,
     switchModelWithHandoff,
     hydrateThreadMessages,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      activeModel: s.activeModel,
+      customModels: s.customModels,
+      liveFetchedModels: s.liveFetchedModels,
+      threads: s.threads,
+      messagesByThread: s.messagesByThread,
+      mode: s.mode,
+      pinnedContextByThread: s.pinnedContextByThread,
+      setActiveThreadId: s.setActiveThreadId,
+      setActiveModel: s.setActiveModel,
+      switchModelWithHandoff: s.switchModelWithHandoff,
+      hydrateThreadMessages: s.hydrateThreadMessages,
+    }))
+  );
 
   const currentThread = threads.find((t) => t.id === threadId);
   const threadMessages = messagesByThread[threadId] ?? [];

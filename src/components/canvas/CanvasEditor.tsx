@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Save, Sparkles, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +20,15 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
     appendArtifactVersion,
     canvasSelectedSnippet,
     setCanvasSelectedSnippet,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      activeModel: s.activeModel,
+      demoPreviewMode: s.demoPreviewMode,
+      appendArtifactVersion: s.appendArtifactVersion,
+      canvasSelectedSnippet: s.canvasSelectedSnippet,
+      setCanvasSelectedSnippet: s.setCanvasSelectedSnippet,
+    }))
+  );
   const [selectedText, setSelectedText] = useState('');
   const [instruction, setInstruction] = useState('');
   const [refining, setRefining] = useState(false);

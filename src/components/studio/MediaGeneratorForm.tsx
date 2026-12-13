@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import type {
   KlingCameraMotion,
   KlingModelVersion,
@@ -70,7 +71,17 @@ function MediaGeneratorFormInner({
     upsertStudioItem,
     cancelStudioJob,
     consumeStudioReuseDraft,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      studioItems: s.studioItems,
+      studioMode: s.studioMode,
+      demoPreviewMode: s.demoPreviewMode,
+      setDemoPreviewMode: s.setDemoPreviewMode,
+      upsertStudioItem: s.upsertStudioItem,
+      cancelStudioJob: s.cancelStudioJob,
+      consumeStudioReuseDraft: s.consumeStudioReuseDraft,
+    }))
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaType: MediaType = studioMode === 'i2v' ? 'video' : 'image';

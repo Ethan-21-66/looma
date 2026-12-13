@@ -29,6 +29,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_ORCHESTRATOR_MODEL_ID,
   getModelById,
@@ -232,7 +233,37 @@ function SettingsContent() {
     refreshModelsAndProviders,
     fetchLiveModels,
     startFeatureTour,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      activeModel: s.activeModel,
+      setActiveModel: s.setActiveModel,
+      orchestratorModel: s.orchestratorModel,
+      setOrchestratorModel: s.setOrchestratorModel,
+      ambientMotion: s.ambientMotion,
+      setAmbientMotion: s.setAmbientMotion,
+      reducedMotionOverride: s.reducedMotionOverride,
+      setReducedMotionOverride: s.setReducedMotionOverride,
+      privacyMode: s.privacyMode,
+      setPrivacyMode: s.setPrivacyMode,
+      demoPreviewMode: s.demoPreviewMode,
+      setDemoPreviewMode: s.setDemoPreviewMode,
+      connectedProviders: s.connectedProviders,
+      activeThreadId: s.activeThreadId,
+      messagesByThread: s.messagesByThread,
+      compressThreadContextNow: s.compressThreadContextNow,
+      clearAllWorkspaceData: s.clearAllWorkspaceData,
+      setShortcutsModalOpen: s.setShortcutsModalOpen,
+      rateLimitedUntilByProvider: s.rateLimitedUntilByProvider,
+      customProviders: s.customProviders,
+      customModels: s.customModels,
+      liveFetchedModels: s.liveFetchedModels,
+      providerStatuses: s.providerStatuses,
+      liveModelsCacheHit: s.liveModelsCacheHit,
+      refreshModelsAndProviders: s.refreshModelsAndProviders,
+      fetchLiveModels: s.fetchLiveModels,
+      startFeatureTour: s.startFeatureTour,
+    }))
+  );
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checking, setChecking] = useState(false);

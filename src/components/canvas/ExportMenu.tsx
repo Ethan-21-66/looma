@@ -31,7 +31,9 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedArtifact } from '@/types/ai';
 
 export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
-  const { setArtifactGoogleDocUrl } = useWorkspaceStore();
+  const setArtifactGoogleDocUrl = useWorkspaceStore(
+    (s) => s.setArtifactGoogleDocUrl
+  );
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
 
