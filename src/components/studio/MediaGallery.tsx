@@ -17,6 +17,7 @@ import {
   Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,17 @@ export function MediaGallery() {
     reuseStudioSettings,
     setDraft,
     setMode,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      studioItems: s.studioItems,
+      activeThreadId: s.activeThreadId,
+      openOrCreateArtifact: s.openOrCreateArtifact,
+      toggleFavoriteStudioItem: s.toggleFavoriteStudioItem,
+      reuseStudioSettings: s.reuseStudioSettings,
+      setDraft: s.setDraft,
+      setMode: s.setMode,
+    }))
+  );
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');

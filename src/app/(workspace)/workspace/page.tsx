@@ -7,6 +7,7 @@ import {
   Globe,
   PanelRight,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
 import { SetupChecklist } from '@/components/shell/SetupChecklist';
 import {
@@ -77,7 +78,19 @@ export default function WorkspaceHomePage() {
     setCanvasOpen,
     setTavilyEnabled,
     startFeatureTour,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      mode: s.mode,
+      compareModels: s.compareModels,
+      hasCompletedOnboarding: s.hasCompletedOnboarding,
+      applyCompareLineup: s.applyCompareLineup,
+      setDraft: s.setDraft,
+      setMode: s.setMode,
+      setCanvasOpen: s.setCanvasOpen,
+      setTavilyEnabled: s.setTavilyEnabled,
+      startFeatureTour: s.startFeatureTour,
+    }))
+  );
 
   useEffect(() => {
     if (typeof window !== 'undefined') {

@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
 import { cn } from '@/lib/utils';
 import type { ChatSSEEvent } from '@/types/ai';
@@ -73,7 +74,21 @@ function CanvasBody({
     selectArtifactFile,
     setArtifactFiles,
     clearCanvasConsoleLogs,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      artifactsById: s.artifactsById,
+      activeArtifactId: s.activeArtifactId,
+      activeModel: s.activeModel,
+      demoPreviewMode: s.demoPreviewMode,
+      canvasConsoleLogs: s.canvasConsoleLogs,
+      setActiveArtifactId: s.setActiveArtifactId,
+      openOrCreateArtifact: s.openOrCreateArtifact,
+      appendArtifactVersion: s.appendArtifactVersion,
+      selectArtifactFile: s.selectArtifactFile,
+      setArtifactFiles: s.setArtifactFiles,
+      clearCanvasConsoleLogs: s.clearCanvasConsoleLogs,
+    }))
+  );
 
   const [isConsoleOpen, setIsConsoleOpen] = useState(false);
   const [newFileName, setNewFileName] = useState('');
@@ -493,7 +508,12 @@ function CanvasBody({
 }
 
 export function LivingCanvas() {
-  const { isCanvasOpen, setCanvasOpen } = useWorkspaceStore();
+  const { isCanvasOpen, setCanvasOpen } = useWorkspaceStore(
+    useShallow((s) => ({
+      isCanvasOpen: s.isCanvasOpen,
+      setCanvasOpen: s.setCanvasOpen,
+    }))
+  );
   const isCompactViewport = useMediaQuery('(max-width: 1023px)');
   const isCompactDesktop = useMediaQuery('(max-width: 1280px)');
   const [widthPx, setWidthPx] = useState(460);
