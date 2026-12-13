@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import posixpath
 from typing import Literal
 
 
@@ -38,7 +39,7 @@ def default_db_path() -> str:
 
 def resolve_storage_mode(db_path: str | Path) -> Literal["ephemeral_tmp", "local_sqlite"]:
     """Classify storage location without exposing filesystem paths."""
-    normalized = os.path.normpath(str(db_path).strip())
+    normalized = posixpath.normpath(str(db_path).strip().replace("\\", "/"))
     if (
         normalized == "/tmp"
         or normalized.startswith("/tmp/")
@@ -62,6 +63,14 @@ class ApiSettings:
     cors_origins: list[str] = field(default_factory=default_dev_origins)
     cors_origin_regex: str | None = DEFAULT_DEV_ORIGIN_REGEX
     vercel_mode: bool = field(default_factory=is_vercel_runtime)
+    service_secret: str | None = None
+    is_vercel: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.is_vercel is None:
+            self.is_vercel = self.vercel_mode
+        else:
+            self.vercel_mode = self.is_vercel
 
 
 def load_api_settings() -> ApiSettings:
@@ -76,10 +85,13 @@ def load_api_settings() -> ApiSettings:
 
     raw_regex = os.getenv("CONTINUUM_CORS_ORIGIN_REGEX")
     origin_regex = DEFAULT_DEV_ORIGIN_REGEX if raw_regex is None else (raw_regex.strip() or None)
+    service_secret = os.getenv("LOOMA_BACKEND_SHARED_SECRET", "").strip() or None
 
     return ApiSettings(
         db_path=db_path,
         cors_origins=origins,
         cors_origin_regex=origin_regex,
         vercel_mode=vercel_mode,
+        service_secret=service_secret,
+        is_vercel=vercel_mode,
     )
