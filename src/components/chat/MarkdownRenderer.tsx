@@ -1,8 +1,7 @@
 'use client';
 
-import { Fragment, memo } from 'react';
+import { Fragment, memo, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import katex from 'katex';
 import { sanitizeHtmlWithDomPurify } from '@/lib/security/sanitize';
 import { cn } from '@/lib/utils';
 import { LocalErrorBoundary } from '@/components/shared/LocalErrorBoundary';
@@ -39,9 +38,64 @@ type ParsedBlock =
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'paragraph'; text: string };
 
+type KatexModule = typeof import('katex').default;
+
+let katexModule: KatexModule | null = null;
+let katexPromise: Promise<KatexModule | null> | null = null;
+
+function loadKatex(): Promise<KatexModule | null> {
+  if (katexModule) {
+    return Promise.resolve(katexModule);
+  }
+  if (!katexPromise) {
+    katexPromise = import('katex')
+      .then((mod) => {
+        katexModule = (mod.default ?? mod) as KatexModule;
+        return katexModule;
+      })
+      .catch(() => {
+        katexPromise = null;
+        return null;
+      });
+  }
+  return katexPromise;
+}
+
+const INLINE_MATH_REGEX = /\\\([^)]+\\\)|\$(?!\s)[^$\n]*?\S\$(?!\d)/;
+
+function textContainsInlineMath(text: string): boolean {
+  const withoutInlineCode = text.replace(/`[^`]+`/g, '');
+  return INLINE_MATH_REGEX.test(withoutInlineCode);
+}
+
+function blocksContainMath(blocks: ParsedBlock[]): boolean {
+  return blocks.some((block) => {
+    switch (block.type) {
+      case 'math':
+        return true;
+      case 'heading':
+      case 'blockquote':
+      case 'paragraph':
+        return textContainsInlineMath(block.text);
+      case 'list':
+        return block.items.some(textContainsInlineMath);
+      case 'tasklist':
+        return block.items.some((item) => textContainsInlineMath(item.text));
+      case 'table':
+        return (
+          block.headers.some(textContainsInlineMath) ||
+          block.rows.some((row) => row.some(textContainsInlineMath))
+        );
+      default:
+        return false;
+    }
+  });
+}
+
 function renderKatexHtml(expr: string, displayMode: boolean): string | null {
+  if (!katexModule) return null;
   try {
-    const raw = katex.renderToString(expr.trim(), {
+    const raw = katexModule.renderToString(expr.trim(), {
       displayMode,
       throwOnError: false,
       strict: 'ignore',
@@ -53,7 +107,10 @@ function renderKatexHtml(expr: string, displayMode: boolean): string | null {
   }
 }
 
-function renderInlineFormatting(text: string): React.ReactNode[] {
+function renderInlineFormatting(
+  text: string,
+  katexReady: boolean
+): React.ReactNode[] {
   const tokenRegex =
     /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\\\([^)]+\\\)|\$(?!\s)[^$\n]*?\S\$(?!\d)|\[[^\]]+\]\(https?:\/\/[^)]+\)|\*[^*]+\*)/g;
   const parts = text.split(tokenRegex);
@@ -98,7 +155,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       const expr = part.startsWith('\\(')
         ? part.slice(2, -2)
         : part.slice(1, -1);
-      const html = renderKatexHtml(expr, false);
+      const html = katexReady ? renderKatexHtml(expr, false) : null;
       if (html) {
         return (
           <span
@@ -318,10 +375,12 @@ function parseMarkdownBlocks(markdown: string): ParsedBlock[] {
 const MarkdownBlockItem = memo(function MarkdownBlockItem({
   block,
   isBlockStreaming,
+  katexReady,
   onOpenInCanvas,
 }: {
   block: ParsedBlock;
   isBlockStreaming: boolean;
+  katexReady: boolean;
   onOpenInCanvas?: (params: {
     title: string;
     artifactType: ArtifactType;
@@ -367,7 +426,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
   }
 
   if (block.type === 'math') {
-    const html = renderKatexHtml(block.content, true);
+    const html = katexReady ? renderKatexHtml(block.content, true) : null;
     return html ? (
       <div
         className="my-2 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-4 py-2 text-center"
@@ -384,20 +443,20 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
     if (block.level === 1) {
       return (
         <h1 className="pt-1 text-base font-bold tracking-tight">
-          {renderInlineFormatting(block.text)}
+          {renderInlineFormatting(block.text, katexReady)}
         </h1>
       );
     }
     if (block.level === 2) {
       return (
         <h2 className="pt-1 text-sm font-semibold">
-          {renderInlineFormatting(block.text)}
+          {renderInlineFormatting(block.text, katexReady)}
         </h2>
       );
     }
     return (
       <h3 className="font-mono text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-        {renderInlineFormatting(block.text)}
+        {renderInlineFormatting(block.text, katexReady)}
       </h3>
     );
   }
@@ -405,7 +464,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
   if (block.type === 'blockquote') {
     return (
       <blockquote className="border-l-2 border-[var(--accent-primary)]/60 pl-3 text-xs italic text-[var(--text-secondary)]">
-        {renderInlineFormatting(block.text)}
+        {renderInlineFormatting(block.text, katexReady)}
       </blockquote>
     );
   }
@@ -427,7 +486,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
               className="mt-1 size-3.5 accent-[var(--accent-primary)]"
             />
             <span className={item.checked ? 'line-through opacity-70' : ''}>
-              {renderInlineFormatting(item.text)}
+              {renderInlineFormatting(item.text, katexReady)}
             </span>
           </li>
         ))}
@@ -445,7 +504,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
         )}
       >
         {block.items.map((item, itemIdx) => (
-          <li key={itemIdx}>{renderInlineFormatting(item)}</li>
+          <li key={itemIdx}>{renderInlineFormatting(item, katexReady)}</li>
         ))}
       </Tag>
     );
@@ -462,7 +521,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
                   key={hIdx}
                   className="border-b border-[var(--border-hairline)] px-3 py-2"
                 >
-                  {renderInlineFormatting(header)}
+                  {renderInlineFormatting(header, katexReady)}
                 </th>
               ))}
             </tr>
@@ -475,7 +534,7 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
               >
                 {row.map((cell, cIdx) => (
                   <td key={cIdx} className="px-3 py-2">
-                    {renderInlineFormatting(cell)}
+                    {renderInlineFormatting(cell, katexReady)}
                   </td>
                 ))}
               </tr>
@@ -487,7 +546,9 @@ const MarkdownBlockItem = memo(function MarkdownBlockItem({
   }
 
   return (
-    <p className="whitespace-pre-wrap">{renderInlineFormatting(block.text)}</p>
+    <p className="whitespace-pre-wrap">
+      {renderInlineFormatting(block.text, katexReady)}
+    </p>
   );
 });
 
@@ -506,6 +567,26 @@ function MarkdownRendererImpl({
   }) => void;
 }) {
   const blocks = parseMarkdownBlocks(content);
+  const needsKatex = blocksContainMath(blocks);
+  const [katexLoaded, setKatexLoaded] = useState<boolean>(
+    () => katexModule !== null
+  );
+  const isKatexReady = katexLoaded || katexModule !== null;
+
+  useEffect(() => {
+    if (!needsKatex || katexModule) {
+      return;
+    }
+    let cancelled = false;
+    void loadKatex().then((mod) => {
+      if (!cancelled && mod) {
+        setKatexLoaded(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsKatex]);
 
   return (
     <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
@@ -514,6 +595,7 @@ function MarkdownRendererImpl({
           key={idx}
           block={block}
           isBlockStreaming={isStreaming && idx === blocks.length - 1}
+          katexReady={isKatexReady}
           onOpenInCanvas={onOpenInCanvas}
         />
       ))}

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { BookmarkPlus, FileDiff, GitBranch, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShallow } from 'zustand/react/shallow';
 import { computeLineDiff } from '@/lib/ai/diff';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +17,13 @@ export function VersionSlider({ artifact }: { artifact: UnifiedArtifact }) {
     selectArtifactVersion,
     restoreArtifactVersion,
     appendArtifactVersion,
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      selectArtifactVersion: s.selectArtifactVersion,
+      restoreArtifactVersion: s.restoreArtifactVersion,
+      appendArtifactVersion: s.appendArtifactVersion,
+    }))
+  );
   const [showDiff, setShowDiff] = useState(false);
   const [checkpointName, setCheckpointName] = useState('');
   const versions = artifact.versions ?? [];
