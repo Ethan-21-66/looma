@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import posixpath
 from typing import Literal
 
 
@@ -38,7 +39,7 @@ def default_db_path() -> str:
 
 def resolve_storage_mode(db_path: str | Path) -> Literal["ephemeral_tmp", "local_sqlite"]:
     """Classify storage location without exposing filesystem paths."""
-    normalized = os.path.normpath(str(db_path).strip())
+    normalized = posixpath.normpath(str(db_path).strip().replace("\\", "/"))
     if (
         normalized == "/tmp"
         or normalized.startswith("/tmp/")
