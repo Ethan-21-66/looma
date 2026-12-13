@@ -341,8 +341,9 @@ describe('Phase 6 Security Audit Matrix', () => {
     const prodCsp = buildContentSecurityPolicy({ nonce, isProd: true });
     expect(prodCsp).toContain("default-src 'self'");
     expect(prodCsp).toContain("frame-ancestors 'none'");
-    expect(prodCsp).toContain(`'nonce-${nonce}'`);
-    expect(prodCsp).toContain("'strict-dynamic'");
+    expect(prodCsp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(prodCsp).not.toContain("'strict-dynamic'");
+    expect(prodCsp).not.toContain("'unsafe-eval'");
   });
 
   it('distinguishes Looma session AUTH_REQUIRED from provider invalid API key errors', () => {

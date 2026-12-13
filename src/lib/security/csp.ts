@@ -19,18 +19,19 @@ export function generateCspNonce(): string {
 /**
  * Builds the Content-Security-Policy header string for a request.
  *
- * - Production (`isProd: true`): enforces `'nonce-<value>' 'strict-dynamic'` on `script-src`
- *   with NO `'unsafe-inline'` and NO `'unsafe-eval'`.
- * - Development (`isProd: false`): permits `'unsafe-inline' 'unsafe-eval'` alongside the nonce
- *   so Next.js Turbopack HMR works cleanly.
+ * Note: Next.js 16 `cacheComponents: true` (Partial Prerendering) serves cached
+ * static HTML shells whose `/_next/static/immutable/chunks/*.js` and hydration
+ * scripts cannot carry a per-request nonce. Omitting `'nonce-...'` and
+ * `'strict-dynamic'` from `script-src` ensures `'self'` and `'unsafe-inline'`
+ * remain active so cached chunks and Clerk scripts load cleanly, while keeping
+ * `'unsafe-eval'` strictly disabled in production.
  */
 export function buildContentSecurityPolicy({
-  nonce,
   isProd,
 }: BuildCspOptions): string {
   const scriptSrc = isProd
-    ? `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com`
-    : `script-src 'self' 'nonce-${nonce}' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com`;
+    ? "script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com"
+    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com";
 
   return [
     "default-src 'self'",

@@ -32,19 +32,18 @@ describe('CSP nonce builder & HSTS configuration', () => {
     expect(nonces.size).toBe(20);
   });
 
-  it('builds strict production CSP with nonce and strict-dynamic and NO unsafe-inline/unsafe-eval in script-src', () => {
+  it('builds production CSP compatible with Next.js cacheComponents and Clerk without unsafe-eval', () => {
     const nonce = generateCspNonce();
     const csp = buildContentSecurityPolicy({ nonce, isProd: true });
     const directives = parseDirectives(csp);
 
     const scriptSrc = directives.get('script-src') ?? '';
-    expect(scriptSrc).toContain(`'nonce-${nonce}'`);
-    expect(scriptSrc).toContain("'strict-dynamic'");
     expect(scriptSrc).toContain("'self'");
+    expect(scriptSrc).toContain("'unsafe-inline'");
     expect(scriptSrc).toContain('https://*.clerk.accounts.dev');
     expect(scriptSrc).toContain('https://*.clerk.com');
     expect(scriptSrc).toContain('https://challenges.cloudflare.com');
-    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'strict-dynamic'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
 
     // Preserved directives
@@ -68,13 +67,13 @@ describe('CSP nonce builder & HSTS configuration', () => {
     expect(directives.get('frame-ancestors')).toBe("'none'");
   });
 
-  it('builds development CSP allowing HMR unsafe-eval and unsafe-inline alongside nonce', () => {
+  it('builds development CSP allowing HMR unsafe-eval and unsafe-inline', () => {
     const nonce = generateCspNonce();
     const csp = buildContentSecurityPolicy({ nonce, isProd: false });
     const directives = parseDirectives(csp);
 
     const scriptSrc = directives.get('script-src') ?? '';
-    expect(scriptSrc).toContain(`'nonce-${nonce}'`);
+    expect(scriptSrc).toContain("'self'");
     expect(scriptSrc).toContain("'unsafe-eval'");
     expect(scriptSrc).toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'strict-dynamic'");
