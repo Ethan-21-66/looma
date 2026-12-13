@@ -28,12 +28,18 @@ export async function GET(req?: Request) {
   const requestId = getOrCreateRequestId(req);
   const startedAt = performance.now();
 
-  const dbStart = performance.now();
-  const [health, backendHealth] = await Promise.all([
-    checkSupabaseHealth(),
+  const [dbResult, backendHealth] = await Promise.all([
+    (async () => {
+      const dbStart = performance.now();
+      const result = await checkSupabaseHealth();
+      return {
+        health: result,
+        latencyMs: Math.max(0, Math.round(performance.now() - dbStart)),
+      };
+    })(),
     checkBackendHealth({ requestId }),
   ]);
-  const dbLatencyMs = Math.max(0, Math.round(performance.now() - dbStart));
+  const { health, latencyMs: dbLatencyMs } = dbResult;
 
   const envDiag = validateEnvDiagnostics();
   const auth = getAuthHealthStatus();

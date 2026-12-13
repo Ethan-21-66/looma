@@ -163,9 +163,7 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
   }
 
   try {
-    const { error } = await admin
-      .from('profiles')
-      .select('id', { count: 'exact', head: true });
+    const { error } = await admin.from('profiles').select('id').limit(1);
 
     if (error) {
       return {
