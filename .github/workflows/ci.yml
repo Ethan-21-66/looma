@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/vercel-prod-upgrades]
   pull_request:
-    branches: [main]
+    branches: [main, feat/vercel-prod-upgrades]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -37,6 +37,12 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Architecture guardrails
+        run: |
+          ! grep -rn "NEXT_PUBLIC_BACKEND_URL" src/components/ "src/app/(workspace)/"
+          ! sed -n '/^export const MODEL_CATALOG/,/^];/p' src/lib/ai/registry.ts | grep -n "gemini-2\.5-"
+          ! grep -En "^export const DEFAULT_.*gemini-2\.5-" src/lib/ai/registry.ts
 
       - name: Run unit & integration tests
         run: npm test
@@ -75,5 +81,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[api,dev]"
 
+      - name: Python syntax check
+        run: python -m compileall -q api orchestrator
+
       - name: Run pytest
-        run: pytest
+        run: pytest -q

@@ -13,6 +13,7 @@
 - **Kling Media Studio**: Async image and video generation console (`/studio`, `POST /api/studio/jobs`, `POST /api/studio/webhooks/kling`) with job polling, stale-job reaper, aspect-ratio/style controls, and media gallery.
 - **Encrypted BYOK Vault & Spend Controls**: Per-user Bring-Your-Own-Key storage encrypted server-side with AES-256-GCM (`iv` + `auth_tag`), spend budget tracking (`usage_ledger` + `record_usage_ledger_atomic` RPC), masked key hints, and privacy-mode log redaction.
 - **Document RAG & Web Search**: File upload validation (`src/lib/security/upload-guard.ts`), `unpdf` extraction, `pgvector` semantic chunk matching (`match_document_chunks`), and Tavily web search with citations.
+- **Server-Only Python Backend Bridge**: Optional Next.js server-to-server bridge (`src/lib/backend/client.ts`) authenticating to the FastAPI orchestration service via `LOOMA_BACKEND_URL` and `LOOMA_BACKEND_SHARED_SECRET` (`X-Looma-Service-Token`) — never exposed to browser bundles.
 - **Accessible Studio UI**: Obsidian Studio (dark) and Warm Studio Paper (light) themes, 30fps rAF stream coalescing (`src/lib/ai/stream-coalescer.ts`), command palette, slash commands, and keyboard shortcuts.
 
 ---
@@ -28,72 +29,16 @@
 - **Security & Infra**: AES-256-GCM BYOK encryption, DOMPurify, CSP headers, optional Upstash Redis rate limiting, optional VirusTotal upload scanning
 - **Observability**: `@sentry/nextjs` (with secret scrubbing), structured JSON logger, optional Arize AX OTLP tracing
 - **Testing & Quality**: Vitest, Testing Library, Playwright, `@axe-core/playwright`, ESLint 9
-- **Local/Desktop Backend Engine (`backend/`)**: Python `>= 3.11`, FastAPI, Uvicorn, LiteLLM, SQLite ledger, OS Keyring, PyWebView (optional), Pytest
+- **Python Orchestration Service (`backend/`)**: Python `>= 3.11`, FastAPI, Uvicorn, LiteLLM, SQLite ledger, OS Keyring, PyWebView (optional), Pytest
 
-> **Deployment Architecture:** The live Vercel deployment runs exclusively on the Next.js API routes (`src/app/api/`) + Supabase. The `backend/` directory is the standalone local/desktop Python orchestration engine (`continuum-orchestrator`) and is not used by the Vercel deployment.
-
----
-
-## Project Structure
-
-```text
-looma/
-├── .env.example                 # Template of all supported environment variables
-├── next.config.ts               # Next.js 16 config, CSP headers, Sentry integration
-├── playwright.config.ts         # Playwright E2E configuration
-├── vitest.config.mts            # Vitest unit/integration test configuration
-├── backend/                     # Standalone local/desktop Python/FastAPI orchestration engine
-│   ├── api/                     # FastAPI server, OS keyring vault & debug test UI
-│   ├── orchestrator/            # SQLite ledger, span compression, routing, handoffs & CLI
-│   ├── tests/                   # Pytest suite for backend & orchestrator
-│   ├── desktop.py               # Standalone desktop window launcher (PyWebView / Chromium)
-│   ├── pyproject.toml           # Python package metadata & dependencies (Python >= 3.11)
-│   ├── start.ps1                # Windows local startup script
-│   └── start.sh                 # macOS/Linux local startup script
-├── docs/                        # Architecture audits, hardening ledger, Postman collection
-├── e2e/                         # Playwright E2E & accessibility specs
-├── public/                      # Static assets & provider SVG icons
-├── scripts/
-│   └── smoke-live.ts            # Minimal-cost 1-token live provider smoke probe
-├── supabase/
-│   └── migrations/              # Ordered SQL migrations (0001 through 0013)
-└── src/
-    ├── app/
-    │   ├── (auth)/              # Clerk sign-in & sign-up routes
-    │   ├── (workspace)/         # /workspace, /c/[threadId], /studio, /settings
-    │   ├── api/                 # Route handlers (chat, compare, studio, keys, health, etc.)
-    │   └── page.tsx             # Public showcase landing page
-    ├── components/
-    │   ├── auth/                # Auth shell & Clerk session sync
-    │   ├── canvas/              # Canvas editor, preview, export, version slider
-    │   ├── chat/                # Thread stage, composer, markdown/mermaid/code cards
-    │   ├── compare/             # Split Arena & synthesis views
-    │   ├── settings/            # Prompt presets & usage analytics tabs
-    │   ├── shell/               # Workspace shell, rails, top bar, Living Canvas, modals
-    │   ├── showcase/            # Landing showcase canvas weave & narrative decks
-    │   ├── studio/              # Kling media generator form & gallery
-    │   └── ui/                  # Shared UI primitives
-    ├── hooks/                   # Custom React hooks
-    ├── lib/
-    │   ├── ai/                  # Provider adapters, model registry, router, orchestrator, RAG, Kling, Tavily
-    │   ├── api/                 # Auth guard, Zod contracts, error normalization
-    │   ├── cache/               # Bounded TTL cache utilities
-    │   ├── commands/            # Slash command registry
-    │   ├── db/                  # Supabase clients & query helpers
-    │   ├── security/            # AES-256-GCM encryption, rate limiter, sanitization, SSRF & upload guards
-    │   ├── server/              # Server runtime LRU cache
-    │   ├── showcase/            # Showcase scroll-spy, rAF scheduler, stream tokens
-    │   └── telemetry/           # Logger & OTLP/Sentry tracer
-    ├── stores/                  # Zustand workspace store
-    └── types/                   # Shared TypeScript definitions
-```
+> **Deployment & Bridge Architecture:** The Vercel deployment runs the Next.js 16 App Router application (`src/app/api/`) + Supabase at the repository root. The `backend/` directory houses the Python/FastAPI orchestration service (`continuum-orchestrator`), which can run standalone/desktop locally or connect to Next.js exclusively over the server-only bridge (`LOOMA_BACKEND_URL` + `LOOMA_BACKEND_SHARED_SECRET`).
 
 ---
 
 ## Prerequisites
 
-- **Node.js** `>= 20` (developed with Node `v26.x`) and **npm**
-- **Python** `>= 3.11` (optional — only needed to run or test the standalone local/desktop `backend/` engine)
+- **Node.js** `>= 20` (CI runs Node `22`) and **npm**
+- **Python** `>= 3.11` (needed to run or test the `backend/` orchestration service)
 - **Clerk** application (publishable & secret keys)
 - **Supabase** project with `pgvector` enabled (or `SUPABASE_MOCK_MODE=true` for offline UI development)
 - At least one AI provider API key (e.g., `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENROUTER_API_KEY`) — or add user-scoped keys via **Settings** (BYOK)
@@ -101,6 +46,8 @@ looma/
 ---
 
 ## Local Setup
+
+### Frontend (Next.js 16 at Repo Root)
 
 1. **Install dependencies**
    ```bash
@@ -118,7 +65,7 @@ looma/
    > **Local UI boot without Supabase:** In non-production environments, you can set `SUPABASE_MOCK_MODE=true` in `.env.local` to run the UI against the local mock fallback.
 
 3. **Apply Supabase database migrations**
-   Run the SQL migrations in `supabase/migrations/` in numeric order (`0001_initial_schema.sql` through `0013_phase7_revoke_anon_rpc_execute.sql`) via the Supabase SQL Editor or Supabase CLI (`supabase db push`).
+   Run the SQL migrations in `supabase/migrations/` in numeric order (`0001_initial_schema.sql` through `0014_vercel_prod_upgrades.sql`) via the Supabase SQL Editor or Supabase CLI (`supabase db push`).
 
 4. **Start the development server**
    ```bash
@@ -126,43 +73,25 @@ looma/
    ```
    Open [http://localhost:3000](http://localhost:3000).
 
-### Standalone Local/Desktop Python Backend (`backend/`)
+### Python Orchestration Service (`backend/`)
 
-> While the live Vercel deployment uses Next.js API routes (`src/app/api/`) + Supabase, `backend/` contains the standalone local/desktop Python orchestration engine (`continuum-orchestrator`) powered by FastAPI, LiteLLM, and SQLite.
-
-1. **Create and activate a virtual environment inside `backend/`**
+1. **Create the virtual environment, install dependencies, and start the FastAPI server**
    ```bash
-   cd backend
-   python3 -m venv .venv
-   # macOS / Linux:
-   source .venv/bin/activate
-   # Windows (PowerShell):
-   # .\.venv\Scripts\Activate.ps1
+   cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[api,dev]" && ./start.sh
    ```
+   - On Windows PowerShell, activate `.venv\Scripts\Activate.ps1`, install `pip install -e ".[api,dev]"`, and run `.\start.ps1`.
+   - For native desktop window support, install `.[api,desktop,dev]` and pass `--desktop`.
 
-2. **Install dependencies from `backend/pyproject.toml`**
+2. **Run the Python test suite**
    ```bash
-   pip install -e ".[api,dev]"
-   # Optional native desktop window support:
-   # pip install -e ".[api,desktop,dev]"
-   ```
-
-3. **Run the Python test suite**
-   ```bash
-   pytest
-   ```
-
-4. **Start the local FastAPI backend (optional)**
-   ```bash
-   uvicorn api.app:app --host 127.0.0.1 --port 8000 --reload
-   # Or use ./start.sh (macOS/Linux) / .\start.ps1 (Windows), with --desktop for desktop mode
+   cd backend && .venv/bin/pytest -q
    ```
 
 ---
 
 ## Environment Variables
 
-See [`.env.example`](.env.example) for the full template. Variable validation is enforced in `src/lib/env.ts`.
+See [`.env.example`](.env.example) and [`backend/.env.example`](backend/.env.example) for full templates. Variable validation is enforced in `src/lib/env.ts`.
 
 ### Core Application, Auth, Database & Security
 
@@ -181,6 +110,15 @@ See [`.env.example`](.env.example) for the full template. Variable validation is
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes (prod) | Supabase service role key (server-only) |
 | `SUPABASE_MOCK_MODE` | No (default `false`) | Enables local mock fallback in non-production environments |
 | `BYOK_ENCRYPTION_SECRET` | Yes (prod) | 64-char hex string (or `>= 32` chars) for AES-256-GCM BYOK encryption |
+
+### Server-Only Python Backend Bridge
+
+Never expose backend URLs or secrets via `NEXT_PUBLIC_*` variables. All Next.js → FastAPI communication happens server-side in `src/lib/backend/client.ts`.
+
+| Variable | Required | Description |
+|---|---|---|
+| `LOOMA_BACKEND_URL` | Optional | Server-only base URL for the FastAPI orchestration service (e.g. `http://127.0.0.1:8000`) |
+| `LOOMA_BACKEND_SHARED_SECRET` | Optional (Yes for bridge prod) | Shared secret sent as `X-Looma-Service-Token` between Next.js server routes and `backend/` |
 
 ### Platform AI, Search & Media Provider Fallbacks
 
@@ -216,7 +154,7 @@ Platform keys act as defaults when a user has not stored a personal BYOK key in 
 
 ---
 
-## Usage & Scripts
+## Usage, Scripts & PR Workflow
 
 ### Application Routes
 
@@ -253,6 +191,6 @@ npm start
 # Run Playwright E2E tests (starts dev server on port 3100 if PLAYWRIGHT_BASE_URL is unset)
 npm run test:e2e
 ```
-## Author
-- Shivam Singla
+## Authors
 - Saksham
+- Shivam Singla

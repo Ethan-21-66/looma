@@ -3,6 +3,7 @@ import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey } from '@/lib/ai/router';
 import { HealthResponseSchema } from '@/lib/api/contracts';
 import { getOrCreateRequestId, withRequestIdHeader } from '@/lib/api/errors';
+import { checkBackendHealth } from '@/lib/backend/client';
 import { checkSupabaseHealth } from '@/lib/db/queries';
 import { isPlaceholderValue, validateEnvDiagnostics } from '@/lib/env';
 import { resolveSentryDsn } from '@/lib/security/sentry-scrub';
@@ -27,9 +28,18 @@ export async function GET(req?: Request) {
   const requestId = getOrCreateRequestId(req);
   const startedAt = performance.now();
 
-  const dbStart = performance.now();
-  const health = await checkSupabaseHealth();
-  const dbLatencyMs = Math.max(0, Math.round(performance.now() - dbStart));
+  const [dbResult, backendHealth] = await Promise.all([
+    (async () => {
+      const dbStart = performance.now();
+      const result = await checkSupabaseHealth();
+      return {
+        health: result,
+        latencyMs: Math.max(0, Math.round(performance.now() - dbStart)),
+      };
+    })(),
+    checkBackendHealth({ requestId }),
+  ]);
+  const { health, latencyMs: dbLatencyMs } = dbResult;
 
   const envDiag = validateEnvDiagnostics();
   const auth = getAuthHealthStatus();
@@ -79,6 +89,7 @@ export async function GET(req?: Request) {
         mockMode: envDiag.mockMode,
         missingRequired: envDiag.missingRequired,
       },
+      backend: backendHealth,
     },
     auth,
     providers,

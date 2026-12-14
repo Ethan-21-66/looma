@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hmac
+import logging
 from pathlib import Path
-from typing import Any
+import re
+from typing import Any, Awaitable, Callable
+import uuid
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from orchestrator.ledger import LedgerStore
@@ -15,6 +19,7 @@ from orchestrator.router import WorkspaceRouter
 from .key_vault import AccountKeyVault
 from .routes_accounts import accounts_router
 from .routes_artifacts import create_artifacts_router
+from .routes_bridge import create_bridge_router
 from .routes_models import models_router
 from .routes_sessions import create_sessions_router
 from .routes_turns import create_turns_router
@@ -37,6 +42,16 @@ from .serializers import (
     _turn_to_schema,
     detect_provider_key,
 )
+
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+def _resolve_request_id(raw_value: str | None) -> str:
+    candidate = (raw_value or "").strip()
+    if candidate and _REQUEST_ID_RE.match(candidate):
+        return candidate
+    return str(uuid.uuid4())
+
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -113,6 +128,11 @@ def create_app(
 ) -> FastAPI:
     """Create a decoupled FastAPI application backed by the core orchestrator engine."""
     resolved = settings or load_api_settings()
+    if resolved.is_vercel and resolved.service_secret is None:
+        logging.warning(
+            "VERCEL=1 is set without LOOMA_BACKEND_SHARED_SECRET; service-token auth is disabled."
+        )
+
     final_db_path = str(db_path) if db_path is not None else resolved.db_path
     final_origins = cors_origins if cors_origins is not None else resolved.cors_origins
     final_regex = cors_origin_regex if cors_origin_regex is not None else resolved.cors_origin_regex
@@ -122,6 +142,8 @@ def create_app(
         cors_origins=final_origins,
         cors_origin_regex=final_regex,
         vercel_mode=resolved.vercel_mode,
+        service_secret=resolved.service_secret,
+        is_vercel=resolved.is_vercel,
     )
 
     ledger = LedgerStore(final_db_path)
@@ -155,6 +177,33 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @application.middleware("http")
+    async def service_auth_and_request_id(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        request_id = _resolve_request_id(request.headers.get("X-Request-Id"))
+
+        if effective_settings.service_secret is not None:
+            is_public = request.method == "OPTIONS" or (
+                request.method == "GET" and request.url.path == "/health"
+            )
+            if not is_public:
+                provided = request.headers.get("X-Looma-Service-Token", "")
+                if not provided or not hmac.compare_digest(
+                    provided.encode("utf-8"),
+                    effective_settings.service_secret.encode("utf-8"),
+                ):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "Invalid or missing service token"},
+                        headers={"X-Request-Id": request_id},
+                    )
+
+        response = await call_next(request)
+        response.headers["X-Request-Id"] = request_id
+        return response
+
     @application.get("/health")
     def health() -> dict[str, Any]:
         active_vault: AccountKeyVault = application.state.key_vault
@@ -179,6 +228,7 @@ def create_app(
 
     application.include_router(accounts_router)
     application.include_router(models_router)
+    application.include_router(create_bridge_router(effective_settings))
     application.include_router(create_sessions_router(ledger))
     application.include_router(create_turns_router(ledger, router))
     application.include_router(create_artifacts_router(ledger, router))

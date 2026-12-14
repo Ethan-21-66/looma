@@ -183,7 +183,10 @@ def test_health_diagnostics_modes_and_no_sensitive_leaks(tmp_path, monkeypatch):
     secret_key = "sk-or-v1-supersecret-never-leak-health-9999"
 
     # 1. Local SQLite + in-memory vault + non-Vercel
-    local_db = tmp_path / "local_health_check.sqlite3"
+    # Use a relative path inside tmp_path so Linux CI (where tmp_path lives under /tmp)
+    # still exercises the non-ephemeral local_sqlite classification cleanly.
+    monkeypatch.chdir(tmp_path)
+    local_db = Path("local_health_check.sqlite3")
     mem_vault = AccountKeyVault(backend=InMemorySecretBackend(), backend_name="memory")
     mem_vault.connect(secret_key)
     local_app = create_app(db_path=local_db, key_vault=mem_vault)
