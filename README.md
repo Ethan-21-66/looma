@@ -257,9 +257,3 @@ npm start
 npm run test:e2e
 ```
 
-### GitHub PR & CI Workflow
-
-1. Create a feature branch from `feat/vercel-prod-upgrades`.
-2. Open a Pull Request into `feat/vercel-prod-upgrades`.
-3. Wait for GitHub Actions CI (`.github/workflows/ci.yml`) to pass both `verify` (typecheck, lint, architecture guardrails, Vitest, production build) and `backend-verify` (`python -m compileall -q api orchestrator`, `pytest -q`).
-4. Merge `feat/vercel-prod-upgrades` into `main` to trigger the Vercel production deployment.
