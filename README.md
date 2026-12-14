@@ -253,3 +253,6 @@ npm start
 # Run Playwright E2E tests (starts dev server on port 3100 if PLAYWRIGHT_BASE_URL is unset)
 npm run test:e2e
 ```
+## Author
+- Shivam Singla
+- Saksham
