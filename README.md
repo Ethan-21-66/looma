@@ -35,68 +35,6 @@
 
 ---
 
-## Project Structure
-
-```text
-looma/
-├── .env.example                 # Template of all supported environment variables
-├── .github/workflows/ci.yml     # GitHub Actions CI (typecheck, lint, guardrails, Vitest, build, pytest)
-├── next.config.ts               # Next.js 16 config, security headers, Sentry integration
-├── playwright.config.ts         # Playwright E2E configuration
-├── vercel.json                  # Vercel cron and deployment configuration
-├── vitest.config.mts            # Vitest unit/integration test configuration
-├── src/                         # Next.js 16 App Router application
-│   ├── app/
-│   │   ├── (auth)/              # Clerk sign-in & sign-up routes
-│   │   ├── (workspace)/         # /workspace, /c/[threadId], /studio, /settings
-│   │   ├── api/                 # Route handlers (chat, compare, studio, keys, health, etc.)
-│   │   ├── layout.tsx           # Root layout, theme & Clerk providers
-│   │   └── page.tsx             # Public showcase landing page
-│   ├── components/
-│   │   ├── auth/                # Auth shell & Clerk session sync
-│   │   ├── canvas/              # Canvas editor, preview, export, version slider
-│   │   ├── chat/                # Thread stage, composer, markdown/mermaid/code cards
-│   │   ├── compare/             # Split Arena & synthesis views
-│   │   ├── settings/            # Modular settings tabs (General, Appearance, Models, Vault, Privacy/Budget, Usage)
-│   │   ├── shell/               # Workspace shell, rails, top bar, Living Canvas, modals
-│   │   ├── showcase/            # Landing showcase canvas weave & narrative decks
-│   │   ├── studio/              # Kling media generator form & gallery
-│   │   └── ui/                  # Shared UI primitives
-│   ├── hooks/                   # Custom React hooks
-│   ├── lib/
-│   │   ├── ai/                  # Provider adapters, model registry, router, orchestrator, RAG, Kling, Tavily
-│   │   ├── api/                 # Auth guard, Zod contracts, error normalization
-│   │   ├── backend/             # Server-only Python FastAPI bridge client (client.ts)
-│   │   ├── cache/               # Bounded TTL cache utilities
-│   │   ├── commands/            # Slash command registry
-│   │   ├── db/                  # Supabase clients & modular query modules (queries/)
-│   │   ├── security/            # AES-256-GCM encryption, rate limiter, sanitization, SSRF & upload guards
-│   │   ├── server/              # Server runtime LRU cache
-│   │   ├── showcase/            # Showcase scroll-spy, rAF scheduler, stream tokens
-│   │   └── telemetry/           # Logger & OTLP/Sentry tracer
-│   ├── stores/                  # Zustand workspace store
-│   ├── types/                   # Shared TypeScript definitions
-│   └── proxy.ts                 # Clerk auth middleware & x-request-id tracing
-├── supabase/
-│   └── migrations/              # Ordered SQL migrations (0001 through 0014)
-├── e2e/                         # Playwright E2E & accessibility specs
-├── public/                      # Static assets & provider SVG icons
-├── scripts/
-│   └── smoke-live.ts            # Minimal-cost 1-token live provider smoke probe
-├── docs/                        # Architecture audits, hardening ledger, Postman collection
-└── backend/                     # Python/FastAPI orchestration service
-    ├── api/                     # FastAPI app, modular APIRouters (sessions, turns, artifacts, bridge, accounts, models)
-    ├── orchestrator/            # SQLite ledger, span compression, routing, handoffs & CLI
-    ├── tests/                   # Pytest suite (bridge auth, router modularity, orchestrator)
-    ├── .env.example             # Backend-specific environment template
-    ├── desktop.py               # Standalone desktop window launcher (PyWebView / Chromium)
-    ├── pyproject.toml           # Python package metadata & dependencies (Python >= 3.11)
-    ├── start.ps1                # Windows local startup script
-    └── start.sh                 # macOS/Linux local startup script
-```
-
----
-
 ## Prerequisites
 
 - **Node.js** `>= 20` (CI runs Node `22`) and **npm**
@@ -148,9 +86,6 @@ looma/
    ```bash
    cd backend && .venv/bin/pytest -q
    ```
-
-3. **Connect Next.js to the backend via the server-only bridge (optional)**
-   Set `LOOMA_BACKEND_URL` (for example `http://127.0.0.1:8000`) and a matching `LOOMA_BACKEND_SHARED_SECRET` in both root `.env.local` and `backend/.env`.
 
 ---
 
@@ -229,31 +164,6 @@ Platform keys act as defaults when a user has not stored a personal BYOK key in 
 - `/studio` — Kling AI image and video generation studio
 - `/settings` — Encrypted BYOK key management, custom OpenAI-compatible providers, prompt presets, privacy mode, and usage/spend analytics
 
-### Common Commands
-
-```bash
-# Run development server (Turbopack)
-npm run dev
-
-# Type-check with TypeScript
-npm run typecheck
-
-# Lint with ESLint
-npm run lint
-
-# Run unit & integration tests (Vitest)
-npm test
-
-# Watch unit tests
-npm run test:watch
-
-# Build production bundle
-npm run build
-
-# Start production server
-npm start
-
-# Run Playwright E2E tests (starts dev server on port 3100 if PLAYWRIGHT_BASE_URL is unset)
-npm run test:e2e
-```
-
+## Authors
+- Saksham
+- Shivam Singla
