@@ -20,6 +20,7 @@ import { getDownloadExtension } from '@/lib/ai/artifacts';
 import { buildZipBlob } from '@/lib/ai/zip';
 import { buildApaPrintHtml, buildDocxBlob } from '@/lib/canvas/markdown-html';
 import { escapeHtml } from '@/lib/security/sanitize';
+import { copyTextSafe } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -48,7 +49,11 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
 
   const handleCopy = async () => {
     if (!exportText) return;
-    await navigator.clipboard.writeText(exportText);
+    const ok = await copyTextSafe(exportText);
+    if (!ok) {
+      toast.error('Clipboard blocked by browser — select text to copy');
+      return;
+    }
     setCopied(true);
     toast.success('Copied artifact to clipboard');
     setTimeout(() => setCopied(false), 1500);
@@ -109,7 +114,7 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
         const data = (await res.json()) as { shareToken?: string | null };
         if (data.shareToken) {
           const shareUrl = `${window.location.origin}/workspace?sharedArtifact=${encodeURIComponent(data.shareToken)}`;
-          await navigator.clipboard.writeText(shareUrl);
+          await copyTextSafe(shareUrl);
           toast.success('Copied server-backed artifact share link');
           return;
         }
@@ -125,7 +130,7 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
     });
     const encoded = btoa(unescape(encodeURIComponent(payload)));
     const shareUrl = `${window.location.origin}/workspace?sharedArtifact=${encoded}`;
-    await navigator.clipboard.writeText(shareUrl);
+    await copyTextSafe(shareUrl);
     toast.success('Copied shareable artifact link');
   };
 
@@ -133,54 +138,55 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
     if (!exportText) return;
     const safeSrcDoc = escapeHtml(exportText);
     const snippet = `<iframe title="${escapeHtml(artifact.title)}" sandbox="allow-scripts" srcdoc="${safeSrcDoc}" style="width:100%;min-height:420px;border:1px solid #e5e7eb;border-radius:12px;"></iframe>`;
-    await navigator.clipboard.writeText(snippet);
+    await copyTextSafe(snippet);
     toast.success('Copied embed <iframe> snippet');
   };
 
   const handlePrintPdf = () => {
     if (!exportText) return;
-    if (artifact.artifactType === 'html') {
-      const printFrame = document.createElement('iframe');
-      printFrame.setAttribute('sandbox', 'allow-modals');
-      printFrame.setAttribute('title', `Print ${artifact.title}`);
-      printFrame.style.position = 'fixed';
-      printFrame.style.right = '0';
-      printFrame.style.bottom = '0';
-      printFrame.style.width = '0';
-      printFrame.style.height = '0';
-      printFrame.style.border = '0';
-      const cspSafeHtml = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https:;"><title>${escapeHtml(artifact.title)}</title></head><body style="padding:24px;font-family:system-ui,sans-serif;">${exportText}</body></html>`;
-      printFrame.onload = () => {
-        try {
-          printFrame.contentWindow?.focus();
-          printFrame.contentWindow?.print();
-        } catch {
-          toast.error('Print blocked by browser sandbox; use Download HTML instead');
-        } finally {
-          window.setTimeout(() => {
-            printFrame.remove();
-          }, 1500);
-        }
-      };
-      printFrame.srcdoc = cspSafeHtml;
-      document.body.appendChild(printFrame);
-      return;
-    }
+    const printableHtml =
+      artifact.artifactType === 'html'
+        ? `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https:;"><title>${escapeHtml(artifact.title)}</title></head><body style="padding:24px;font-family:system-ui,sans-serif;">${exportText}</body></html>`
+        : buildApaPrintHtml(artifact.title, exportText, artifact.artifactType);
 
-    const win = window.open('', '_blank', 'width=900,height=760');
-    if (!win) {
-      toast.error('Allow popups to print or save as PDF');
-      return;
+    // Hidden iframe print works reliably in Safari macOS and Windows Chrome without popup blockers
+    const printFrame = document.createElement('iframe');
+    if (artifact.artifactType === 'html') {
+      printFrame.setAttribute('sandbox', 'allow-modals');
     }
-    const printableHtml = buildApaPrintHtml(
-      artifact.title,
-      exportText,
-      artifact.artifactType
-    );
-    win.document.write(printableHtml);
-    win.document.close();
-    win.focus();
-    win.print();
+    printFrame.setAttribute('title', `Print ${artifact.title}`);
+    printFrame.style.position = 'fixed';
+    printFrame.style.right = '0';
+    printFrame.style.bottom = '0';
+    printFrame.style.width = '0';
+    printFrame.style.height = '0';
+    printFrame.style.border = '0';
+    printFrame.onload = () => {
+      try {
+        printFrame.contentWindow?.focus();
+        printFrame.contentWindow?.print();
+      } catch {
+        if (artifact.artifactType === 'html') {
+          toast.error('Print blocked by browser sandbox; use Download HTML instead');
+        } else {
+          const win = window.open('', '_blank', 'width=900,height=760');
+          if (win) {
+            win.document.write(printableHtml);
+            win.document.close();
+            win.focus();
+            win.print();
+          } else {
+            toast.error('Allow popups to print or save as PDF');
+          }
+        }
+      } finally {
+        window.setTimeout(() => {
+          printFrame.remove();
+        }, 2000);
+      }
+    };
+    printFrame.srcdoc = printableHtml;
+    document.body.appendChild(printFrame);
   };
 
   const handleExportPng = () => {

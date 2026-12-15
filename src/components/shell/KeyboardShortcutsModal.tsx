@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useModifierKey } from '@/hooks/useModifierKey';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 interface ShortcutItem {
@@ -19,10 +20,10 @@ const SHORTCUT_GROUPS: Array<{ title: string; items: ShortcutItem[] }> = [
   {
     title: 'Navigation & Search',
     items: [
-      { keys: ['⌘', 'K'], description: 'Open Global Search & Command Palette' },
-      { keys: ['⌘', 'N'], description: 'Start a new conversation thread' },
-      { keys: ['⌘', '\\'], description: 'Collapse or expand left sidebar' },
-      { keys: ['⌘', 'F'], description: 'Focus full-content sidebar search' },
+      { keys: ['MOD', 'K'], description: 'Open Global Search & Command Palette' },
+      { keys: ['MOD', 'N'], description: 'Start a new conversation thread' },
+      { keys: ['MOD', '\\'], description: 'Collapse or expand left sidebar' },
+      { keys: ['MOD', 'F'], description: 'Focus full-content sidebar search' },
       { keys: ['?'], description: 'Open this Keyboard Shortcuts reference' },
     ],
   },
@@ -47,6 +48,7 @@ const SHORTCUT_GROUPS: Array<{ title: string; items: ShortcutItem[] }> = [
 ];
 
 export function KeyboardShortcutsModal() {
+  const { modKey } = useModifierKey();
   const isShortcutsModalOpen = useWorkspaceStore(
     (s) => s.isShortcutsModalOpen
   );
@@ -83,14 +85,17 @@ export function KeyboardShortcutsModal() {
                       {item.description}
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
-                      {item.keys.map((keyLabel) => (
-                        <kbd
-                          key={`${item.description}-${keyLabel}`}
-                          className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]"
-                        >
-                          {keyLabel}
-                        </kbd>
-                      ))}
+                      {item.keys.map((rawKeyLabel) => {
+                        const keyLabel = rawKeyLabel === 'MOD' ? modKey : rawKeyLabel;
+                        return (
+                          <kbd
+                            key={`${item.description}-${rawKeyLabel}`}
+                            className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]"
+                          >
+                            {keyLabel}
+                          </kbd>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}

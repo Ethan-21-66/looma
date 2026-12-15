@@ -81,6 +81,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useModifierKey } from '@/hooks/useModifierKey';
 import {
   useWorkspaceStore,
   type WorkspaceThread,
@@ -453,6 +454,7 @@ const RailContent = memo(function RailContent({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { formatShortcut } = useModifierKey();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
@@ -906,19 +908,19 @@ const RailContent = memo(function RailContent({
               <TooltipContent side="bottom" sideOffset={6} className="flex items-center gap-2">
                 <span>{isLeftRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
                 <kbd className="rounded border border-current/20 px-1 py-0.5 font-mono text-[10px]">
-                  ⌘\
+                  {formatShortcut('\\')}
                 </kbd>
               </TooltipContent>
             </Tooltip>
           </>
         ) : (
-          <RailTooltip enabled label="Expand sidebar" shortcut="⌘\">
+          <RailTooltip enabled label="Expand sidebar" shortcut={formatShortcut('\\')}>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               onClick={toggleLeftRail}
-              title="Expand sidebar (⌘\)"
+              title={`Expand sidebar (${formatShortcut('\\')})`}
               aria-label="Expand sidebar"
               className="size-9 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
@@ -930,11 +932,11 @@ const RailContent = memo(function RailContent({
 
       {/* Primary New Thread CTA */}
       <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'px-2' : 'px-3.5')}>
-        <RailTooltip enabled={collapsed} label="New Thread" shortcut="⌘N">
+        <RailTooltip enabled={collapsed} label="New Thread" shortcut={formatShortcut('N')}>
           <button
             type="button"
             onClick={handleNewThread}
-            title="New Thread (⌘N)"
+            title={`New Thread (${formatShortcut('N')})`}
             aria-label={collapsed ? 'New Thread' : undefined}
             className={cn(
               'flex w-full items-center rounded-lg bg-[var(--accent-fill-strong)] text-[var(--accent-ink)] transition-all duration-150 hover:opacity-95 active:translate-y-0',
@@ -952,7 +954,7 @@ const RailContent = memo(function RailContent({
                 aria-hidden="true"
                 className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-current"
               >
-                ⌘N
+                {formatShortcut('N')}
               </kbd>
             )}
           </button>
@@ -1207,7 +1209,7 @@ const RailContent = memo(function RailContent({
                     </button>
                   ) : (
                     <kbd className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
-                      ⌘F
+                      {formatShortcut('F')}
                     </kbd>
                   )}
                 </div>

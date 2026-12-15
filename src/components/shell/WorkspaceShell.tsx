@@ -163,7 +163,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [setCommandPaletteOpen, setShortcutsModalOpen]);
 
   return (
-    <div className="relative isolate flex h-screen w-full overflow-hidden bg-transparent text-foreground">
+    <div className="relative isolate flex h-screen h-[100dvh] w-full overflow-hidden bg-transparent text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded-md focus:bg-[var(--bg-surface)] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
@@ -196,7 +196,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-transparent focus:outline-none"
+          style={{ scrollbarGutter: 'stable' }}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain bg-transparent focus:outline-none"
         >
           {children}
         </main>

@@ -39,7 +39,7 @@ import {
   getModelById,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
-import { cn } from '@/lib/utils';
+import { cn, copyTextSafe } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -61,6 +61,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useModifierKey } from '@/hooks/useModifierKey';
 import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ThreadMode } from '@/types/database';
 import { ModelPickerPopover } from './ModelPickerPopover';
@@ -555,7 +556,7 @@ function TopBarImpl() {
       if (data.shareToken && typeof window !== 'undefined') {
         const nextUrl = `${window.location.origin}/share?token=${encodeURIComponent(data.shareToken)}`;
         setShareUrl(nextUrl);
-        await navigator.clipboard.writeText(nextUrl);
+        await copyTextSafe(nextUrl);
         toast.success('Copied read-only Share Thread Link');
       }
     } catch {
@@ -587,6 +588,7 @@ function TopBarImpl() {
 
   const isTightViewport = useMediaQuery('(max-width: 1120px)');
   const shouldCompactModelPicker = Boolean(isCanvasOpen || isTightViewport);
+  const { formatShortcut } = useModifierKey();
 
   return (
     <header className="@container/topbar sticky top-0 z-20 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 px-3 backdrop-blur-md sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-4 @[900px]/topbar:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -678,19 +680,19 @@ function TopBarImpl() {
                 variant="outline"
                 size="sm"
                 onClick={() => setCommandPaletteOpen(true)}
-                title="Open command palette (⌘K)"
+                title={`Open command palette (${formatShortcut('K')})`}
                 className="hidden h-8 gap-1.5 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-secondary)] shadow-none hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] @[760px]/topbar:inline-flex"
               >
                 <Search className="size-3.5" strokeWidth={1.75} />
                 <span className="sr-only">Open command palette</span>
                 <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1 py-0.2 font-mono text-[10px] tabular-nums text-[var(--text-primary)]">
-                  ⌘K
+                  {formatShortcut('K')}
                 </kbd>
               </Button>
             }
           />
           <TooltipContent side="bottom" sideOffset={6}>
-            Command palette (⌘K)
+            Command palette ({formatShortcut('K')})
           </TooltipContent>
         </Tooltip>
 

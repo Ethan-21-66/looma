@@ -42,7 +42,7 @@ function AmbientBackgroundImpl() {
       {/* GPU-composited animated ambient aurora orbs (subtle, never overpowering content) */}
       <div
         className={cn(
-          'absolute -top-[22%] -left-[12%] h-[68vh] w-[68vw] rounded-full opacity-100',
+          'absolute -top-[22%] -left-[12%] h-[68vh] w-[68vw] transform-gpu rounded-full opacity-100 [backface-visibility:hidden]',
           animate && 'studio-sweep-a'
         )}
         style={{
@@ -54,7 +54,7 @@ function AmbientBackgroundImpl() {
 
       <div
         className={cn(
-          'absolute -right-[14%] -bottom-[24%] h-[72vh] w-[72vw] rounded-full opacity-100',
+          'absolute -right-[14%] -bottom-[24%] h-[72vh] w-[72vw] transform-gpu rounded-full opacity-100 [backface-visibility:hidden]',
           animate && 'studio-sweep-b'
         )}
         style={{
@@ -66,7 +66,7 @@ function AmbientBackgroundImpl() {
 
       <div
         className={cn(
-          'absolute top-[28%] left-[32%] h-[46vh] w-[46vw] rounded-full opacity-90',
+          'absolute top-[28%] left-[32%] h-[46vh] w-[46vw] transform-gpu rounded-full opacity-90 [backface-visibility:hidden]',
           animate && 'studio-sweep-c'
         )}
         style={{

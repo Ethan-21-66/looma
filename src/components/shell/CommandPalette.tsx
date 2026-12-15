@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { useModifierKey } from '@/hooks/useModifierKey';
 import { syncThemePreference, useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 interface PaletteAction {
@@ -89,6 +90,7 @@ function fuzzyScore(query: string, haystack: string): number {
 function CommandPaletteImpl() {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
+  const { formatShortcut } = useModifierKey();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -491,7 +493,9 @@ function CommandPaletteImpl() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-3.5 py-2 font-mono text-[10px] text-[var(--text-muted)]">
           <span>↑↓ Navigate · ↵ Select · ESC Close</span>
-          <span>⌘K Search · ? Shortcuts · ⌘N New Thread</span>
+          <span>
+            {formatShortcut('K')} Search · ? Shortcuts · {formatShortcut('N')} New Thread
+          </span>
         </div>
       </DialogContent>
     </Dialog>
