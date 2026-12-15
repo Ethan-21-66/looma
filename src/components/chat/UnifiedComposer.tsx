@@ -87,6 +87,13 @@ function getDraftStorageKey(threadKey: string): string {
   return `looma-draft:${threadKey}`;
 }
 
+function generateClientThreadId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `thread-${Date.now()}`;
+}
+
 function readStoredDraft(threadKey: string): string {
   if (typeof window === 'undefined') return '';
   try {
@@ -275,6 +282,9 @@ function UnifiedComposerImpl({
   const isStreaming = useWorkspaceStore(
     (s) => s.streamingThreadId !== null && s.streamingThreadId === threadKey
   );
+  const threadMessageCount = useWorkspaceStore(
+    (s) => s.messagesByThread[threadKey]?.length ?? 0
+  );
 
   const {
     activeModel,
@@ -285,7 +295,6 @@ function UnifiedComposerImpl({
     mode,
     tavilyEnabled,
     demoPreviewMode,
-    messagesByThread,
     pinnedContextByThread,
     promptHistory,
     promptPresets,
@@ -311,7 +320,6 @@ function UnifiedComposerImpl({
       mode: s.mode,
       tavilyEnabled: s.tavilyEnabled,
       demoPreviewMode: s.demoPreviewMode,
-      messagesByThread: s.messagesByThread,
       pinnedContextByThread: s.pinnedContextByThread,
       promptHistory: s.promptHistory,
       promptPresets: s.promptPresets,
@@ -543,17 +551,21 @@ function UnifiedComposerImpl({
     effectiveSubmissionModelDef,
   ]);
 
-  // Live draft + pinned + thread token estimate vs context limit
-  const tokenEstimate = useMemo(() => {
-    const draftTokens = value.trim() ? Math.max(1, Math.ceil(value.length / 4)) : 0;
-    const attachmentTokens = queuedItems.length * 250;
-    const threadMsgs = messagesByThread[threadKey] ?? [];
-    const historyTokens = threadMsgs.reduce((acc, m) => {
+  // Live draft + pinned + thread token estimate vs context limit (decoupled from per-token stream mutations)
+  const historyTokens = useMemo(() => {
+    if (threadMessageCount === 0) return 0;
+    const threadMsgs = useWorkspaceStore.getState().messagesByThread[threadKey] ?? [];
+    return threadMsgs.reduce((acc, m) => {
       if (m.tokenUsage) {
         return acc + m.tokenUsage.promptTokens + m.tokenUsage.completionTokens;
       }
       return acc + Math.max(4, Math.ceil(m.content.length / 4));
     }, 0);
+  }, [threadKey, threadMessageCount]);
+
+  const tokenEstimate = useMemo(() => {
+    const draftTokens = value.trim() ? Math.max(1, Math.ceil(value.length / 4)) : 0;
+    const attachmentTokens = queuedItems.length * 250;
     const pins = pinnedContextByThread[threadKey] ?? [];
     const pinTokens = pins.reduce(
       (acc, p) => acc + Math.max(4, Math.ceil((p.title.length + p.content.length) / 4)),
@@ -577,7 +589,7 @@ function UnifiedComposerImpl({
   }, [
     value,
     queuedItems.length,
-    messagesByThread,
+    historyTokens,
     pinnedContextByThread,
     threadKey,
     effectiveSubmissionModelDef?.contextWindow,
@@ -1050,19 +1062,14 @@ function UnifiedComposerImpl({
     }
 
     const isNewThread = threadKey === 'new';
-    const resolvedThreadId = isNewThread
-      ? createThread({ title: effectiveContent })
-      : threadKey;
+    const targetThreadId = isNewThread ? generateClientThreadId() : threadKey;
 
-    if (isNewThread) {
-      router.push(`/c/${resolvedThreadId}`);
-    }
-
+    // Upload attachments BEFORE creating/navigating to the thread so Safari never aborts in-flight uploads
     let uploadedAttachments: AttachmentRef[] = [];
     if (itemsSnapshot.length > 0) {
       try {
         uploadedAttachments = await uploadFilesToServer(
-          resolvedThreadId,
+          targetThreadId,
           itemsSnapshot
         );
         revokeItemPreviews();
@@ -1070,28 +1077,39 @@ function UnifiedComposerImpl({
         // Restore unsent draft & attached files so upload errors never lose user work
         commitDraftImmediately(draftSnapshot);
         setQueuedItems(itemsSnapshot);
+        const rawMsg = err instanceof Error ? err.message : 'File upload failed';
         toast.error(
-          err instanceof Error ? err.message : 'File upload failed'
+          /load failed|failed to fetch/i.test(rawMsg)
+            ? 'File upload failed (network or file size limit). Try a smaller file or check your connection.'
+            : rawMsg
         );
         return;
       }
     }
 
-    if (forceCompare) {
-      await sendCompareMessage({
-        threadId: resolvedThreadId,
-        content: effectiveContent,
-        attachments: uploadedAttachments,
-      });
-      return;
+    const resolvedThreadId = isNewThread
+      ? createThread({ id: targetThreadId, title: effectiveContent })
+      : threadKey;
+
+    // Kick off message send synchronously so messages + streamingThreadId are in store before route transition
+    const sendPromise = forceCompare
+      ? sendCompareMessage({
+          threadId: resolvedThreadId,
+          content: effectiveContent,
+          attachments: uploadedAttachments,
+        })
+      : sendChatMessage({
+          threadId: resolvedThreadId,
+          content: effectiveContent,
+          attachments: uploadedAttachments,
+          modelIdOverride: mentionModelId,
+        });
+
+    if (isNewThread) {
+      router.push(`/c/${resolvedThreadId}`);
     }
 
-    await sendChatMessage({
-      threadId: resolvedThreadId,
-      content: effectiveContent,
-      attachments: uploadedAttachments,
-      modelIdOverride: mentionModelId,
-    });
+    await sendPromise;
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

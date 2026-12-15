@@ -43,6 +43,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import {
@@ -87,7 +88,6 @@ import {
 import type {
   CustomModelItem,
   PromptPresetItem,
-  UnifiedMessage,
   WorkspaceItem,
 } from '@/types/ai';
 import { LoomaMark } from './LoomaMark';
@@ -172,7 +172,6 @@ function RailTooltip({
 
 interface ThreadRowProps {
   thread: WorkspaceThread;
-  messages: UnifiedMessage[];
   isActive: boolean;
   isRenaming: boolean;
   renameValue: string;
@@ -192,7 +191,6 @@ interface ThreadRowProps {
 
 const ThreadRow = memo(function ThreadRow({
   thread,
-  messages,
   isActive,
   isRenaming,
   renameValue,
@@ -404,7 +402,10 @@ const ThreadRow = memo(function ThreadRow({
                   onClick={() =>
                     triggerThreadMarkdownExport({
                       title: thread.title,
-                      messages,
+                      messages:
+                        useWorkspaceStore.getState().messagesByThread[
+                          thread.id
+                        ] ?? [],
                     })
                   }
                   className="text-xs"
@@ -416,7 +417,10 @@ const ThreadRow = memo(function ThreadRow({
                     triggerThreadJsonExport({
                       title: thread.title,
                       threadId: thread.id,
-                      messages,
+                      messages:
+                        useWorkspaceStore.getState().messagesByThread[
+                          thread.id
+                        ] ?? [],
                     })
                   }
                   className="text-xs"
@@ -457,7 +461,6 @@ const RailContent = memo(function RailContent({
     activeThreadId,
     threads,
     trashedThreads,
-    messagesByThread,
     artifactsById,
     promptPresets,
     customModels,
@@ -488,7 +491,6 @@ const RailContent = memo(function RailContent({
       activeThreadId: s.activeThreadId,
       threads: s.threads,
       trashedThreads: s.trashedThreads,
-      messagesByThread: s.messagesByThread,
       artifactsById: s.artifactsById,
       promptPresets: s.promptPresets,
       customModels: s.customModels,
@@ -620,6 +622,10 @@ const RailContent = memo(function RailContent({
 
   const visibleThreads = useMemo(() => {
     const q = debouncedSearchQuery.trim().toLowerCase();
+    const needsMessages = filterHasAttachment || q.length > 0;
+    const messageSnapshot = needsMessages
+      ? useWorkspaceStore.getState().messagesByThread
+      : null;
     const mergedMap = new Map<string, WorkspaceThread>();
     for (const t of threads) {
       mergedMap.set(t.id, t);
@@ -647,7 +653,7 @@ const RailContent = memo(function RailContent({
             if (filterDate === '7d' && ageMs > 7 * 86_400_000) return false;
           }
         }
-        const msgs = messagesByThread[t.id] ?? [];
+        const msgs = messageSnapshot ? (messageSnapshot[t.id] ?? []) : [];
         if (
           filterHasAttachment &&
           !msgs.some((m) => (m.attachments?.length ?? 0) > 0)
@@ -675,7 +681,6 @@ const RailContent = memo(function RailContent({
     filterHasAttachment,
     filterHasArtifact,
     debouncedSearchQuery,
-    messagesByThread,
     artifactThreadIds,
     nowMs,
   ]);
@@ -752,12 +757,19 @@ const RailContent = memo(function RailContent({
   }, [handleNewThread, isLeftRailCollapsed, onNavigate, toggleLeftRail]);
 
   const applyResolvedPreset = (resolvedPrompt: string, preset: PromptPresetItem) => {
-    const draftKey = activeThreadId ?? 'new';
-    setDraft(draftKey, resolvedPrompt);
-    setMode(preset.mode);
-    if (pathname !== '/workspace') {
-      router.push('/workspace');
+    const isInThread = pathname.startsWith('/c/') && Boolean(activeThreadId);
+    if (isInThread && activeThreadId) {
+      setDraft(activeThreadId, resolvedPrompt);
+      setMode(preset.mode);
+    } else {
+      setActiveThreadId(null);
+      setDraft('new', resolvedPrompt);
+      setMode(preset.mode);
+      if (pathname !== '/workspace') {
+        router.push('/workspace');
+      }
     }
+    toast.success(`Loaded preset: ${preset.title}`);
     onNavigate?.();
   };
 
@@ -819,7 +831,6 @@ const RailContent = memo(function RailContent({
     <ThreadRow
       key={thread.id}
       thread={thread}
-      messages={messagesByThread[thread.id] ?? []}
       isActive={thread.id === activeThreadId}
       isRenaming={renamingThreadId === thread.id}
       renameValue={renameValue}
@@ -1202,65 +1213,79 @@ const RailContent = memo(function RailContent({
                 </div>
 
                 {/* Expandable Thread Search Filters */}
-                {showFilters && (
-                  <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-2 text-[11px]">
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <select
-                        aria-label="Filter threads by model"
-                        value={filterModel}
-                        onChange={(e) => setFilterModel(e.target.value)}
-                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
-                      >
-                        <option value="all">All models</option>
-                        {distinctThreadModels.map((mId) => (
-                          <option key={mId} value={mId}>
-                            {getModelById(mId, customModels)?.name ?? mId}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label="Filter threads by date"
-                        value={filterDate}
-                        onChange={(e) =>
-                          setFilterDate(e.target.value as 'all' | 'today' | '7d')
-                        }
-                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
-                      >
-                        <option value="all">Any date</option>
-                        <option value="today">Last 24h</option>
-                        <option value="7d">Last 7 days</option>
-                      </select>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setFilterHasAttachment((v) => !v)}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
-                          filterHasAttachment
-                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                        )}
-                      >
-                        <Paperclip className="size-2.5" />
-                        Attachment
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterHasArtifact((v) => !v)}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
-                          filterHasArtifact
-                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                        )}
-                      >
-                        <FileCode2 className="size-2.5" />
-                        Artifact
-                      </button>
+                <div
+                  aria-hidden={!showFilters}
+                  className={cn(
+                    'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                    showFilters
+                      ? 'grid-rows-[1fr] opacity-100'
+                      : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-2 text-[11px]">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          aria-label="Filter threads by model"
+                          tabIndex={showFilters ? 0 : -1}
+                          value={filterModel}
+                          onChange={(e) => setFilterModel(e.target.value)}
+                          className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                        >
+                          <option value="all">All models</option>
+                          {distinctThreadModels.map((mId) => (
+                            <option key={mId} value={mId}>
+                              {getModelById(mId, customModels)?.name ?? mId}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Filter threads by date"
+                          tabIndex={showFilters ? 0 : -1}
+                          value={filterDate}
+                          onChange={(e) =>
+                            setFilterDate(e.target.value as 'all' | 'today' | '7d')
+                          }
+                          className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                        >
+                          <option value="all">Any date</option>
+                          <option value="today">Last 24h</option>
+                          <option value="7d">Last 7 days</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          tabIndex={showFilters ? 0 : -1}
+                          onClick={() => setFilterHasAttachment((v) => !v)}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                            filterHasAttachment
+                              ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          )}
+                        >
+                          <Paperclip className="size-2.5" />
+                          Attachment
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={showFilters ? 0 : -1}
+                          onClick={() => setFilterHasArtifact((v) => !v)}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                            filterHasArtifact
+                              ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          )}
+                        >
+                          <FileCode2 className="size-2.5" />
+                          Artifact
+                        </button>
+                      </div>
                     </div>
                   </div>
-                )}
+                </div>
 
                 {visibleThreads.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-3.5 text-center">
@@ -1335,49 +1360,62 @@ const RailContent = memo(function RailContent({
                         )}
                       />
                     </button>
-                    {trashExpanded && (
-                      <div className="mt-1 space-y-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
-                        {trashedThreads.map((entry) => (
-                          <div
-                            key={entry.thread.id}
-                            className="flex items-center justify-between gap-1 rounded px-1.5 py-1 text-[11px]"
-                          >
-                            <span className="truncate text-[var(--text-secondary)]">
-                              {entry.thread.title}
-                            </span>
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => restoreTrashedThread(entry.thread.id)}
-                                title="Restore thread"
-                                aria-label={`Restore ${entry.thread.title}`}
-                                className="rounded p-1 text-[var(--accent-primary)] hover:bg-[var(--bg-surface)]"
-                              >
-                                <RotateCcw className="size-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void permanentlyDeleteThread(entry.thread.id)
-                                }
-                                title="Delete permanently"
-                                aria-label={`Permanently delete ${entry.thread.title}`}
-                                className="rounded p-1 text-destructive hover:bg-[var(--bg-surface)]"
-                              >
-                                <X className="size-3" />
-                              </button>
+                    <div
+                      aria-hidden={!trashExpanded}
+                      className={cn(
+                        'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                        trashExpanded
+                          ? 'mt-1 grid-rows-[1fr] opacity-100'
+                          : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                      )}
+                    >
+                      <div className="overflow-hidden">
+                        <div className="space-y-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-1.5">
+                          {trashedThreads.map((entry) => (
+                            <div
+                              key={entry.thread.id}
+                              className="flex items-center justify-between gap-1 rounded px-1.5 py-1 text-[11px]"
+                            >
+                              <span className="truncate text-[var(--text-secondary)]">
+                                {entry.thread.title}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  tabIndex={trashExpanded ? 0 : -1}
+                                  onClick={() => restoreTrashedThread(entry.thread.id)}
+                                  title="Restore thread"
+                                  aria-label={`Restore ${entry.thread.title}`}
+                                  className="rounded p-1 text-[var(--accent-primary)] hover:bg-[var(--bg-surface)]"
+                                >
+                                  <RotateCcw className="size-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  tabIndex={trashExpanded ? 0 : -1}
+                                  onClick={() =>
+                                    void permanentlyDeleteThread(entry.thread.id)
+                                  }
+                                  title="Delete permanently"
+                                  aria-label={`Permanently delete ${entry.thread.title}`}
+                                  className="rounded p-1 text-destructive hover:bg-[var(--bg-surface)]"
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={emptyTrash}
-                          className="w-full pt-0.5 text-center text-[10px] text-[var(--text-muted)] hover:text-destructive"
-                        >
-                          Empty Trash
-                        </button>
+                          ))}
+                          <button
+                            type="button"
+                            tabIndex={trashExpanded ? 0 : -1}
+                            onClick={emptyTrash}
+                            className="w-full pt-0.5 text-center text-[10px] text-[var(--text-muted)] hover:text-destructive"
+                          >
+                            Empty Trash
+                          </button>
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1413,25 +1451,36 @@ const RailContent = memo(function RailContent({
                   </Link>
                 </div>
 
-                {presetsExpanded && (
-                  <div className="space-y-1">
-                    {(promptPresets ?? []).map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handlePresetClick(preset)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                      >
-                        <span className="truncate font-medium">
-                          {preset.title}
-                        </span>
-                        <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]">
-                          {preset.command}
-                        </kbd>
-                      </button>
-                    ))}
+                <div
+                  aria-hidden={!presetsExpanded}
+                  className={cn(
+                    'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                    presetsExpanded
+                      ? 'grid-rows-[1fr] opacity-100'
+                      : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="space-y-1">
+                      {(promptPresets ?? []).map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          tabIndex={presetsExpanded ? 0 : -1}
+                          onClick={() => handlePresetClick(preset)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        >
+                          <span className="truncate font-medium">
+                            {preset.title}
+                          </span>
+                          <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]">
+                            {preset.command}
+                          </kbd>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             </>
           )}
@@ -1794,10 +1843,12 @@ function LeftRailImpl() {
     }))
   );
   const isCompactViewport = useMediaQuery('(max-width: 1023px)');
+  const [isResizing, setIsResizing] = useState(false);
 
   const handleResizePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
+      setIsResizing(true);
       const startX = e.clientX;
       const startWidth = leftRailWidthPx || 264;
 
@@ -1805,6 +1856,7 @@ function LeftRailImpl() {
         setLeftRailWidthPx(startWidth + (ev.clientX - startX));
       };
       const onUp = () => {
+        setIsResizing(false);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
       };
@@ -1825,7 +1877,10 @@ function LeftRailImpl() {
             : { width: `${leftRailWidthPx || 264}px` }
         }
         className={cn(
-          'relative hidden h-full shrink-0 border-r border-[var(--border-hairline)] transition-[width] duration-150 lg:block',
+          'relative hidden h-full shrink-0 border-r border-[var(--border-hairline)] lg:block',
+          isResizing
+            ? 'transition-none'
+            : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           isLeftRailCollapsed && 'w-[60px]'
         )}
       >

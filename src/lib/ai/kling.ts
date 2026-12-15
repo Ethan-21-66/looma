@@ -332,10 +332,27 @@ export async function validateKlingCredentials(params: {
 }
 
 function toKlingApiModelName(version?: KlingModelVersion, mediaType?: MediaType): string {
+  // Kling's /v1/images/generations endpoint supports kling-v1, kling-v1-5, and kling-v2 (not kling-v1-6 or kling-v2-master)
+  if (mediaType === 'image') {
+    if (version === 'kling-v2-master') return 'kling-v2';
+    return 'kling-v1-5';
+  }
   if (version === 'kling-v2-master') return 'kling-v2-master';
   if (version === 'kling-v1.6') return 'kling-v1-6';
   if (version === 'kling-v1.5') return 'kling-v1-5';
-  return mediaType === 'video' ? 'kling-v1-6' : 'kling-v1-5';
+  return 'kling-v1-6';
+}
+
+function normalizeKlingImageInput(sourceImageUrl?: string): string | undefined {
+  if (!sourceImageUrl) return undefined;
+  const trimmed = sourceImageUrl.trim();
+  if (!trimmed) return undefined;
+  // Kling REST API requires raw base64 (without data:image/...;base64, prefix) or an HTTP(S) URL
+  const dataUrlMatch = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/i.exec(trimmed);
+  if (dataUrlMatch) {
+    return dataUrlMatch[1];
+  }
+  return trimmed;
 }
 
 export async function startKlingGeneration(params: {
@@ -404,13 +421,14 @@ export async function startKlingGeneration(params: {
         ? 'https://api.klingai.com/v1/videos/image2video'
         : 'https://api.klingai.com/v1/videos/text2video';
 
+  const normalizedImage = normalizeKlingImageInput(params.sourceImageUrl);
   const payloadBody: Record<string, unknown> = {
     model_name: toKlingApiModelName(modelVersion, params.mediaType),
     prompt: styledPrompt,
     aspect_ratio: aspectRatio,
     ...(params.negativePrompt ? { negative_prompt: params.negativePrompt } : {}),
     ...(typeof params.seed === 'number' ? { seed: params.seed } : {}),
-    ...(params.sourceImageUrl ? { image: params.sourceImageUrl } : {}),
+    ...(normalizedImage ? { image: normalizedImage } : {}),
     ...(params.mediaType === 'image' ? { n: count } : { duration: params.duration ?? '5' }),
     ...(params.mediaType === 'video' &&
     params.cameraMotion &&

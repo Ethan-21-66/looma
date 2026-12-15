@@ -102,8 +102,12 @@ function MediaGeneratorFormInner({
       : '16:9'
   );
   const [modelVersion, setModelVersion] = useState<KlingModelVersion>(
-    initialDraft?.modelVersion ?? 'kling-v1.6'
+    initialDraft?.modelVersion ?? (mediaType === 'video' ? 'kling-v1.6' : 'kling-v1.5')
   );
+  const effectiveModelVersion: KlingModelVersion =
+    mediaType === 'image' && modelVersion === 'kling-v1.6'
+      ? 'kling-v1.5'
+      : modelVersion;
   const [count, setCount] = useState<number>(initialDraft?.count ?? 1);
   const [stylePreset, setStylePreset] = useState<KlingStylePreset>(
     initialDraft?.stylePreset ?? 'none'
@@ -296,7 +300,7 @@ function MediaGeneratorFormInner({
       mediaType,
       aspectRatio,
       sourceImageUrl: sourceImageUrl.trim() || undefined,
-      modelVersion,
+      modelVersion: effectiveModelVersion,
       count,
       negativePrompt: negativePrompt.trim() || undefined,
       seed:
@@ -310,19 +314,51 @@ function MediaGeneratorFormInner({
     });
   };
 
+  const processReferenceImageFile = (file: File) => {
+    if (file.name.toLowerCase().endsWith('.heic') || file.type === 'image/heic') {
+      toast.error('HEIC images are not supported by Kling API. Please convert or upload a JPG, PNG, or WEBP image.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new window.Image();
+      img.onload = () => {
+        const maxDim = 1024;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = maxDim / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setSourceImageUrl(reader.result as string);
+          toast.success(`Loaded reference image: ${file.name}`);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.85);
+        setSourceImageUrl(compressed);
+        toast.success(`Loaded & optimized reference image: ${file.name}`);
+      };
+      img.onerror = () => {
+        toast.error('Unsupported image format. Please use JPG, PNG, or WEBP.');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleReferenceFileChange = (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSourceImageUrl(reader.result);
-        toast.success(`Loaded reference image: ${file.name}`);
-      }
-    };
-    reader.readAsDataURL(file);
+    processReferenceImageFile(file);
     e.target.value = '';
   };
 
@@ -330,14 +366,7 @@ function MediaGeneratorFormInner({
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setSourceImageUrl(reader.result);
-        toast.success(`Loaded reference image: ${file.name}`);
-      }
-    };
-    reader.readAsDataURL(file);
+    processReferenceImageFile(file);
   };
 
   const activeOrRecentQueue = studioItems.filter(
@@ -402,7 +431,7 @@ function MediaGeneratorFormInner({
             </span>
             <select
               aria-label="Kling model version"
-              value={modelVersion}
+              value={effectiveModelVersion}
               onChange={(e) =>
                 setModelVersion(e.target.value as KlingModelVersion)
               }

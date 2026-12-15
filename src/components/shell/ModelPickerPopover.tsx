@@ -5,9 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowRight,
   Check,
-  CheckCircle2,
   ChevronDown,
   Columns2,
   Cpu,
@@ -58,81 +56,47 @@ import { LoomaMark } from './LoomaMark';
 const ROUTING_POLICY_OPTIONS: Array<{
   value: RoutingPolicy;
   label: string;
-  hint: string;
 }> = [
-  { value: 'best_quality', label: 'Best Quality', hint: 'Balanced intent match' },
-  { value: 'fastest', label: 'Fastest', hint: 'Lowest latency' },
-  { value: 'cheapest', label: 'Cheapest', hint: 'Minimal cost' },
-  { value: 'privacy_first', label: 'Privacy-First', hint: 'Local / zero-retention' },
+  { value: 'best_quality', label: 'Best Quality' },
+  { value: 'fastest', label: 'Fastest' },
+  { value: 'cheapest', label: 'Cheapest' },
+  { value: 'privacy_first', label: 'Privacy-First' },
 ];
 
 const PROVIDER_GROUP_ORDER: Array<{
   key: 'auto' | AIProvider;
   label: string;
 }> = [
-  { key: 'auto', label: 'Intelligent Routing' },
+  { key: 'auto', label: 'Routing' },
   { key: 'gemini', label: 'Google Gemini 4 & 3.5' },
-  { key: 'groq', label: 'Groq (LPU Fast Inference)' },
-  { key: 'cohere', label: 'Cohere (Command A & RAG)' },
-  { key: 'openrouter', label: 'OpenRouter (Free Models)' },
-  { key: 'mistral', label: 'Mistral AI' },
+  { key: 'groq', label: 'Groq' },
+  { key: 'cohere', label: 'Cohere' },
+  { key: 'openrouter', label: 'OpenRouter' },
+  { key: 'mistral', label: 'Mistral' },
   { key: 'anthropic', label: 'Anthropic' },
   { key: 'openai', label: 'OpenAI' },
-  { key: 'custom', label: 'Local & Custom Providers' },
+  { key: 'custom', label: 'Local & Custom' },
   { key: 'kling', label: 'Media Studio' },
 ];
 
-function formatContextTag(contextWindow: number): string {
+function formatCompactContext(contextWindow: number): string {
   if (contextWindow >= 1_000_000) {
-    return `${Math.round(contextWindow / 1_000_000)}M ctx`;
+    return `${Math.round(contextWindow / 1_000_000)}M`;
   }
-  return `${Math.round(contextWindow / 1000)}K ctx`;
+  return `${Math.round(contextWindow / 1000)}K`;
 }
 
-function formatPricePer1M(model: ModelDefinition): string {
-  if (model.isAutoRoute) return 'Dynamic pricing';
-  if (model.provider === 'custom') return 'Local / Custom';
-  if (model.provider === 'kling') return 'Per-job / BYOK';
-  if (model.inputCostPer1M === 0 && model.outputCostPer1M === 0) {
-    return 'n/a';
-  }
-  return `$${model.inputCostPer1M.toFixed(2)} in · $${model.outputCostPer1M.toFixed(2)} out / 1M`;
-}
-
-function getCapabilityBadges(model: ModelDefinition): string[] {
-  const tags: string[] = [];
-  if (model.isAutoRoute) {
-    return ['Routing', 'Vision', 'Tools'];
-  }
-  if (model.supportsVision) {
-    tags.push('Vision');
-  }
-  const lower = `${model.id} ${model.badge ?? ''} ${model.description}`.toLowerCase();
-  if (
-    lower.includes('reason') ||
-    lower.includes('deep') ||
-    lower.includes('carbon') ||
-    lower.includes('neon') ||
-    lower.includes('astra') ||
-    lower.includes('opus') ||
-    lower.includes('r1')
-  ) {
-    tags.push('Reasoning');
-  }
-  if (model.supportsTools) {
-    tags.push('Tools');
-  }
-  if (
+function isFastModel(model: ModelDefinition): boolean {
+  if (model.isAutoRoute) return false;
+  const lower = `${model.id} ${model.badge ?? ''}`.toLowerCase();
+  return (
     lower.includes('flash') ||
     lower.includes('luna') ||
     lower.includes('haiku') ||
     lower.includes('hydrogen') ||
-    lower.includes('fast')
-  ) {
-    tags.push('Fast');
-  }
-  tags.push(formatContextTag(model.contextWindow));
-  return tags.slice(0, 5);
+    lower.includes('fast') ||
+    lower.includes('mini')
+  );
 }
 
 const subscribeOnlineStatus = (callback: () => void) => {
@@ -145,62 +109,46 @@ const subscribeOnlineStatus = (callback: () => void) => {
   };
 };
 
-function ProviderStatusPill({
+function ProviderStatusBadge({
   status,
 }: {
   status: ProviderAvailabilityStatus;
 }) {
+  if (status === 'available') {
+    return (
+      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-[var(--status-live)]">
+        <span className="size-1.5 rounded-full bg-[var(--status-live)]" />
+        <span>Available</span>
+      </span>
+    );
+  }
   if (status === 'offline') {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-slate-500/30 bg-slate-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-        <WifiOff className="size-3 shrink-0" />
+      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+        <WifiOff className="size-2.5" />
         <span>Offline</span>
       </span>
     );
   }
   if (status === 'rate_limited') {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
-        <AlertCircle className="size-3 shrink-0" />
+      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+        <AlertCircle className="size-2.5" />
         <span>Rate-Limited</span>
       </span>
     );
   }
   if (status === 'invalid_key') {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-red-700 dark:text-red-300">
-        <ShieldAlert className="size-3 shrink-0" />
+      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-red-600 dark:text-red-400">
+        <ShieldAlert className="size-2.5" />
         <span>Invalid Key</span>
       </span>
     );
   }
-  if (status === 'deprecated') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
-        <AlertCircle className="size-3 shrink-0" />
-        <span>Deprecated</span>
-      </span>
-    );
-  }
-  if (status === 'error') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-red-700 dark:text-red-300">
-        <AlertCircle className="size-3 shrink-0" />
-        <span>Error</span>
-      </span>
-    );
-  }
-  if (status === 'available') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded border border-[var(--status-live)]/35 bg-[var(--status-live)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-live)]">
-        <CheckCircle2 className="size-3 shrink-0" />
-        <span>Available</span>
-      </span>
-    );
-  }
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-      <KeyRound className="size-3 shrink-0" />
+    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+      <KeyRound className="size-2.5" />
       <span>Missing Key</span>
     </span>
   );
@@ -359,7 +307,6 @@ function ModelPickerPopoverImpl({
         m.id.toLowerCase().includes(q) ||
         m.name.toLowerCase().includes(q) ||
         m.provider.toLowerCase().includes(q) ||
-        m.description.toLowerCase().includes(q) ||
         (m.customProviderName?.toLowerCase().includes(q) ?? false)
       );
     });
@@ -403,22 +350,27 @@ function ModelPickerPopoverImpl({
   const renderModelRow = (model: ModelDefinition, keyPrefix: string) => {
     const selected = model.id === currentModel.id;
     const isFav = (favoriteModels ?? []).includes(model.id);
-    const caps = getCapabilityBadges(model);
     const availability = getModelAvailability(model);
     const status = availability.status;
     const isSelectable =
       model.isAutoRoute || demoPreviewMode || status === 'available';
+    const priceTier =
+      !model.isAutoRoute &&
+      (model.inputCostPer1M > 0 || model.outputCostPer1M > 0)
+        ? getRelativePriceTier(model)
+        : null;
+    const fast = isFastModel(model);
 
     return (
       <div
         key={`${keyPrefix}:${model.id}`}
         className={cn(
-          'flex items-start gap-2 rounded-lg px-2 py-2 transition-colors',
+          'group flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors',
           selected
-            ? 'border border-[var(--border-strong)] bg-[var(--bg-subtle)]'
+            ? 'bg-[var(--bg-subtle)] ring-1 ring-[var(--border-strong)]'
             : !isSelectable
-              ? 'border border-transparent opacity-60'
-              : 'border border-transparent hover:bg-[var(--bg-subtle)]/75'
+              ? 'opacity-45'
+              : 'hover:bg-[var(--bg-subtle)]/75'
         )}
       >
         <button
@@ -427,8 +379,8 @@ function ModelPickerPopoverImpl({
           aria-disabled={!isSelectable}
           title={
             isSelectable
-              ? undefined
-              : `${availability.reason}. Configure in Settings or enable Demo Preview.`
+              ? model.description
+              : `${availability.reason}. Add key in Settings or enable Demo Mode.`
           }
           onClick={() => {
             if (!isSelectable) return;
@@ -442,92 +394,70 @@ function ModelPickerPopoverImpl({
             setModelPopoverOpen(false);
           }}
           className={cn(
-            'flex min-w-0 flex-1 items-start gap-2.5 text-left',
+            'flex min-w-0 flex-1 items-center gap-2 text-left',
             !isSelectable && 'cursor-not-allowed'
           )}
         >
           {model.isAutoRoute ? (
-            <LoomaMark className="mt-0.5 size-4 shrink-0 text-[var(--text-primary)]" />
+            <LoomaMark className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
           ) : (
             <Image
               src={model.iconPath}
               alt={model.provider}
-              width={18}
-              height={18}
-              className="mt-0.5 shrink-0"
+              width={15}
+              height={15}
+              className="shrink-0 opacity-90"
             />
           )}
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-[var(--text-primary)]">
-                {model.name}
-              </span>
-              {model.badge && (
-                <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--border-hairline)]">
-                  {model.badge}
-                </span>
-              )}
-              {!model.isAutoRoute && <ProviderStatusPill status={status} />}
-            </div>
 
-            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
-              {model.description}
-            </p>
+          <span className="truncate text-xs font-medium text-[var(--text-primary)]">
+            {model.name}
+          </span>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {caps.map((cap) => (
-                <span
-                  key={cap}
-                  className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
-                >
-                  {cap}
-                </span>
-              ))}
-              <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.25 text-[10px] font-semibold text-[var(--text-secondary)]">
-                  {getRelativePriceTier(model)}
-                </span>
-                <span>{formatPricePer1M(model)}</span>
-              </span>
-            </div>
-          </div>
+          {fast && (
+            <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+              Fast
+            </span>
+          )}
+
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            {!model.isAutoRoute && (
+              <span>{formatCompactContext(model.contextWindow)}</span>
+            )}
+            {priceTier && (
+              <span className="text-[var(--text-secondary)]">{priceTier}</span>
+            )}
+          </span>
         </button>
 
-        <div className="flex shrink-0 flex-col items-center gap-1 pt-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           {!model.isAutoRoute && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFavoriteModel(model.id);
-                    }}
-                    aria-label={
-                      isFav
-                        ? `Remove ${model.name} from favorites`
-                        : `Add ${model.name} to favorites`
-                    }
-                    className="flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--accent-primary)]"
-                  >
-                    <Star
-                      className={cn(
-                        'size-3.5',
-                        isFav && 'fill-amber-500 text-amber-500'
-                      )}
-                    />
-                  </button>
-                }
-              />
-              <TooltipContent side="left">
-                {isFav ? 'Remove from favorites' : 'Pin to favorites'}
-              </TooltipContent>
-            </Tooltip>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFavoriteModel(model.id);
+              }}
+              aria-label={
+                isFav
+                  ? `Remove ${model.name} from favorites`
+                  : `Add ${model.name} to favorites`
+              }
+              className={cn(
+                'flex size-5 items-center justify-center rounded transition-opacity hover:text-amber-500',
+                isFav
+                  ? 'opacity-100 text-amber-500'
+                  : 'opacity-0 text-[var(--text-muted)] group-hover:opacity-100 focus-visible:opacity-100'
+              )}
+            >
+              <Star className={cn('size-3', isFav && 'fill-amber-500')} />
+            </button>
           )}
-          {selected && (
-            <Check className="size-3.5 text-[var(--accent-primary)]" />
-          )}
+          <span className="flex size-4 items-center justify-center">
+            {selected && (
+              <Check className="size-3.5 text-[var(--accent-primary)]" />
+            )}
+          </span>
         </div>
       </div>
     );
@@ -577,12 +507,12 @@ function ModelPickerPopoverImpl({
         </Tooltip>
 
         <PopoverContent
-          className="w-[calc(100vw-2rem)] max-w-[92vw] bg-[var(--bg-surface)] p-0 opacity-100 sm:w-[480px]"
+          className="w-[calc(100vw-2rem)] max-w-[92vw] bg-[var(--bg-surface)] p-0 opacity-100 shadow-lg sm:w-[392px]"
           align="start"
         >
-          <div className="space-y-2 border-b border-[var(--border-hairline)] px-3.5 py-2.5">
+          <div className="space-y-2 border-b border-[var(--border-hairline)] px-3 py-2.5">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span>Split Arena Lineup</span>
+              <span>Compare Lineup</span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
                 Pick up to 4 ({compareModels.length}/4)
               </span>
@@ -608,7 +538,8 @@ function ModelPickerPopoverImpl({
               const disabledAtCap = !selected && compareModels.length >= 4;
               const availability = getModelAvailability(model);
               const status = availability.status;
-              const unavailable = !demoPreviewMode && status !== 'available' && !selected;
+              const unavailable =
+                !demoPreviewMode && status !== 'available' && !selected;
               const isDisabled = disabledAtCap || unavailable;
               return (
                 <button
@@ -616,40 +547,36 @@ function ModelPickerPopoverImpl({
                   type="button"
                   disabled={isDisabled}
                   aria-disabled={isDisabled}
-                  title={unavailable ? `${availability.reason}. Enable in Settings or Demo Preview.` : undefined}
+                  title={
+                    unavailable
+                      ? `${availability.reason}. Enable in Settings or Demo Mode.`
+                      : model.description
+                  }
                   onClick={() => toggleCompareModel(model.id)}
                   className={cn(
-                    'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+                    'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
                     selected
-                      ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)]'
+                      ? 'bg-[var(--bg-subtle)] ring-1 ring-[var(--border-hairline)]'
                       : isDisabled
-                        ? 'cursor-not-allowed border border-transparent opacity-45'
-                        : 'border border-transparent hover:bg-[var(--bg-subtle)]/70'
+                        ? 'cursor-not-allowed opacity-40'
+                        : 'hover:bg-[var(--bg-subtle)]/70'
                   )}
                 >
                   <Image
                     src={model.iconPath}
                     alt={model.provider}
-                    width={16}
-                    height={16}
-                    className="mt-0.5 shrink-0"
+                    width={15}
+                    height={15}
+                    className="shrink-0"
                   />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-medium text-[var(--text-primary)]">
-                        {model.name}
-                      </span>
-                      <ProviderStatusPill status={status} />
-                    </div>
-                    <span className="text-[11px] leading-snug text-[var(--text-secondary)]">
-                      {model.description}
-                    </span>
-                  </div>
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-primary)]">
+                    {model.name}
+                  </span>
                   <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
-                    {formatPricePer1M(model)}
+                    {formatCompactContext(model.contextWindow)}
                   </span>
                   {selected && (
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                    <Check className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
                   )}
                 </button>
               );
@@ -683,7 +610,7 @@ function ModelPickerPopoverImpl({
         >
           <span className="sr-only">Select AI model: </span>
           {currentModel.isAutoRoute ? (
-            <LoomaMark className="size-3.5 shrink-0 text-[var(--text-primary)]" />
+            <LoomaMark className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
           ) : (
             <Image
               src={currentModel.iconPath}
@@ -706,9 +633,7 @@ function ModelPickerPopoverImpl({
             <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)] @[740px]/topbar:inline-flex">
               {currentModel.isAutoRoute
                 ? 'AUTO'
-                : currentModel.contextWindow >= 1_000_000
-                  ? `${Math.round(currentModel.contextWindow / 1_000_000)}M`
-                  : `${Math.round(currentModel.contextWindow / 1000)}K`}
+                : formatCompactContext(currentModel.contextWindow)}
             </span>
           )}
           <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -719,41 +644,42 @@ function ModelPickerPopoverImpl({
       </Tooltip>
 
       <PopoverContent
-        className="w-[calc(100vw-2rem)] max-w-[92vw] bg-[var(--bg-surface)] p-0 opacity-100 sm:w-[480px]"
+        className="w-[calc(100vw-2rem)] max-w-[92vw] overflow-hidden bg-[var(--bg-surface)] p-0 opacity-100 shadow-xl sm:w-[400px]"
         align="start"
       >
-        {/* Search + Provider Filter Chips */}
-        <div className="space-y-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
+        {/* Minimalist Search + Single-Row Provider Filter */}
+        <div className="space-y-2 border-b border-[var(--border-hairline)] p-2.5">
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <Input
                 value={modelSearch}
                 onChange={(e) => setModelSearch(e.target.value)}
-                placeholder="Search models, capabilities, pricing, or providers..."
+                placeholder="Search models..."
                 aria-label="Search models"
                 className="h-8 border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-8 text-xs shadow-none"
               />
             </div>
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
               disabled={fetchingLive}
               onClick={() => void handleRefreshLive()}
-              title="Fetch Live Models (bypass 5m cache)"
+              title="Refresh live models"
               aria-label="Fetch Live Models"
-              className="h-8 gap-1 border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 font-mono text-[10px] shadow-none"
+              className="size-8 shrink-0 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
-              <RefreshCw className={cn('size-3', fetchingLive && 'animate-spin')} />
-              <span>Live</span>
+              <RefreshCw
+                className={cn('size-3.5', fetchingLive && 'animate-spin')}
+              />
             </Button>
           </div>
 
           <div
             role="tablist"
             aria-label="Filter models by provider"
-            className="flex flex-wrap gap-1"
+            className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {PROVIDER_FILTER_CHIPS.map((chip) => {
               const active = providerFilter === chip.key;
@@ -765,10 +691,10 @@ function ModelPickerPopoverImpl({
                   aria-selected={active}
                   onClick={() => setProviderFilter(chip.key)}
                   className={cn(
-                    'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                    'shrink-0 rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
                     active
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   {chip.label}
@@ -776,43 +702,33 @@ function ModelPickerPopoverImpl({
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <div
-              role="group"
-              aria-label="Auto-route policy"
-              className="flex flex-wrap items-center gap-1"
-            >
-              <span className="mr-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                Policy:
-              </span>
-              {ROUTING_POLICY_OPTIONS.map((opt) => {
-                const activePolicy = (routingPolicy ?? 'best_quality') === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    title={opt.hint}
-                    onClick={() => setRoutingPolicy(opt.value)}
-                    className={cn(
-                      'rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
-                      activePolicy
-                        ? 'bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
+
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)]/60 pt-1.5">
+            <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <span>Policy</span>
+              <select
+                aria-label="Auto-route policy"
+                value={routingPolicy ?? 'best_quality'}
+                onChange={(e) =>
+                  setRoutingPolicy(e.target.value as RoutingPolicy)
+                }
+                className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 text-[11px] font-medium text-[var(--text-primary)]"
+              >
+                {ROUTING_POLICY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
                     {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => setShowRoutingLog((prev) => !prev)}
               className={cn(
-                'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                'rounded px-2 py-0.5 font-mono text-[10px] font-medium transition-colors',
                 showRoutingLog
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
               Routing Log ({(routingLogs ?? []).length})
@@ -821,57 +737,53 @@ function ModelPickerPopoverImpl({
         </div>
 
         {showRoutingLog ? (
-          <div className="max-h-96 overflow-y-auto bg-[var(--bg-surface)] p-3">
+          <div className="max-h-80 overflow-y-auto p-3">
             <div className="mb-2 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  Smart Routing Log
+                  Routing Log
                 </div>
-                <div className="font-mono text-[11px] tabular-nums text-[var(--status-live)]">
+                <div className="font-mono text-[10px] tabular-nums text-[var(--status-live)]">
                   $
                   {(routingLogs ?? [])
                     .reduce((sum, entry) => sum + (entry.estimatedSavingsUsd ?? 0), 0)
                     .toFixed(4)}{' '}
-                  est. saved vs flagship baseline
+                  saved
                 </div>
               </div>
               {(routingLogs ?? []).length > 0 && (
                 <button
                   type="button"
                   onClick={clearRoutingLogs}
-                  className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  Clear log
+                  Clear
                 </button>
               )}
             </div>
             {(routingLogs ?? []).length === 0 ? (
               <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-                Send prompts with Auto-Route selected to inspect routing choices and cost savings.
+                Send prompts with Auto-Route to see routing decisions.
               </p>
             ) : (
               <div className="space-y-1.5">
-                {(routingLogs ?? []).slice(0, 20).map((entry) => {
+                {(routingLogs ?? []).slice(0, 15).map((entry) => {
                   const def = getModelById(entry.selectedModelId, customModels);
                   return (
                     <div
                       key={entry.id}
-                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-2 text-[11px]"
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-2.5 py-2 text-[11px]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--text-primary)]">
+                        <span className="font-medium text-[var(--text-primary)]">
                           {def?.name ?? entry.selectedModelId}
                         </span>
                         <span className="font-mono text-[10px] text-[var(--status-live)]">
                           −${entry.estimatedSavingsUsd.toFixed(4)}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
-                        {entry.reason} ·{' '}
-                        <span className="uppercase">{entry.policy.replace('_', ' ')}</span>
-                      </p>
-                      <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--text-muted)]">
-                        “{entry.promptPreview}”
+                      <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+                        {entry.reason}
                       </p>
                     </div>
                   );
@@ -880,47 +792,34 @@ function ModelPickerPopoverImpl({
             )}
           </div>
         ) : (
-        <div className="max-h-96 overflow-y-auto bg-[var(--bg-surface)] p-2">
-          {showQuickSections && favoriteModelDefs.length > 0 && (
-            <div className="mb-2 border-b border-[var(--border-hairline)] pb-2">
-              <div className="flex items-center gap-1.5 px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                <Star className="size-3 fill-amber-500 text-amber-500" />
-                <span>Favorites</span>
+          <div className="max-h-80 overflow-y-auto p-1.5">
+            {showQuickSections && favoriteModelDefs.length > 0 && (
+              <div className="mb-1.5 pb-1.5 border-b border-[var(--border-hairline)]/70">
+                <div className="px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Favorites
+                </div>
+                <div className="space-y-0.5">
+                  {favoriteModelDefs.map((m) => renderModelRow(m, 'fav'))}
+                </div>
               </div>
-              <div className="space-y-0.5">
-                {favoriteModelDefs.map((m) => renderModelRow(m, 'fav'))}
-              </div>
-            </div>
-          )}
+            )}
 
-          {showQuickSections && recentModelDefs.length > 0 && (
-            <div className="mb-2 border-b border-[var(--border-hairline)] pb-2">
-              <div className="px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Recently Used
+            {showQuickSections && recentModelDefs.length > 0 && (
+              <div className="mb-1.5 pb-1.5 border-b border-[var(--border-hairline)]/70">
+                <div className="px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Recent
+                </div>
+                <div className="space-y-0.5">
+                  {recentModelDefs.map((m) => renderModelRow(m, 'recent'))}
+                </div>
               </div>
-              <div className="space-y-0.5">
-                {recentModelDefs.map((m) => renderModelRow(m, 'recent'))}
-              </div>
-            </div>
-          )}
+            )}
 
-          {groupedModels.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
-              <p className="text-xs text-[var(--text-secondary)]">
-                {providerFilter === 'local' && customModels.length === 0
-                  ? 'No local or custom OpenAI-compatible endpoints connected yet.'
-                  : 'No models match your current filter.'}
-              </p>
-              {providerFilter === 'local' ? (
-                <Link
-                  href="/settings#custom-models"
-                  onClick={() => setModelPopoverOpen(false)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline"
-                >
-                  <span>Connect Ollama / LM Studio / Custom Endpoint</span>
-                  <ArrowRight className="size-3.5" />
-                </Link>
-              ) : (
+            {groupedModels.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  No matching models.
+                </p>
                 <button
                   type="button"
                   onClick={() => {
@@ -929,57 +828,45 @@ function ModelPickerPopoverImpl({
                   }}
                   className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
                 >
-                  Clear filters
+                  Reset filter
                 </button>
-              )}
-            </div>
-          ) : (
-            groupedModels.map((group, groupIdx) => (
-              <div
-                key={group.key}
-                className={cn(
-                  groupIdx > 0 &&
-                    'mt-2 border-t border-[var(--border-hairline)] pt-2'
-                )}
-              >
-                <div className="flex items-center justify-between px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <span>{group.label}</span>
-                  {group.key !== 'auto' && group.key !== 'kling' && (
-                    <ProviderStatusPill status={getProviderStatus(group.key)} />
-                  )}
-                </div>
-
-                <div className="space-y-0.5">
-                  {group.models.map((model) => renderModelRow(model, 'grp'))}
-                </div>
               </div>
-            ))
-          )}
-        </div>
+            ) : (
+              groupedModels.map((group, groupIdx) => (
+                <div
+                  key={group.key}
+                  className={cn(
+                    groupIdx > 0 &&
+                      'mt-1.5 border-t border-[var(--border-hairline)]/70 pt-1.5'
+                  )}
+                >
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                      {group.label}
+                    </span>
+                    {group.key !== 'auto' && group.key !== 'kling' && (
+                      <ProviderStatusBadge status={getProviderStatus(group.key)} />
+                    )}
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {group.models.map((model) => renderModelRow(model, 'grp'))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         )}
 
-        {/* Solid Footer: Orchestration Layer & Settings Link */}
-        <div className="space-y-1 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2">
-          <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1">
-            <Link
-              href="/settings#orchestrator"
-              onClick={() => setModelPopoverOpen(false)}
-              className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              title="Configure Orchestration Layer Model"
-            >
-              <Cpu className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
-              <span className="truncate font-medium">
-                Orchestrator:{' '}
-                <span className="text-[var(--text-primary)]">
-                  {currentOrchestratorDef?.name ?? resolvedOrchestratorId}
-                </span>
-              </span>
-            </Link>
+        {/* Minimalist Single-Row Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Cpu className="size-3 shrink-0 text-[var(--text-muted)]" />
             <select
               aria-label="Orchestration Layer Model"
               value={resolvedOrchestratorId}
               onChange={(e) => setOrchestratorModel(e.target.value)}
-              className="h-6 max-w-[155px] rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 text-[11px] font-medium text-[var(--text-primary)]"
+              className="h-6 max-w-[160px] truncate rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 text-[11px] font-medium text-[var(--text-primary)]"
             >
               {RECOMMENDED_ORCHESTRATOR_MODEL_IDS.map((recId) => {
                 const def = getModelById(recId);
@@ -1002,13 +889,10 @@ function ModelPickerPopoverImpl({
           <Link
             href="/settings#custom-models"
             onClick={() => setModelPopoverOpen(false)}
-            className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--bg-surface)]"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--accent-primary)] transition-colors hover:bg-[var(--bg-surface)]"
           >
-            <span className="flex items-center gap-1.5">
-              <Plus className="size-3.5" />
-              <span>Add Custom / Local Model or API Key</span>
-            </span>
-            <ArrowRight className="size-3.5" />
+            <Plus className="size-3" />
+            <span>API Keys</span>
           </Link>
         </div>
       </PopoverContent>

@@ -50,6 +50,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
     messagesByThread,
     mode,
     pinnedContextByThread,
+    setMode,
     setActiveThreadId,
     setActiveModel,
     switchModelWithHandoff,
@@ -63,6 +64,7 @@ export function ThreadStage({ threadId }: { threadId: string }) {
       messagesByThread: s.messagesByThread,
       mode: s.mode,
       pinnedContextByThread: s.pinnedContextByThread,
+      setMode: s.setMode,
       setActiveThreadId: s.setActiveThreadId,
       setActiveModel: s.setActiveModel,
       switchModelWithHandoff: s.switchModelWithHandoff,
@@ -184,10 +186,25 @@ export function ThreadStage({ threadId }: { threadId: string }) {
                 {pinCount} Pinned Context
               </Badge>
             )}
-            <Badge variant="outline" className="shrink-0 gap-1 text-xs">
-              <Columns2 className="size-3" />
-              {mode === 'compare' ? 'Compare Arena' : 'Live Stream'}
-            </Badge>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => {
+                const nextMode = mode === 'compare' ? 'chat' : 'compare';
+                setMode(nextMode);
+                toast.success(
+                  nextMode === 'compare'
+                    ? 'Switched to Compare Arena (multi-model side-by-side)'
+                    : 'Switched to Live Stream (single-model chat)'
+                );
+              }}
+              title="Click to toggle between Live Stream and Compare Arena"
+              className="h-7 shrink-0 gap-1.5 border-[var(--border-hairline)] px-2 text-[11px] font-medium hover:border-[var(--accent-primary)]/50 hover:text-[var(--text-primary)]"
+            >
+              <Columns2 className="size-3 text-[var(--accent-primary)]" />
+              <span>{mode === 'compare' ? 'Compare Arena' : 'Live Stream'}</span>
+            </Button>
 
             <DropdownMenu>
               <DropdownMenuTrigger

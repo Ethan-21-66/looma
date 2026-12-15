@@ -79,7 +79,8 @@ describe('WorkspaceShell', () => {
     );
     expect(
       screen.getByTestId('ambient-mesh').querySelectorAll('[class*="studio-sweep-"]')
-    ).toHaveLength(0);
+        .length
+    ).toBeGreaterThan(0);
     expect(
       screen.getByTestId('ambient-mesh').querySelector('#studio-coord-grid')
     ).toBeInTheDocument();

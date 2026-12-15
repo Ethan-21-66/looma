@@ -20,14 +20,14 @@ function AmbientBackgroundImpl() {
   );
 
   const isDark = mounted ? resolvedTheme !== 'light' : true;
-  const showGrid = ambientMotion !== false && !reducedMotionOverride;
+  const animate = ambientMotion !== false && !reducedMotionOverride;
 
   const gridLineColor = isDark
     ? 'rgba(255, 255, 255, 0.032)'
     : 'rgba(20, 20, 19, 0.042)';
   const crosshairColor = isDark
-    ? 'rgba(243, 242, 238, 0.12)'
-    : 'rgba(20, 20, 19, 0.12)';
+    ? 'rgba(243, 242, 238, 0.11)'
+    : 'rgba(20, 20, 19, 0.11)';
 
   return (
     <div
@@ -35,14 +35,54 @@ function AmbientBackgroundImpl() {
       data-testid="ambient-mesh"
       data-theme-mesh={isDark ? 'dark' : 'light'}
       className={cn(
-        'pointer-events-none fixed inset-0 z-0 overflow-hidden contain-strict transition-colors duration-200',
+        'pointer-events-none fixed inset-0 z-0 overflow-hidden contain-strict transition-colors duration-300',
         isDark ? 'bg-[#0A0B0D]' : 'bg-[#F6F5F0]'
       )}
     >
-      {/* Hairline Coordinate Grid (56px x 56px) + Crosshair Ticks — zero gradient glow blobs */}
-      {showGrid && (
+      {/* GPU-composited animated ambient aurora orbs (subtle, never overpowering content) */}
+      <div
+        className={cn(
+          'absolute -top-[22%] -left-[12%] h-[68vh] w-[68vw] rounded-full opacity-100',
+          animate && 'studio-sweep-a'
+        )}
+        style={{
+          background: isDark
+            ? 'radial-gradient(circle at 50% 50%, rgba(255, 86, 48, 0.09) 0%, rgba(255, 86, 48, 0.025) 42%, transparent 72%)'
+            : 'radial-gradient(circle at 50% 50%, rgba(224, 68, 34, 0.07) 0%, rgba(224, 68, 34, 0.02) 44%, transparent 72%)',
+        }}
+      />
+
+      <div
+        className={cn(
+          'absolute -right-[14%] -bottom-[24%] h-[72vh] w-[72vw] rounded-full opacity-100',
+          animate && 'studio-sweep-b'
+        )}
+        style={{
+          background: isDark
+            ? 'radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.065) 0%, rgba(99, 102, 241, 0.025) 45%, transparent 74%)'
+            : 'radial-gradient(circle at 50% 50%, rgba(217, 119, 6, 0.055) 0%, rgba(15, 118, 110, 0.02) 46%, transparent 74%)',
+        }}
+      />
+
+      <div
+        className={cn(
+          'absolute top-[28%] left-[32%] h-[46vh] w-[46vw] rounded-full opacity-90',
+          animate && 'studio-sweep-c'
+        )}
+        style={{
+          background: isDark
+            ? 'radial-gradient(circle at 50% 50%, rgba(255, 122, 89, 0.045) 0%, transparent 68%)'
+            : 'radial-gradient(circle at 50% 50%, rgba(224, 68, 34, 0.04) 0%, transparent 68%)',
+        }}
+      />
+
+      {/* Subtle Hairline Coordinate Grid (56px x 56px) + Crosshair Ticks */}
+      {ambientMotion !== false && (
         <svg
-          className="studio-vignette-mask absolute inset-0 h-full w-full"
+          className={cn(
+            'studio-vignette-mask absolute inset-0 h-full w-full',
+            animate && 'studio-grid-pulse'
+          )}
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
@@ -69,9 +109,6 @@ function AmbientBackgroundImpl() {
           <rect width="100%" height="100%" fill="url(#studio-coord-grid)" />
         </svg>
       )}
-
-      {/* Subtle Physical Paper Grain */}
-      <div className="studio-paper-grain absolute inset-0" />
     </div>
   );
 }
