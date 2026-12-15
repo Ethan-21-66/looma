@@ -5,6 +5,7 @@ import { embedMany } from 'ai';
 import { extractText, getDocumentProxy } from 'unpdf';
 import {
   type DocumentChunkMatch,
+  listThreadDocumentChunks,
   queryMatchingDocumentChunks,
 } from '@/lib/db/queries';
 import { resolveProviderApiKey } from './router';
@@ -390,46 +391,187 @@ function computeLexicalOverlap(query: string, content: string): number {
   return hits / queryTerms.size;
 }
 
-export async function retrieveThreadRagContext(params: {
+export interface RagFileUsageStat {
+  fileName: string;
+  usedChunks: number;
+  totalChunks: number;
+  fullDocument: boolean;
+}
+
+export interface RagRetrievalResult {
+  matches: DocumentChunkMatch[];
+  fileStats: RagFileUsageStat[];
+  fullDocumentMode: boolean;
+}
+
+const SMALL_DOCUMENT_CHUNK_THRESHOLD = 8;
+const MIN_CHUNKS_PER_FILE = 3;
+const MAX_FULL_DOC_TOTAL_CHUNKS = 48;
+
+export function queryRequestsFullDocument(query: string): boolean {
+  return /\b(all|everything|entire|full|complete|every\s+section|whole\s+doc|all\s+things)\b/i.test(
+    query
+  );
+}
+
+export async function retrieveThreadRagContextDetailed(params: {
   threadId: string;
   userId: string;
   query: string;
   matchCount?: number;
-}): Promise<DocumentChunkMatch[]> {
+  fullDocumentFileNames?: string[];
+}): Promise<RagRetrievalResult> {
   const trimmed = params.query.trim();
-  if (!trimmed) return [];
+  if (!trimmed) {
+    return { matches: [], fileStats: [], fullDocumentMode: false };
+  }
 
-  const desiredCount = params.matchCount ?? 5;
+  const desiredCount = params.matchCount ?? 8;
+  const fullDocRequestedByQuery = queryRequestsFullDocument(trimmed);
+  const forcedFullFiles = new Set(
+    (params.fullDocumentFileNames ?? []).map((n) => n.toLowerCase())
+  );
+
+  // Check if this thread actually has any indexed document chunks before
+  // paying for a remote embedding call on normal document-free chats.
+  const allThreadChunks = await listThreadDocumentChunks({
+    threadId: params.threadId,
+    userId: params.userId,
+  });
+
+  if (allThreadChunks.length === 0) {
+    return { matches: [], fileStats: [], fullDocumentMode: false };
+  }
+
   const { embeddings } = await embedTextsWithMeta(
     [trimmed],
     params.userId,
     'RETRIEVAL_QUERY'
   );
+
   const queryEmbedding = embeddings[0];
-  if (!queryEmbedding) return [];
+  const vectorCandidates = queryEmbedding
+    ? await queryMatchingDocumentChunks({
+        threadId: params.threadId,
+        userId: params.userId,
+        queryEmbedding,
+        matchCount: Math.min(40, Math.max(16, desiredCount * 3)),
+      })
+    : [];
 
-  const candidates = await queryMatchingDocumentChunks({
-    threadId: params.threadId,
-    userId: params.userId,
-    queryEmbedding,
-    matchCount: Math.min(20, desiredCount * 2),
-  });
-
-  if (candidates.length <= 1) {
-    return candidates;
+  const chunksByFile = new Map<
+    string,
+    Array<{ id: string; file_name: string; chunk_index: number; content: string }>
+  >();
+  for (const row of allThreadChunks) {
+    const list = chunksByFile.get(row.file_name) ?? [];
+    list.push(row);
+    chunksByFile.set(row.file_name, list);
   }
 
-  // Hybrid vector + lexical reranking so exact identifiers/filenames surface cleanly
-  return [...candidates]
-    .map((chunk) => {
-      const lexical = computeLexicalOverlap(
-        trimmed,
-        `${chunk.file_name} ${chunk.content}`
-      );
-      const hybridScore = chunk.similarity * 0.8 + lexical * 0.2;
-      return { chunk, hybridScore };
-    })
-    .sort((a, b) => b.hybridScore - a.hybridScore)
-    .slice(0, desiredCount)
-    .map((item) => item.chunk);
+  const vectorScoreById = new Map<string, number>();
+  for (const c of vectorCandidates) {
+    vectorScoreById.set(c.id, c.similarity);
+  }
+
+  const selectedMatches: DocumentChunkMatch[] = [];
+  const fileStats: RagFileUsageStat[] = [];
+  let anyFullDoc = false;
+
+  const fileEntries = Array.from(chunksByFile.entries());
+  const perFileBudget = Math.max(
+    MIN_CHUNKS_PER_FILE,
+    Math.ceil(desiredCount / Math.max(1, fileEntries.length))
+  );
+
+  for (const [fileName, fileChunks] of fileEntries) {
+    const totalChunks = fileChunks.length;
+    const isSmallDoc = totalChunks <= SMALL_DOCUMENT_CHUNK_THRESHOLD;
+    const isForcedFull = forcedFullFiles.has(fileName.toLowerCase());
+    const useFullForThisFile =
+      isSmallDoc ||
+      isForcedFull ||
+      (fullDocRequestedByQuery &&
+        selectedMatches.length + totalChunks <= MAX_FULL_DOC_TOTAL_CHUNKS);
+
+    if (useFullForThisFile) {
+      anyFullDoc = true;
+      for (const ch of fileChunks) {
+        const vecSim = vectorScoreById.get(ch.id);
+        const lexical = computeLexicalOverlap(trimmed, `${ch.file_name} ${ch.content}`);
+        const score =
+          typeof vecSim === 'number'
+            ? vecSim * 0.8 + lexical * 0.2
+            : 0.5 + lexical * 0.3;
+        selectedMatches.push({
+          id: ch.id,
+          file_name: ch.file_name,
+          content: ch.content,
+          similarity: Number(score.toFixed(4)),
+        });
+      }
+      fileStats.push({
+        fileName,
+        usedChunks: totalChunks,
+        totalChunks,
+        fullDocument: true,
+      });
+      continue;
+    }
+
+    const scored = fileChunks.map((ch) => {
+      const vec = vectorScoreById.get(ch.id) ?? 0.25;
+      const lexical = computeLexicalOverlap(trimmed, `${ch.file_name} ${ch.content}`);
+      return {
+        chunk: ch,
+        score: vec * 0.78 + lexical * 0.22,
+      };
+    });
+
+    const takeCount = Math.min(
+      totalChunks,
+      fullDocRequestedByQuery ? Math.max(perFileBudget, 10) : Math.max(MIN_CHUNKS_PER_FILE, perFileBudget)
+    );
+    const picked = scored
+      .sort((a, b) => b.score - a.score)
+      .slice(0, takeCount)
+      .sort((a, b) => a.chunk.chunk_index - b.chunk.chunk_index);
+
+    for (const item of picked) {
+      selectedMatches.push({
+        id: item.chunk.id,
+        file_name: item.chunk.file_name,
+        content: item.chunk.content,
+        similarity: Number(item.score.toFixed(3)),
+      });
+    }
+    fileStats.push({
+      fileName,
+      usedChunks: picked.length,
+      totalChunks,
+      fullDocument: picked.length === totalChunks,
+    });
+  }
+
+  return {
+    matches: selectedMatches,
+    fileStats,
+    fullDocumentMode: anyFullDoc || fullDocRequestedByQuery,
+  };
+}
+
+export async function retrieveThreadRagContext(params: {
+  threadId: string;
+  userId: string;
+  query: string;
+  matchCount?: number;
+  fullDocumentFileNames?: string[];
+}): Promise<DocumentChunkMatch[]> {
+  const result = await retrieveThreadRagContextDetailed(params);
+  if (typeof params.matchCount === 'number' && params.matchCount > 0 && result.matches.length > params.matchCount) {
+    return [...result.matches]
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, params.matchCount);
+  }
+  return result.matches;
 }

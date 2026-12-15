@@ -248,3 +248,49 @@ export async function queryMatchingDocumentChunks(params: {
 
   return data ?? [];
 }
+
+export interface ThreadDocumentChunkRecord {
+  id: string;
+  file_name: string;
+  chunk_index: number;
+  content: string;
+}
+
+export async function listThreadDocumentChunks(params: {
+  threadId: string;
+  userId: string;
+}): Promise<ThreadDocumentChunkRecord[]> {
+  const admin = createAdminSupabaseClient();
+
+  if (!admin || isSupabaseMockMode() || !UUID_REGEX.test(params.threadId)) {
+    return (mockDocumentChunks.get(params.threadId) ?? [])
+      .filter((c) => c.user_id === params.userId)
+      .sort((a, b) =>
+        a.file_name === b.file_name
+          ? a.chunk_index - b.chunk_index
+          : a.file_name.localeCompare(b.file_name)
+      )
+      .map((c) => ({
+        id: c.id,
+        file_name: c.file_name,
+        chunk_index: c.chunk_index,
+        content: c.content,
+      }));
+  }
+
+  const { data, error } = await admin
+    .from('document_chunks')
+    .select('id, file_name, chunk_index, content')
+    .eq('thread_id', params.threadId)
+    .eq('user_id', params.userId)
+    .order('file_name', { ascending: true })
+    .order('chunk_index', { ascending: true })
+    .limit(200);
+
+  if (error) {
+    console.warn('listThreadDocumentChunks failed:', error.message);
+    return [];
+  }
+
+  return (data ?? []) as ThreadDocumentChunkRecord[];
+}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   Archive,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Download,
@@ -17,6 +18,7 @@ import {
 import { toast } from 'sonner';
 import { getDownloadExtension } from '@/lib/ai/artifacts';
 import { buildZipBlob } from '@/lib/ai/zip';
+import { buildApaPrintHtml, buildDocxBlob } from '@/lib/canvas/markdown-html';
 import { escapeHtml } from '@/lib/security/sanitize';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,6 +40,11 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
   const [exporting, setExporting] = useState(false);
 
   const exportText = artifact.content ?? artifact.mediaUrl ?? '';
+  const safeSlug =
+    artifact.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'document';
 
   const handleCopy = async () => {
     if (!exportText) return;
@@ -47,42 +54,47 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const handleDownload = () => {
+  const handleDownload = (extOverride?: string) => {
     if (!exportText) return;
-    const ext = getDownloadExtension(artifact.artifactType, artifact.language);
-    const slug = artifact.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
+    const ext =
+      extOverride ??
+      getDownloadExtension(artifact.artifactType, artifact.language);
     const blob = new Blob([exportText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${slug || 'artifact'}.${ext}`;
+    link.download = `${safeSlug}.${ext}`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success(`Downloaded ${slug || 'artifact'}.${ext}`);
+    toast.success(`Downloaded ${safeSlug}.${ext}`);
+  };
+
+  const handleDownloadDocx = () => {
+    if (!exportText) return;
+    const blob = buildDocxBlob(artifact.title, exportText);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeSlug}.docx`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${safeSlug}.docx`);
   };
 
   const handleDownloadZip = () => {
     const ext = getDownloadExtension(artifact.artifactType, artifact.language);
-    const slug =
-      artifact.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'artifact';
     const files =
       artifact.files && artifact.files.length > 0
         ? artifact.files.map((f) => ({ name: f.path, content: f.content }))
-        : [{ name: `${slug}.${ext}`, content: exportText }];
+        : [{ name: `${safeSlug}.${ext}`, content: exportText }];
     const zipBlob = buildZipBlob(files);
     const url = URL.createObjectURL(zipBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${slug}.zip`;
+    link.download = `${safeSlug}.zip`;
     link.click();
     URL.revokeObjectURL(url);
-    toast.success(`Downloaded ${slug}.zip`);
+    toast.success(`Downloaded ${safeSlug}.zip`);
   };
 
   const handleCopyShareLink = async () => {
@@ -128,7 +140,6 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
   const handlePrintPdf = () => {
     if (!exportText) return;
     if (artifact.artifactType === 'html') {
-      // Render HTML inside an isolated sandboxed iframe (no allow-same-origin) so scripts cannot access Looma's origin
       const printFrame = document.createElement('iframe');
       printFrame.setAttribute('sandbox', 'allow-modals');
       printFrame.setAttribute('title', `Print ${artifact.title}`);
@@ -156,26 +167,23 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
       return;
     }
 
-    const win = window.open('', '_blank', 'width=900,height=700');
+    const win = window.open('', '_blank', 'width=900,height=760');
     if (!win) {
       toast.error('Allow popups to print or save as PDF');
       return;
     }
-    const bodyMarkup = `<pre style="white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;">${escapeHtml(exportText)}</pre>`;
-    win.document.write(
-      `<!DOCTYPE html><html><head><title>${escapeHtml(artifact.title)}</title></head><body style="padding:24px;font-family:system-ui,sans-serif;">${bodyMarkup}</body></html>`
+    const printableHtml = buildApaPrintHtml(
+      artifact.title,
+      exportText,
+      artifact.artifactType
     );
+    win.document.write(printableHtml);
     win.document.close();
     win.focus();
     win.print();
   };
 
   const handleExportPng = () => {
-    const slug =
-      artifact.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'artifact';
     const canvas = document.createElement('canvas');
     canvas.width = 1200;
     canvas.height = 760;
@@ -195,9 +203,9 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
     const pngUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
     link.href = pngUrl;
-    link.download = `${slug}.png`;
+    link.download = `${safeSlug}.png`;
     link.click();
-    toast.success(`Exported ${slug}.png`);
+    toast.success(`Exported ${safeSlug}.png`);
   };
 
   const handleGoogleDocsExport = async () => {
@@ -232,6 +240,11 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
     }
   };
 
+  const nativeExt = getDownloadExtension(
+    artifact.artifactType,
+    artifact.language
+  );
+
   return (
     <div className="flex items-center gap-1">
       <Button
@@ -253,30 +266,47 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
         <DropdownMenuTrigger
           render={
             <Button
-              variant="ghost"
-              size="icon-sm"
+              variant="outline"
+              size="xs"
               disabled={!exportText || exporting}
               aria-label="Export artifact"
-              title="Export artifact"
+              title="Export document (PDF, DOCX, MD)"
+              className="h-7 gap-1 border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 text-[11px] font-medium"
             />
           }
         >
           {exporting ? (
-            <Loader2 className="size-3.5 animate-spin" />
+            <Loader2 className="size-3 animate-spin" />
           ) : (
-            <Download className="size-3.5" />
+            <Download className="size-3" />
           )}
+          <span>Export</span>
+          <ChevronDown className="size-3 opacity-70" />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuLabel>Export Artifact</DropdownMenuLabel>
+          <DropdownMenuLabel>Export Document</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={handleDownload} className="gap-2 text-xs">
+          <DropdownMenuItem onClick={handlePrintPdf} className="gap-2 text-xs">
+            <Printer className="size-3.5 text-[var(--accent-primary)]" />
+            <span>Export → PDF (Print / Save PDF)</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={handleDownloadDocx} className="gap-2 text-xs">
+            <FileText className="size-3.5 text-[var(--accent-primary)]" />
+            <span>Export → Word (.docx)</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => handleDownload(nativeExt === 'md' ? 'md' : undefined)}
+            className="gap-2 text-xs"
+          >
             <Download className="size-3.5" />
             <span>
-              Download .{getDownloadExtension(artifact.artifactType, artifact.language)}
+              {nativeExt === 'md'
+                ? 'Export → Markdown (.md)'
+                : `Download .${nativeExt}`}
             </span>
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={handleDownloadZip} className="gap-2 text-xs">
             <Archive className="size-3.5" />
             <span>Download ZIP Bundle (.zip)</span>
@@ -284,10 +314,6 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
           <DropdownMenuItem onClick={handleExportPng} className="gap-2 text-xs">
             <FileImage className="size-3.5" />
             <span>Export PNG Snapshot</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={handlePrintPdf} className="gap-2 text-xs">
-            <Printer className="size-3.5" />
-            <span>Print / Save PDF</span>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

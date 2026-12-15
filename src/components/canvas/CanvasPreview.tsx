@@ -13,236 +13,44 @@ import {
   Sun,
   Tablet,
 } from 'lucide-react';
+import { renderSafeCanvasMarkdownHtml } from '@/lib/canvas/markdown-html';
 import { buildSandboxedSrcDoc } from '@/lib/security/sanitize';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { ArtifactFileEntry, UnifiedArtifact } from '@/types/ai';
 
-function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const parts: React.ReactNode[] = [];
-  const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
-    }
-    const token = match[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
-      parts.push(
-        <strong key={keyIdx++} className="font-semibold text-[var(--text-primary)]">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(
-        <code
-          key={keyIdx++}
-          className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-[var(--accent-text)]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      parts.push(
-        <em key={keyIdx++} className="italic">
-          {token.slice(1, -1)}
-        </em>
-      );
-    }
-    lastIndex = regex.lastIndex;
-  }
-  if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
-  }
-  return parts;
-}
-
-function isTableSeparatorLine(line: string): boolean {
-  const trimmed = line.trim();
-  return /^\|?[\s:-]+\|[\s|:-]+$/.test(trimmed);
-}
-
-function parseTableRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim());
-}
-
 function MarkdownRenderer({ content }: { content: string }) {
-  const lines = content.split('\n');
-  type MdBlock =
-    | { kind: 'h1' | 'h2' | 'h3' | 'li' | 'p' | 'code'; text: string; key: number }
-    | { kind: 'hr'; key: number }
-    | { kind: 'table'; headers: string[]; rows: string[][]; key: number };
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const safeHtml = renderSafeCanvasMarkdownHtml(content);
 
-  const blocks: MdBlock[] = [];
-  let inCode = false;
-  let codeLines: string[] = [];
-
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const line = lines[idx];
-    if (line.startsWith('```')) {
-      if (inCode) {
-        blocks.push({ kind: 'code', text: codeLines.join('\n'), key: idx });
-        codeLines = [];
-        inCode = false;
-      } else {
-        inCode = true;
-      }
-      continue;
-    }
-    if (inCode) {
-      codeLines.push(line);
-      continue;
-    }
-
-    // Markdown table detection
-    if (
-      line.includes('|') &&
-      idx + 1 < lines.length &&
-      isTableSeparatorLine(lines[idx + 1])
-    ) {
-      const headers = parseTableRow(line);
-      const rows: string[][] = [];
-      let rowIdx = idx + 2;
-      while (
-        rowIdx < lines.length &&
-        lines[rowIdx].trim().includes('|') &&
-        !lines[rowIdx].trim().startsWith('```')
-      ) {
-        rows.push(parseTableRow(lines[rowIdx]));
-        rowIdx += 1;
-      }
-      blocks.push({ kind: 'table', headers, rows, key: idx });
-      idx = rowIdx - 1;
-      continue;
-    }
-
-    const trimmed = line.trim();
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      blocks.push({ kind: 'hr', key: idx });
-    } else if (line.startsWith('### ')) {
-      blocks.push({ kind: 'h3', text: line.slice(4), key: idx });
-    } else if (line.startsWith('## ')) {
-      blocks.push({ kind: 'h2', text: line.slice(3), key: idx });
-    } else if (line.startsWith('# ')) {
-      blocks.push({ kind: 'h1', text: line.slice(2), key: idx });
-    } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      blocks.push({ kind: 'li', text: line.slice(2), key: idx });
-    } else if (trimmed !== '') {
-      blocks.push({ kind: 'p', text: line, key: idx });
-    }
-  }
-
-  if (inCode && codeLines.length > 0) {
-    blocks.push({
-      kind: 'code',
-      text: codeLines.join('\n'),
-      key: lines.length,
-    });
-  }
+  // Replace any remote <img> that fails to load with a neutral placeholder box
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onErrorCapture = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLImageElement)) return;
+      const placeholder = document.createElement('span');
+      placeholder.className = 'looma-img-placeholder';
+      placeholder.setAttribute('role', 'img');
+      const label =
+        target.alt?.trim() || target.getAttribute('src') || 'Image placeholder';
+      placeholder.setAttribute('aria-label', label);
+      placeholder.textContent = label;
+      target.replaceWith(placeholder);
+    };
+    el.addEventListener('error', onErrorCapture, true);
+    return () => el.removeEventListener('error', onErrorCapture, true);
+  }, [safeHtml]);
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-border bg-background p-4 text-sm leading-relaxed break-words">
-      {blocks.map((block) => {
-        if (block.kind === 'hr') {
-          return <hr key={block.key} className="my-3 border-border" />;
-        }
-        if (block.kind === 'table') {
-          return (
-            <div
-              key={block.key}
-              className="my-2 overflow-x-auto rounded-lg border border-border"
-            >
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="bg-muted/60">
-                  <tr>
-                    {block.headers.map((h, i) => (
-                      <th
-                        key={i}
-                        className="border-b border-border px-3 py-2 font-semibold text-foreground"
-                      >
-                        {renderInlineMarkdown(h)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row, rIdx) => (
-                    <tr
-                      key={rIdx}
-                      className="border-b border-border/60 last:border-b-0 hover:bg-muted/25"
-                    >
-                      {row.map((cell, cIdx) => (
-                        <td
-                          key={cIdx}
-                          className="px-3 py-2 align-top text-foreground/90"
-                        >
-                          {renderInlineMarkdown(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        if (block.kind === 'h1') {
-          return (
-            <h1 key={block.key} className="text-lg font-bold tracking-tight">
-              {renderInlineMarkdown(block.text)}
-            </h1>
-          );
-        }
-        if (block.kind === 'h2') {
-          return (
-            <h2 key={block.key} className="pt-2 text-base font-semibold">
-              {renderInlineMarkdown(block.text)}
-            </h2>
-          );
-        }
-        if (block.kind === 'h3') {
-          return (
-            <h3 key={block.key} className="pt-1 text-sm font-semibold">
-              {renderInlineMarkdown(block.text)}
-            </h3>
-          );
-        }
-        if (block.kind === 'li') {
-          return (
-            <div key={block.key} className="flex gap-2 pl-2">
-              <span className="shrink-0 text-primary">•</span>
-              <span className="min-w-0 flex-1">
-                {renderInlineMarkdown(block.text)}
-              </span>
-            </div>
-          );
-        }
-        if (block.kind === 'code') {
-          return (
-            <pre
-              key={block.key}
-              className="overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-xs"
-            >
-              <code>{block.text}</code>
-            </pre>
-          );
-        }
-        return (
-          <p key={block.key} className="text-foreground/90">
-            {renderInlineMarkdown(block.text)}
-          </p>
-        );
-      })}
-    </div>
+    <div
+      ref={containerRef}
+      className="looma-md-preview space-y-2.5 rounded-xl border border-border bg-background p-5 text-sm leading-relaxed break-words text-foreground/95"
+      // Safe: sanitized via DOMPurify with strict tag + CSS property allowlist
+      dangerouslySetInnerHTML={{ __html: safeHtml }}
+    />
   );
 }
 

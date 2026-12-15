@@ -92,7 +92,7 @@
   /* Typography & Ink (>= 4.5:1 verified across all pairs) */
   --text-primary: #141312;
   --text-secondary: #4A4641;
-  --text-muted: #5C5751;
+  --text-muted: #524E48;
   --measure-body: 62ch;
   --leading-body: 1.58;
   --tracking-display: -0.035em;
@@ -194,7 +194,7 @@
   /* Typography & Ink */
   --text-primary: #F3F2EE;
   --text-secondary: #C6C4BC;
-  --text-muted: #9E9C94;
+  --text-muted: #ACA9A1;
 
   /* Signal Vermilion Accent */
   --accent-primary: #FF5630;
@@ -1277,11 +1277,116 @@ html[data-reduced-motion="true"] *::after {
   time,
   .font-mono {
     font-variant-numeric: tabular-nums;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
+  code,
+  pre {
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
   }
   :focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
+}
+
+.looma-md-preview {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+.looma-md-preview h1 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin: 0.35rem 0;
+}
+.looma-md-preview h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0.75rem 0 0.25rem;
+}
+.looma-md-preview h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0.5rem 0 0.2rem;
+}
+.looma-md-preview ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin: 0.35rem 0;
+}
+.looma-md-preview pre {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  padding: 0.75rem;
+  font-size: 0.75rem;
+}
+.looma-md-preview code {
+  border-radius: 0.25rem;
+  background: var(--bg-subtle);
+  padding: 0.1rem 0.3rem;
+  font-size: 0.78rem;
+}
+.looma-md-preview pre code {
+  background: transparent;
+  padding: 0;
+}
+.looma-md-preview .looma-table-wrap {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-hairline);
+  margin: 0.5rem 0;
+}
+.looma-md-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  text-align: left;
+}
+.looma-md-preview th,
+.looma-md-preview td {
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 0.45rem 0.65rem;
+  vertical-align: top;
+}
+.looma-md-preview th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+.looma-md-preview .looma-img-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112px;
+  min-height: 52px;
+  padding: 0.4rem 0.75rem;
+  margin: 0.25rem;
+  border-radius: 0.5rem;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.looma-md-preview .looma-page-break {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.looma-md-preview .looma-page-break::before,
+.looma-md-preview .looma-page-break::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--border-strong);
 }
 
 .katex-display {

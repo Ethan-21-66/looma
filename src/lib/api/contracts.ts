@@ -44,6 +44,7 @@ export const AttachmentSchema = z.object({
     .optional(),
   signedUrl: z.string().url().max(2000).optional(),
   chunkCount: z.number().int().nonnegative().optional(),
+  useFullDocument: z.boolean().optional(),
 });
 
 export const PinnedContextSchema = z.object({

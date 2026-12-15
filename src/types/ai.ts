@@ -137,6 +137,7 @@ export interface AttachmentRef {
   dataUrl?: string;
   signedUrl?: string;
   chunkCount?: number;
+  useFullDocument?: boolean;
 }
 
 export interface CitationRef {
@@ -182,11 +183,26 @@ export interface HandoffLedger {
   updatedAt: string;
 }
 
+export interface RoutingMetadata {
+  model: string;
+  reason: string;
+  status: 'routed' | 'fallback';
+  failedModel?: string;
+  failureCode?: string;
+  capabilityWarning?: string;
+  restarted?: boolean;
+}
+
 export interface ErrorFallbackInfo {
   requestedModelId: string;
   resolvedModelId: string;
   reason: string;
   requestId?: string;
+  failedModelId?: string;
+  failureCode?: string;
+  rawError?: string;
+  restarted?: boolean;
+  capabilityWarning?: string;
 }
 
 export type RoutingPolicy =
@@ -270,6 +286,7 @@ export interface UnifiedMessage {
   modelId: string | null;
   status?: 'streaming' | 'complete' | 'stopped';
   autoRouted?: boolean;
+  routing?: RoutingMetadata | null;
   routingReason?: string;
   routingPolicy?: RoutingPolicy;
   orchestratedBy?: string;
@@ -328,12 +345,23 @@ export type ChatSSEEvent =
       startedAt?: number;
       fallbackUsed: boolean;
       fallbackReason?: string;
+      failedModelId?: string;
+      failureCode?: string;
+      rawFallbackError?: string;
+      restarted?: boolean;
+      capabilityWarning?: string;
+      routing?: RoutingMetadata;
       autoRouted?: boolean;
       routingReason?: string;
       routingPolicy?: RoutingPolicy;
       orchestratedBy?: string;
       orchestratorSource?: 'llm' | 'heuristic';
       keySource: 'byok' | 'env' | 'mock' | 'resolving';
+    }
+  | {
+      type: 'title';
+      threadId: string;
+      title: string;
     }
   | {
       type: 'tool_call';
@@ -355,6 +383,7 @@ export type ChatSSEEvent =
       type: 'error';
       code: string;
       message: string;
+      rawDetails?: string;
     }
   | {
       type: 'done';

@@ -43,7 +43,8 @@ import {
   getModelsByMode,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
-import { cn } from '@/lib/utils';
+import { getStreamingBufferText, subscribeStreamingBuffer } from '@/lib/ai/streaming-bus';
+import { cn, middleTruncateFilename } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -81,6 +82,7 @@ interface QueuedFileItem {
   file: File;
   previewUrl?: string;
   uploaded?: AttachmentRef;
+  useFullDocument?: boolean;
 }
 
 function getDraftStorageKey(threadKey: string): string {
@@ -281,9 +283,6 @@ function UnifiedComposerImpl({
   const persistedDraft = useWorkspaceStore((s) => s.drafts[threadKey] ?? '');
   const isStreaming = useWorkspaceStore(
     (s) => s.streamingThreadId !== null && s.streamingThreadId === threadKey
-  );
-  const threadMessageCount = useWorkspaceStore(
-    (s) => s.messagesByThread[threadKey]?.length ?? 0
   );
 
   const {
@@ -551,38 +550,78 @@ function UnifiedComposerImpl({
     effectiveSubmissionModelDef,
   ]);
 
-  // Live draft + pinned + thread token estimate vs context limit (decoupled from per-token stream mutations)
+  const threadMessages = useWorkspaceStore(
+    (s) => s.messagesByThread[threadKey]
+  );
+  const activeStreamingMsgId = useMemo(() => {
+    if (!isStreaming || !threadMessages || threadMessages.length === 0) {
+      return null;
+    }
+    const last = threadMessages[threadMessages.length - 1];
+    return last?.role === 'assistant' ? last.id : null;
+  }, [isStreaming, threadMessages]);
+
+  const subscribeStreamingChars = useCallback(
+    (onStoreChange: () => void) => {
+      if (!activeStreamingMsgId) return () => {};
+      return subscribeStreamingBuffer(activeStreamingMsgId, onStoreChange);
+    },
+    [activeStreamingMsgId]
+  );
+  const liveStreamingChars = useSyncExternalStore(
+    subscribeStreamingChars,
+    () =>
+      activeStreamingMsgId
+        ? (getStreamingBufferText(activeStreamingMsgId)?.length ?? 0)
+        : 0,
+    () => 0
+  );
+
+  // Live draft + pinned + thread + streaming token estimate vs context limit
   const historyTokens = useMemo(() => {
-    if (threadMessageCount === 0) return 0;
-    const threadMsgs = useWorkspaceStore.getState().messagesByThread[threadKey] ?? [];
-    return threadMsgs.reduce((acc, m) => {
+    if (!threadMessages || threadMessages.length === 0) return 0;
+    return threadMessages.reduce((acc, m) => {
       if (m.tokenUsage) {
         return acc + m.tokenUsage.promptTokens + m.tokenUsage.completionTokens;
       }
-      return acc + Math.max(4, Math.ceil(m.content.length / 4));
+      const attTokens = (m.attachments ?? []).reduce(
+        (sum, att) => sum + Math.max(250, (att.chunkCount ?? 0) * 320),
+        0
+      );
+      return acc + Math.max(4, Math.ceil(m.content.length / 4)) + attTokens;
     }, 0);
-  }, [threadKey, threadMessageCount]);
+  }, [threadMessages]);
 
   const tokenEstimate = useMemo(() => {
     const draftTokens = value.trim() ? Math.max(1, Math.ceil(value.length / 4)) : 0;
     const attachmentTokens = queuedItems.length * 250;
+    const streamingTokens =
+      liveStreamingChars > 0 ? Math.ceil(liveStreamingChars / 4) : 0;
     const pins = pinnedContextByThread[threadKey] ?? [];
     const pinTokens = pins.reduce(
       (acc, p) => acc + Math.max(4, Math.ceil((p.title.length + p.content.length) / 4)),
       0
     );
     const totalProjected =
-      draftTokens + attachmentTokens + historyTokens + pinTokens;
+      draftTokens + attachmentTokens + historyTokens + streamingTokens + pinTokens;
     const windowSize = Math.max(
       4096,
       effectiveSubmissionModelDef?.contextWindow ?? 128_000
     );
     const ratio = totalProjected / windowSize;
+    const rawPct = ratio * 100;
+    const pctLabel =
+      totalProjected === 0
+        ? '0%'
+        : rawPct < 1
+          ? '<1%'
+          : `${Math.min(100, Math.round(rawPct))}%`;
     return {
       draftTokens,
       totalProjected,
       windowSize,
-      pct: Math.min(100, Math.round(ratio * 100)),
+      pct: Math.min(100, Math.round(rawPct)),
+      pctLabel,
       isNearLimit: ratio >= 0.75,
       isOverLimit: ratio >= 0.95,
     };
@@ -590,6 +629,7 @@ function UnifiedComposerImpl({
     value,
     queuedItems.length,
     historyTokens,
+    liveStreamingChars,
     pinnedContextByThread,
     threadKey,
     effectiveSubmissionModelDef?.contextWindow,
@@ -841,7 +881,13 @@ function UnifiedComposerImpl({
               indexData.message || indexData.error || 'Failed to index uploaded files'
             );
           }
-          return [...alreadyUploaded, ...indexData.attachments];
+          return [
+            ...alreadyUploaded,
+            ...indexData.attachments.map((att, idx) => ({
+              ...att,
+              useFullDocument: Boolean(pending[idx]?.useFullDocument),
+            })),
+          ];
         }
       }
 
@@ -866,7 +912,13 @@ function UnifiedComposerImpl({
         throw new Error(data.message || data.error || 'Upload failed');
       }
 
-      return [...alreadyUploaded, ...data.attachments];
+      return [
+        ...alreadyUploaded,
+        ...data.attachments.map((att, idx) => ({
+          ...att,
+          useFullDocument: Boolean(pending[idx]?.useFullDocument),
+        })),
+      ];
     } finally {
       setIsUploading(false);
     }
@@ -1459,7 +1511,8 @@ function UnifiedComposerImpl({
               return (
                 <span
                   key={`${item.file.name}-${idx}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1 pr-1.5 pl-2 text-xs text-[var(--text-primary)]"
+                  title={item.file.name}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] py-1 pr-1.5 pl-2 text-xs text-[var(--text-primary)]"
                 >
                   {isImage && item.previewUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -1469,13 +1522,37 @@ function UnifiedComposerImpl({
                       className="size-6 shrink-0 rounded border border-[var(--border-hairline)] object-cover"
                     />
                   ) : isImage ? (
-                    <ImageIcon className="size-3 text-[var(--accent-primary)]" />
+                    <ImageIcon className="size-3 shrink-0 text-[var(--accent-primary)]" />
                   ) : (
-                    <FileText className="size-3 text-[var(--accent-primary)]" />
+                    <FileText className="size-3 shrink-0 text-[var(--accent-primary)]" />
                   )}
-                  <span className="max-w-[160px] truncate">
-                    {item.file.name}
+                  <span className="max-w-[200px] truncate">
+                    {middleTruncateFilename(item.file.name, 28)}
                   </span>
+                  {!isImage && (
+                    <button
+                      type="button"
+                      aria-pressed={Boolean(item.useFullDocument)}
+                      title="Include the entire document in context instead of top-k chunks"
+                      onClick={() =>
+                        setQueuedItems((prev) =>
+                          prev.map((q, i) =>
+                            i === idx
+                              ? { ...q, useFullDocument: !q.useFullDocument }
+                              : q
+                          )
+                        )
+                      }
+                      className={cn(
+                        'shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors',
+                        item.useFullDocument
+                          ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 font-medium text-[var(--accent-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {item.useFullDocument ? 'Full doc ✓' : 'Use full doc'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     aria-label={`Remove ${item.file.name}`}
@@ -1947,8 +2024,10 @@ function UnifiedComposerImpl({
           <span>
             {tokenEstimate.draftTokens > 0
               ? `~${tokenEstimate.draftTokens.toLocaleString()} draft tok · `
-              : ''}
-            {tokenEstimate.pct}% context
+              : tokenEstimate.totalProjected > 0
+                ? `~${tokenEstimate.totalProjected.toLocaleString()} tok · `
+                : ''}
+            {tokenEstimate.pctLabel} context
             {tokenEstimate.isOverLimit
               ? ' (Near max window — consider Context Handoff)'
               : tokenEstimate.isNearLimit

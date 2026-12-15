@@ -599,6 +599,8 @@ function ModelPickerPopoverImpl({
                   data-compact={compact ? 'true' : undefined}
                   variant="outline"
                   size="sm"
+                  aria-label={`Select AI model (${currentModel.name})`}
+                  title={`${currentModel.name} · Switch AI model`}
                   className={cn(
                     'h-8 max-w-full rounded-full border-[var(--border-hairline)] bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)] shadow-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
                     compact ? 'gap-1.5 px-2.5' : 'gap-2 px-3'
@@ -623,11 +625,11 @@ function ModelPickerPopoverImpl({
           <span
             className={
               compact
-                ? 'sr-only'
+                ? 'max-w-[76px] truncate text-[11px] font-medium'
                 : 'max-w-[120px] truncate text-xs sm:max-w-[175px]'
             }
           >
-            {currentModel.name}
+            {compact && currentModel.isAutoRoute ? 'Auto' : currentModel.name}
           </span>
           {!compact && (
             <span className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-secondary)] @[740px]/topbar:inline-flex">

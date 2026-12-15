@@ -188,6 +188,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
     synthesizingGroupId,
     lastFallbackNotice,
     lastErrorMessage,
+    lastErrorRawDetails,
     retryLastChatMessage,
     editAndResendMessage,
     regenerateMessage,
@@ -205,6 +206,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       synthesizingGroupId: s.synthesizingGroupId,
       lastFallbackNotice: s.lastFallbackNotice,
       lastErrorMessage: s.lastErrorMessage,
+      lastErrorRawDetails: s.lastErrorRawDetails,
       retryLastChatMessage: s.retryLastChatMessage,
       editAndResendMessage: s.editAndResendMessage,
       regenerateMessage: s.regenerateMessage,
@@ -218,22 +220,52 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
   const lastMessageContent = messages[messages.length - 1]?.content;
 
-  // Observe whether end sentinel is near the viewport
+  // Show Jump-to-Latest only when user is scrolled > 120px from the bottom
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined' || !endRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const isVisible = entries[0]?.isIntersecting ?? true;
-        setShowJumpToLatest(!isVisible && messages.length > 0);
-        if (isVisible) {
-          setPinnedToBottom(true);
-        }
-      },
-      { threshold: 0.05, rootMargin: '120px' }
-    );
-    observer.observe(endRef.current);
-    return () => observer.disconnect();
-  }, [messages.length]);
+    const container = containerRef.current;
+    if (!container || messages.length === 0) {
+      setShowJumpToLatest(false);
+      return;
+    }
+    const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
+      let node = el?.parentElement ?? null;
+      while (node) {
+        const style = window.getComputedStyle(node);
+        if (/(auto|scroll)/.test(style.overflowY)) return node;
+        node = node.parentElement;
+      }
+      return null;
+    };
+    const scrollParent = findScrollParent(container);
+
+    const evaluateDistance = () => {
+      if (scrollParent) {
+        const distanceFromBottom =
+          scrollParent.scrollHeight -
+          scrollParent.scrollTop -
+          scrollParent.clientHeight;
+        const away = distanceFromBottom > 120;
+        setShowJumpToLatest(away);
+        setPinnedToBottom(!away);
+        return;
+      }
+      if (endRef.current) {
+        const rect = endRef.current.getBoundingClientRect();
+        const away = rect.bottom - window.innerHeight > 120;
+        setShowJumpToLatest(away);
+        setPinnedToBottom(!away);
+      }
+    };
+
+    evaluateDistance();
+    const target: EventTarget = scrollParent ?? window;
+    target.addEventListener('scroll', evaluateDistance, { passive: true });
+    window.addEventListener('resize', evaluateDistance, { passive: true });
+    return () => {
+      target.removeEventListener('scroll', evaluateDistance);
+      window.removeEventListener('resize', evaluateDistance);
+    };
+  }, [messages.length, lastMessageContent]);
 
   useEffect(() => {
     if (pinnedToBottom) {
@@ -373,7 +405,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       ref={containerRef}
       onMouseUp={handleSelectionCheck}
       onKeyUp={handleSelectionCheck}
-      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-8"
+      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-16"
     >
       {/* Text-Selection Contextual Popover */}
       {selectionMenu && (
@@ -432,6 +464,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       <ErrorFallbackBanner
         fallbackInfo={lastFallbackNotice}
         errorMessage={lastErrorMessage}
+        rawErrorDetails={lastErrorRawDetails}
         onRetry={() => void retryLastChatMessage()}
         onDismissFallback={dismissFallbackNotice}
         onDismissError={dismissError}
@@ -645,14 +678,14 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
       {/* Floating Jump-to-Latest Button */}
       {showJumpToLatest && (
-        <div className="sticky bottom-3 z-20 mx-auto">
+        <div className="pointer-events-none sticky bottom-3 z-20 mx-auto flex justify-center">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={jumpToLatest}
             aria-label="Jump to latest message"
-            className="h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg hover:bg-[var(--bg-subtle)]"
+            className="pointer-events-auto h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)]/90 px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md hover:bg-[var(--bg-subtle)]"
           >
             <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
             <span>Jump to latest</span>

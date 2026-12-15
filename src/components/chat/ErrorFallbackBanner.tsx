@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import * as Sentry from '@sentry/nextjs';
 import {
   AlertTriangle,
+  Check,
+  ChevronDown,
   Clock,
+  Copy,
   KeyRound,
   RefreshCw,
   RotateCcw,
@@ -13,8 +17,15 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { classifyStreamError } from '@/lib/ai/error-classify';
+import { toast } from 'sonner';
+import {
+  classifyStreamError,
+  formatFriendlyFallbackMessage,
+  parseRawErrorMessage,
+  stripJsonAndStackTraces,
+} from '@/lib/ai/error-classify';
 import { getModelById } from '@/lib/ai/registry';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import type { ErrorFallbackInfo } from '@/types/ai';
 
@@ -39,6 +50,7 @@ function RateLimitCountdown({ seconds }: { seconds: number }) {
 export function ErrorFallbackBanner({
   fallbackInfo,
   errorMessage,
+  rawErrorDetails,
   requestId,
   onRetry,
   onDismissFallback,
@@ -46,14 +58,55 @@ export function ErrorFallbackBanner({
 }: {
   fallbackInfo?: ErrorFallbackInfo | null;
   errorMessage?: string | null;
+  rawErrorDetails?: string | null;
   requestId?: string | null;
   onRetry?: () => void;
   onDismissFallback?: () => void;
   onDismissError?: () => void;
 }) {
-  if (!fallbackInfo && !errorMessage) return null;
+  const [showFallbackDetails, setShowFallbackDetails] = useState(false);
+  const [showErrorDetails, setShowErrorDetails] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const reportedRef = useRef<Set<string>>(new Set());
+
+  const fallbackRawDetails =
+    fallbackInfo?.rawError ??
+    (fallbackInfo?.reason && /\{|\\n|\n|at\s+\S+/i.test(fallbackInfo.reason)
+      ? fallbackInfo.reason
+      : undefined);
 
   const classified = errorMessage ? classifyStreamError(errorMessage) : null;
+  const errorRawDetails = rawErrorDetails || classified?.rawDetails || undefined;
+
+  // Report raw provider errors / fallback failures to Sentry once per unique payload
+  useEffect(() => {
+    const rawToReport = fallbackRawDetails || errorRawDetails;
+    if (!rawToReport || reportedRef.current.has(rawToReport)) return;
+    reportedRef.current.add(rawToReport);
+    try {
+      Sentry.captureMessage('Looma AI provider error/fallback', {
+        level: fallbackInfo ? 'warning' : 'error',
+        extra: {
+          rawError: rawToReport.slice(0, 2000),
+          requestedModelId: fallbackInfo?.requestedModelId,
+          resolvedModelId: fallbackInfo?.resolvedModelId,
+          failureCode: fallbackInfo?.failureCode ?? classified?.code,
+          requestId: requestId ?? fallbackInfo?.requestId,
+        },
+      });
+    } catch {
+      // Sentry may be disabled in dev/test
+    }
+  }, [
+    fallbackRawDetails,
+    errorRawDetails,
+    fallbackInfo,
+    classified?.code,
+    requestId,
+  ]);
+
+  if (!fallbackInfo && !errorMessage) return null;
+
   const displayRequestId = requestId ?? fallbackInfo?.requestId ?? null;
   const ErrorIcon =
     classified?.kind === 'network'
@@ -64,105 +117,220 @@ export function ErrorFallbackBanner({
           ? ShieldBan
           : AlertTriangle;
 
-  return (
-    <div className="mx-auto mb-3 w-full max-w-3xl space-y-2">
-      {fallbackInfo && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <RefreshCw className="size-3.5 shrink-0" />
-            <span className="truncate">
-              {fallbackInfo.reason.startsWith('Switched to ') ? (
-                fallbackInfo.reason
-              ) : (
-                <>
-                  Switched to{' '}
-                  <strong>
-                    {getModelById(fallbackInfo.resolvedModelId)?.name ??
-                      fallbackInfo.resolvedModelId}
-                  </strong>{' '}
-                  (from{' '}
-                  {getModelById(fallbackInfo.requestedModelId)?.name ??
-                    fallbackInfo.requestedModelId}
-                  ) — {fallbackInfo.reason}
-                </>
-              )}
-            </span>
-          </div>
-          {onDismissFallback && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={onDismissFallback}
-              aria-label="Dismiss fallback notice"
-            >
-              <X className="size-3.5" />
-            </Button>
-          )}
-        </div>
-      )}
+  const failedModelName =
+    getModelById(fallbackInfo?.failedModelId ?? fallbackInfo?.requestedModelId ?? '')
+      ?.name ??
+    fallbackInfo?.failedModelId ??
+    fallbackInfo?.requestedModelId ??
+    'Primary model';
+  const resolvedModelName =
+    getModelById(fallbackInfo?.resolvedModelId ?? '')?.name ??
+    fallbackInfo?.resolvedModelId ??
+    'Fallback model';
 
-      {errorMessage && classified && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-destructive/35 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
-        >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 font-semibold">
-              <ErrorIcon className="size-3.5 shrink-0" />
-              <span>{classified.title}</span>
-              {classified.kind === 'rate_limit' &&
-                typeof classified.retryAfterSeconds === 'number' && (
-                  <RateLimitCountdown
-                    key={errorMessage}
-                    seconds={classified.retryAfterSeconds}
-                  />
+  const friendlyFallbackText = fallbackInfo
+    ? fallbackInfo.reason && !/\{|\\n|\n|upstream 5xx error \(/i.test(fallbackInfo.reason)
+      ? stripJsonAndStackTraces(fallbackInfo.reason)
+      : formatFriendlyFallbackMessage({
+          failedModelName,
+          resolvedModelName,
+          failureCode:
+            fallbackInfo.failureCode ??
+            parseRawErrorMessage(fallbackInfo.rawError ?? fallbackInfo.reason).code,
+          rawError: fallbackInfo.rawError ?? fallbackInfo.reason,
+          restarted: fallbackInfo.restarted,
+          capabilityWarning: fallbackInfo.capabilityWarning,
+        })
+    : '';
+
+  const copyRawText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      toast.success('Copied error details');
+      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
+    } catch {
+      toast.error('Failed to copy details');
+    }
+  };
+
+  return (
+    // Zero-height sticky overlay so appearing banners NEVER push the thread layout down
+    <div className="pointer-events-none sticky top-2 z-30 mx-auto h-0 w-full max-w-3xl overflow-visible">
+      <div className="pointer-events-auto space-y-2">
+        {fallbackInfo && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-500/40 bg-[var(--bg-surface)]/95 px-3.5 py-2.5 text-xs text-amber-800 shadow-lg backdrop-blur-md dark:text-amber-200"
+          >
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <RefreshCw className="size-3.5 shrink-0 text-amber-500" />
+                <span className="truncate font-medium">
+                  {friendlyFallbackText}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {fallbackRawDetails && (
+                  <button
+                    type="button"
+                    aria-expanded={showFallbackDetails}
+                    onClick={() => setShowFallbackDetails((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+                  >
+                    <span>Details</span>
+                    <ChevronDown
+                      className={cn(
+                        'size-3 transition-transform',
+                        !showFallbackDetails && '-rotate-90'
+                      )}
+                    />
+                  </button>
                 )}
+                {onDismissFallback && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={onDismissFallback}
+                    aria-label="Dismiss fallback notice"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                )}
+              </div>
             </div>
-            <p className="break-words text-[11px] opacity-90">
-              {classified.description}
-            </p>
-            {displayRequestId && (
-              <p className="font-mono text-[10px] tabular-nums opacity-75">
-                requestId: {displayRequestId}
-              </p>
+
+            {showFallbackDetails && fallbackRawDetails && (
+              <div className="mt-2 rounded-lg border border-amber-500/25 bg-[var(--bg-canvas)]/90 p-2">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Technical Details
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyRawText('fallback', fallbackRawDetails)}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    {copiedKey === 'fallback' ? (
+                      <Check className="size-3 text-[var(--status-live)]" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    <span>{copiedKey === 'fallback' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-[var(--text-secondary)]">
+                  {fallbackRawDetails}
+                </pre>
+              </div>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {onRetry && classified.suggestRetry !== false && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onRetry}
-                className="h-7 gap-1 border-destructive/40 px-2.5 text-xs text-destructive hover:bg-destructive/15"
-              >
-                <RotateCcw className="size-3" />
-                Retry
-              </Button>
-            )}
-            <Link
-              href="/settings?tab=keys"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <Settings className="size-3" />
-              API Keys
-            </Link>
-            {onDismissError && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={onDismissError}
-                aria-label="Dismiss error"
-              >
-                <X className="size-3.5" />
-              </Button>
+        )}
+
+        {errorMessage && classified && (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive/40 bg-[var(--bg-surface)]/95 px-3.5 py-2.5 text-xs text-destructive shadow-lg backdrop-blur-md"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2 font-semibold">
+                  <ErrorIcon className="size-3.5 shrink-0" />
+                  <span>{classified.title}</span>
+                  {classified.kind === 'rate_limit' &&
+                    typeof classified.retryAfterSeconds === 'number' && (
+                      <RateLimitCountdown
+                        key={errorMessage}
+                        seconds={classified.retryAfterSeconds}
+                      />
+                    )}
+                </div>
+                <p className="break-words text-[11px] opacity-90">
+                  {stripJsonAndStackTraces(classified.description)}
+                </p>
+                {displayRequestId && (
+                  <p className="font-mono text-[10px] tabular-nums opacity-75">
+                    requestId: {displayRequestId}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {errorRawDetails && (
+                  <button
+                    type="button"
+                    aria-expanded={showErrorDetails}
+                    onClick={() => setShowErrorDetails((v) => !v)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 font-mono text-[10px] font-medium text-destructive hover:bg-destructive/15"
+                  >
+                    <span>Details</span>
+                    <ChevronDown
+                      className={cn(
+                        'size-3 transition-transform',
+                        !showErrorDetails && '-rotate-90'
+                      )}
+                    />
+                  </button>
+                )}
+                {onRetry && classified.suggestRetry !== false && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onRetry}
+                    className="h-7 gap-1 border-destructive/40 px-2.5 text-xs text-destructive hover:bg-destructive/15"
+                  >
+                    <RotateCcw className="size-3" />
+                    Retry
+                  </Button>
+                )}
+                <Link
+                  href="/settings?tab=keys"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <Settings className="size-3" />
+                  API Keys
+                </Link>
+                {onDismissError && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={onDismissError}
+                    aria-label="Dismiss error"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {showErrorDetails && errorRawDetails && (
+              <div className="mt-2 rounded-lg border border-destructive/25 bg-[var(--bg-canvas)]/90 p-2">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                    Technical Details
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyRawText('error', errorRawDetails)}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  >
+                    {copiedKey === 'error' ? (
+                      <Check className="size-3 text-[var(--status-live)]" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    <span>{copiedKey === 'error' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-[var(--text-secondary)]">
+                  {errorRawDetails}
+                </pre>
+              </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

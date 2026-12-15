@@ -1,6 +1,10 @@
+import { parseRawErrorMessage } from '@/lib/ai/error-classify';
 import { formatHandoffSystemPrompt } from '@/lib/ai/handoff';
 import { generateThreadTitleWithOrchestrator } from '@/lib/ai/orchestrator';
-import { formatRagSystemContext, retrieveThreadRagContext } from '@/lib/ai/rag';
+import {
+  formatRagSystemContext,
+  retrieveThreadRagContextDetailed,
+} from '@/lib/ai/rag';
 import {
   AUTO_ROUTE_MODEL_ID,
   normalizeModelId,
@@ -10,6 +14,7 @@ import {
   prewarmUserProviderKeys,
   streamWithFallback,
 } from '@/lib/ai/router';
+import { truncateOnWordBoundary } from '@/lib/utils';
 import {
   formatCitationsSystemContext,
   searchWebWithTavily,
@@ -290,8 +295,15 @@ export async function POST(req: Request) {
           keySource: 'resolving',
         });
 
+        const initialWordBoundaryTitle = lastUserMessage?.content
+          ? truncateOnWordBoundary(lastUserMessage.content, 56)
+          : 'New Conversation';
+        const fullDocumentFileNames = attachments
+          .filter((a) => a.useFullDocument)
+          .map((a) => a.name);
+
         // Concurrent pre-stream bootstrap, BYOK key warm-up, slim thread context, RAG, and Tavily search
-        const [, , threadSnapshot, thread, ragMatches, searchResult] =
+        const [, , threadSnapshot, thread, ragResult, searchResult] =
           await Promise.all([
             ensureUserBootstrap(effectiveUserId),
             prewarmUserProviderKeys(effectiveUserId),
@@ -299,22 +311,25 @@ export async function POST(req: Request) {
             isPrivacyMode
               ? Promise.resolve({
                   id: resolvedThreadKey,
-                  title: lastUserMessage?.content.slice(0, 60) || 'Privacy Thread',
+                  title: lastUserMessage?.content
+                    ? truncateOnWordBoundary(lastUserMessage.content, 56)
+                    : 'Privacy Thread',
                 })
               : ensureThreadExists({
                   threadId: resolvedThreadKey,
                   userId: effectiveUserId,
                   workspaceId: parsedBody.workspaceId ?? null,
                   activeModel: initialResolvedModel,
-                  title: lastUserMessage?.content.slice(0, 60) || 'New Conversation',
+                  title: initialWordBoundaryTitle,
                 }),
             userQuery
-              ? retrieveThreadRagContext({
+              ? retrieveThreadRagContextDetailed({
                   threadId: resolvedThreadKey,
                   userId: effectiveUserId,
                   query: userQuery,
+                  fullDocumentFileNames,
                 })
-              : Promise.resolve([]),
+              : Promise.resolve({ matches: [], fileStats: [], fullDocumentMode: false }),
             shouldWebSearch && userQuery
               ? searchWebWithTavily({
                   query: userQuery.replace(/^\/search\s*/i, ''),
@@ -323,6 +338,7 @@ export async function POST(req: Request) {
                 })
               : Promise.resolve(null),
           ]);
+        const ragMatches = ragResult.matches;
 
         if (upstreamAbort.signal.aborted) {
           return;
@@ -349,15 +365,29 @@ export async function POST(req: Request) {
 
         citations = searchResult?.citations ?? [];
         if (ragMatches.length > 0) {
+          const perFileDetails = ragResult.fileStats.map(
+            (stat) =>
+              `${stat.fileName}: used ${stat.usedChunks} of ${stat.totalChunks} chunk(s)${stat.fullDocument ? ' (full doc)' : ''}`
+          );
+          const totalAvailable = ragResult.fileStats.reduce(
+            (sum, s) => sum + s.totalChunks,
+            0
+          );
           const ragCard: ToolCallRecord = {
             id: `rag-${Date.now()}`,
             kind: 'rag_lookup',
             title: 'Document RAG Hits',
-            summary: `Matched ${ragMatches.length} chunk(s) across ${new Set(ragMatches.map((m) => m.file_name)).size} file(s)`,
+            summary:
+              ragResult.fileStats.length > 0
+                ? `Used ${ragMatches.length} of ${totalAvailable} chunk(s) across ${ragResult.fileStats.length} file(s)${ragResult.fullDocumentMode ? ' · Full-doc mode' : ''}`
+                : `Matched ${ragMatches.length} chunk(s) across ${new Set(ragMatches.map((m) => m.file_name)).size} file(s)`,
             status: 'complete',
-            details: ragMatches
-              .slice(0, 4)
-              .map((m) => `${m.file_name} (${(m.similarity * 100).toFixed(0)}%)`),
+            details:
+              perFileDetails.length > 0
+                ? perFileDetails
+                : ragMatches
+                    .slice(0, 6)
+                    .map((m) => `${m.file_name} (${(m.similarity * 100).toFixed(0)}%)`),
             createdAt: new Date().toISOString(),
           };
           toolCalls.push(ragCard);
@@ -434,15 +464,65 @@ export async function POST(req: Request) {
           .filter(Boolean)
           .join('\n\n');
 
+        const currentDate = new Date().toLocaleDateString('en-US', {
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+        });
+        const hasFileExportIntent =
+          /\b(pdf|docx|word\s+doc(?:ument)?|export|downloadable|printable|save\s+as\s+pdf|make\s+a\s+pdf|create\s+a\s+pdf)\b/i.test(
+            userQuery
+          );
+        const runtimeGroundingRules = [
+          `<runtime_context>Today's date is ${currentDate}. Always use this current date unless the user explicitly specifies a different date.</runtime_context>`,
+          'GROUNDING & CITATION INTEGRITY: Never invent or fabricate bibliographic references, DOIs, URLs, roll numbers, instructor names, or statistics. Only cite references explicitly present in the uploaded documents or live web search results. Whenever a template requires references or personal metadata not present in the sources, use visible placeholders such as [Author, Year — Insert verified source] or [Insert Detail].',
+          'FORMATTING: When writing structured templates or HTML blocks inside Markdown, use <strong> and <em> inside HTML tags rather than Markdown **bold** inside raw <p> tags.',
+          hasFileExportIntent
+            ? 'FILE & CANVAS DELIVERABLE RULE: Chat itself cannot attach binary PDF or DOCX files directly. Output the complete, publication-ready document inside a single ```markdown fenced code block so Looma automatically opens it in Living Canvas, and conclude with one brief line telling the user they can click Export → Print / Save PDF or Export → Word (.docx) in Living Canvas.'
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
         const systemPromptSections = [
           formatHandoffSystemPrompt(
             parsedBody.handoffSummary ?? null,
             combinedBaseInstructions || undefined
           ),
+          runtimeGroundingRules,
           pinnedContextBlock,
           formatRagSystemContext(ragMatches),
           formatCitationsSystemContext(citations),
         ].filter(Boolean);
+
+        // Generate a clean AI thread title in parallel with the first reply so truncated fallbacks never linger
+        const shouldGenerateTitleEarly =
+          !isPrivacyMode &&
+          parsedBody.messages.filter((m) => m.role === 'user').length === 1 &&
+          userQuery.trim().length > 0 &&
+          (thread.title === 'New Conversation' ||
+            thread.title === initialWordBoundaryTitle);
+        let earlyTitleEmitted = false;
+        if (shouldGenerateTitleEarly) {
+          void generateThreadTitleWithOrchestrator({
+            userMessage: userQuery,
+            orchestratorModelId: parsedBody.orchestratorModelId,
+            fallbackModelId: initialResolvedModel,
+            userId: effectiveUserId,
+          })
+            .then(async (generated) => {
+              const nextTitle = generated.text?.trim();
+              if (!nextTitle) return;
+              earlyTitleEmitted = true;
+              emit({ type: 'title', threadId: thread.id, title: nextTitle });
+              await updateUserThread({
+                userId: effectiveUserId,
+                threadId: thread.id,
+                title: nextTitle,
+              });
+            })
+            .catch(() => {});
+        }
 
         const activeStream = await streamWithFallback({
           requestedModelId: parsedBody.modelId,
@@ -477,6 +557,12 @@ export async function POST(req: Request) {
           startedAt,
           fallbackUsed: activeStream.fallbackUsed,
           fallbackReason: activeStream.fallbackReason,
+          failedModelId: activeStream.failedModelId,
+          failureCode: activeStream.failureCode,
+          rawFallbackError: activeStream.rawFallbackError,
+          restarted: activeStream.restarted,
+          capabilityWarning: activeStream.capabilityWarning,
+          routing: activeStream.routing,
           autoRouted: activeStream.autoRouted,
           routingReason: activeStream.routingReason,
           routingPolicy: activeStream.routingPolicy,
@@ -613,14 +699,13 @@ export async function POST(req: Request) {
           status: 'complete',
         });
 
-        const defaultPrefixTitle =
-          lastUserMessage?.content.slice(0, 60) || 'New Conversation';
         if (
+          !earlyTitleEmitted &&
           !isPrivacyMode &&
           userQuery.trim().length > 0 &&
           accumulatedText.trim().length > 0 &&
           (thread.title === 'New Conversation' ||
-            thread.title === defaultPrefixTitle)
+            thread.title === initialWordBoundaryTitle)
         ) {
           scheduleAfter(async () => {
             try {
@@ -713,10 +798,12 @@ export async function POST(req: Request) {
             status: 'error',
             errorMessage: normalizedErr.message,
           });
+          const parsedErr = parseRawErrorMessage(normalizedErr.message);
           emit({
             type: 'error',
             code: normalizedErr.code,
-            message: normalizedErr.message,
+            message: parsedErr.plainSummary,
+            rawDetails: parsedErr.rawDetails || normalizedErr.message,
           });
         }
       } finally {

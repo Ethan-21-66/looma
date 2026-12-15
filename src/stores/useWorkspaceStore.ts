@@ -30,6 +30,7 @@ import {
   getStreamingBufferText,
 } from '@/lib/ai/streaming-bus';
 import { createStreamCoalescer } from '@/lib/ai/stream-coalescer';
+import { truncateOnWordBoundary } from '@/lib/utils';
 import type {
   ArtifactFileEntry,
   AttachmentRef,
@@ -536,6 +537,7 @@ export interface WorkspaceState {
   synthesizingGroupId: string | null;
   lastFallbackNotice: ErrorFallbackInfo | null;
   lastErrorMessage: string | null;
+  lastErrorRawDetails: string | null;
   lastRetryPayload: PendingRetryPayload | null;
   activeAbortController: AbortController | null;
 
@@ -808,9 +810,10 @@ function ensureThreadInStore(
     resolvedThreadId && state.threads.some((t) => t.id === resolvedThreadId)
   );
 
+  const safeTitle = truncateOnWordBoundary(params.title, 56);
   if (!resolvedThreadId || resolvedThreadId === 'new') {
     resolvedThreadId = get().createThread({
-      title: params.title,
+      title: safeTitle,
       modelId: params.modelId,
     });
   } else if (!isExistingThread) {
@@ -821,7 +824,7 @@ function ensureThreadInStore(
         {
           id: resolvedThreadId!,
           workspaceId: prev.activeWorkspaceId,
-          title: params.title.slice(0, 60),
+          title: safeTitle,
           activeModel: params.modelId,
           mode: params.mode,
           isPinned: false,
@@ -836,10 +839,7 @@ function ensureThreadInStore(
         t.id === resolvedThreadId
           ? {
               ...t,
-              title:
-                t.title === 'New Conversation'
-                  ? params.title.slice(0, 60)
-                  : t.title,
+              title: t.title === 'New Conversation' ? safeTitle : t.title,
               mode: params.mode,
               updatedAt: new Date().toISOString(),
             }
@@ -914,6 +914,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       synthesizingGroupId: null,
       lastFallbackNotice: null,
       lastErrorMessage: null,
+      lastErrorRawDetails: null,
       lastRetryPayload: null,
       activeAbortController: null,
 
@@ -2768,7 +2769,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const newThread: WorkspaceThread = {
           id,
           workspaceId: state.activeWorkspaceId,
-          title: params?.title?.slice(0, 60) || 'New Conversation',
+          title: params?.title
+            ? truncateOnWordBoundary(params.title, 56)
+            : 'New Conversation',
           activeModel: params?.modelId ?? state.activeModel,
           mode: state.mode,
           isPinned: false,
@@ -3033,6 +3036,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             streamingThreadId: resolvedThreadId,
             activeAbortController: abortController,
             lastErrorMessage: null,
+            lastErrorRawDetails: null,
             lastFallbackNotice: null,
             lastRetryPayload: {
               threadId: resolvedThreadId,
@@ -3160,29 +3164,45 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           };
 
           const handleEvent = (event: ChatSSEEvent) => {
-            if (event.type === 'meta') {
+            if (event.type === 'title') {
+              const nextTitle = event.title.trim();
+              if (nextTitle) {
+                set((prev) => ({
+                  threads: prev.threads.map((t) =>
+                    t.id === event.threadId ? { ...t, title: nextTitle } : t
+                  ),
+                }));
+              }
+            } else if (event.type === 'meta') {
               resolvedModelId = event.resolvedModel ?? event.modelId;
               isAutoRouted = Boolean(event.autoRouted);
-              activeRoutingReason = event.routingReason ?? '';
+              activeRoutingReason =
+                event.routing?.reason ?? event.routingReason ?? '';
               activeOrchestratorSource = event.orchestratorSource;
               if (event.routingPolicy) {
                 activeRoutingPolicy = event.routingPolicy;
               }
-              const fallbackInfo = event.fallbackUsed
+              const fallbackInfo: ErrorFallbackInfo | null = event.fallbackUsed
                 ? {
                     requestedModelId: event.requestedModelId,
                     resolvedModelId,
+                    failedModelId: event.failedModelId,
+                    failureCode: event.failureCode,
                     reason:
                       event.fallbackReason ??
-                      'Primary provider failed or rate-limited',
+                      'Primary provider unavailable, switched automatically.',
+                    rawError: event.rawFallbackError,
+                    restarted: event.restarted,
+                    capabilityWarning: event.capabilityWarning,
                   }
                 : null;
               if (
                 fallbackInfo &&
-                /429|rate.?limit/i.test(fallbackInfo.reason)
+                (fallbackInfo.failureCode === '429' ||
+                  /429|rate.?limit/i.test(fallbackInfo.reason))
               ) {
                 const reqDef = getModelById(
-                  event.requestedModelId,
+                  event.failedModelId ?? event.requestedModelId,
                   get().customModels
                 );
                 if (reqDef && !reqDef.isAutoRoute) {
@@ -3203,7 +3223,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                           modelId: resolvedModelId,
                           status: 'streaming',
                           autoRouted: Boolean(event.autoRouted),
-                          routingReason: event.routingReason,
+                          routingReason:
+                            event.routing?.reason ?? event.routingReason,
+                          routing: event.routing,
                           routingPolicy: event.routingPolicy,
                           orchestratedBy: event.orchestratedBy,
                           fallbackInfo,
@@ -3277,6 +3299,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               }
               set((prev) => ({
                 lastErrorMessage: event.message,
+                lastErrorRawDetails: event.rawDetails ?? null,
                 messagesByThread: {
                   ...prev.messagesByThread,
                   [resolvedThreadId]: (
@@ -4419,7 +4442,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       dismissFallbackNotice: () => set({ lastFallbackNotice: null }),
-      dismissError: () => set({ lastErrorMessage: null }),
+      dismissError: () =>
+        set({ lastErrorMessage: null, lastErrorRawDetails: null }),
     }),
     {
       name: 'looma-workspace-store',

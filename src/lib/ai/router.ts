@@ -16,9 +16,15 @@ import type {
   CustomModelItem,
   LiveFetchedModel,
   ModelDefinition,
+  RoutingMetadata,
   RoutingPolicy,
   TokenUsage,
 } from '@/types/ai';
+import {
+  formatFallbackRoutingReason,
+  formatFriendlyFallbackMessage,
+  parseRawErrorMessage,
+} from './error-classify';
 import type { ApiKeyProvider } from '@/types/database';
 import {
   ANTHROPIC_API_VERSION,
@@ -129,6 +135,12 @@ export interface StreamExecutionResult {
   provider: AIProvider;
   fallbackUsed: boolean;
   fallbackReason?: string;
+  failedModelId?: string;
+  failureCode?: string;
+  rawFallbackError?: string;
+  restarted?: boolean;
+  capabilityWarning?: string;
+  routing?: RoutingMetadata;
   autoRouted?: boolean;
   routingReason?: string;
   routingPolicy?: RoutingPolicy;
@@ -703,6 +715,13 @@ export async function streamWithFallback(options: {
   );
   let toolRerouteReason: string | undefined;
 
+  const estimatedPromptTokens =
+    Math.ceil((options.systemPrompt?.length ?? 0) / 4) +
+    options.messages.reduce((sum, m) => sum + Math.ceil(m.content.length / 4), 0);
+  const requiresVision = (options.attachments ?? []).some((a) =>
+    a.type.startsWith('image/')
+  );
+
   const seen = new Set<string>([primaryModel.id]);
   const fallbackModels: ModelDefinition[] = [];
   for (const candidate of [
@@ -716,7 +735,17 @@ export async function streamWithFallback(options: {
     fallbackModels.push(candidate);
   }
 
-  let candidates = [primaryModel, ...fallbackModels];
+  // Order fallback models by capability match: sufficient context window + vision/tool parity first
+  const scoredFallbacks = fallbackModels.map((candidate, index) => {
+    let score = 0;
+    if (candidate.contextWindow >= estimatedPromptTokens) score += 4;
+    if (!requiresVision || candidate.supportsVision) score += 2;
+    if (!hasToolRequirements || modelSupportsTools(candidate)) score += 2;
+    return { candidate, score, index };
+  });
+  scoredFallbacks.sort((a, b) => b.score - a.score || a.index - b.index);
+
+  let candidates = [primaryModel, ...scoredFallbacks.map((item) => item.candidate)];
   if (hasToolRequirements && !modelSupportsTools(primaryModel)) {
     toolRerouteReason = `${primaryModel.name} does not support tool calling; rerouted to a tool-capable model.`;
     candidates = candidates.filter((candidate) => modelSupportsTools(candidate));
@@ -757,10 +786,36 @@ export async function streamWithFallback(options: {
   }
   let attemptedLiveProvider = false;
   let attemptedFailureCount = 0;
+  let firstFailedModelDef: ModelDefinition | null = null;
+  let firstFailureCode: string | undefined;
+  let firstRawFailureMessage: string | undefined;
   const firstTokenTimeoutMs =
     options.firstTokenTimeoutMs ?? PRE_FIRST_TOKEN_TIMEOUT_MS;
 
-  for (const candidate of candidates) {
+  const formatCatalogContextLabel = (contextWindow: number): string => {
+    if (contextWindow >= 1_000_000) {
+      return `${Math.round(contextWindow / 1_000_000)}M-context`;
+    }
+    return `${Math.round(contextWindow / 1000)}K-context`;
+  };
+
+  const alignRoutingReasonToCatalog = (
+    reason: string | undefined,
+    modelDef: ModelDefinition
+  ): string | undefined => {
+    if (!reason) return reason;
+    return reason.replace(/\b(\d+(?:\.\d+)?)([MK])-context\b/gi, (match, numStr, unit) => {
+      const claimed =
+        Number(numStr) * (String(unit).toUpperCase() === 'M' ? 1_000_000 : 1_000);
+      if (Number.isFinite(claimed) && claimed > modelDef.contextWindow) {
+        return formatCatalogContextLabel(modelDef.contextWindow);
+      }
+      return match;
+    });
+  };
+
+  for (let candidateIdx = 0; candidateIdx < candidates.length; candidateIdx += 1) {
+    const candidate = candidates[candidateIdx];
     if (options.abortSignal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -781,103 +836,174 @@ export async function streamWithFallback(options: {
     }
 
     attemptedLiveProvider = true;
-    const timeoutOnlyController = options.abortSignal
-      ? null
-      : new AbortController();
-    const candidateAbortSignal =
-      options.abortSignal ?? timeoutOnlyController!.signal;
-    const firstTokenTimer = setTimeout(() => {
-      timeoutOnlyController?.abort(
-        new DOMException(
-          `Pre-first-token timeout after ${firstTokenTimeoutMs}ms`,
-          'TimeoutError'
-        )
-      );
-    }, firstTokenTimeoutMs);
+    // Retry primary model once with short backoff on transient upstream 5xx (live calls only)
+    const maxAttempts = candidateIdx === 0 && !options.streamFactory ? 2 : 1;
 
-    try {
-      const modelMessages = buildModelMessages(
-        options.messages,
-        candidate,
-        options.attachments
-      );
-      const { tools: effectiveTools } = resolveEffectiveToolsForModel({
-        modelDef: candidate,
-        tools: options.tools,
-      });
-
-      const execution = factory({
-        modelDef: candidate,
-        apiKey: resolvedKey.apiKey,
-        systemPrompt: options.systemPrompt,
-        messages: modelMessages,
-        routerMessages: options.messages,
-        attachments: options.attachments,
-        tools: effectiveTools,
-        temperature: options.temperature,
-        maxOutputTokens: options.maxOutputTokens,
-        topP: options.topP,
-        abortSignal: candidateAbortSignal,
-      });
-
-      const primedStream = await primeFirstChunk(
-        execution.textStream,
-        candidateAbortSignal,
-        firstTokenTimeoutMs,
-        () => clearTimeout(firstTokenTimer)
-      );
-      clearTimeout(firstTokenTimer);
-
-      const fallbackUsed =
-        attemptedFailureCount > 0 ||
-        Boolean(toolRerouteReason) ||
-        (candidate.id !== options.requestedModelId && !autoRouted);
-      const sanitizedErrors = sanitizeProviderError(errors.join('; '));
-      const isRateLimited = /\b429\b|rate.?limit|too many requests/i.test(
-        sanitizedErrors
-      );
-      const formattedFallbackReason = fallbackUsed
-        ? modelRemapReason || toolRerouteReason
-          ? sanitizedErrors
-          : isRateLimited
-            ? `Switched to ${candidate.name} — primary model rate-limited (${sanitizedErrors})`
-            : sanitizedErrors
-              ? `Switched to ${candidate.name} — ${sanitizedErrors}`
-              : `Switched to ${candidate.name} — primary model ${options.requestedModelId} unavailable`
-        : undefined;
-
-      return {
-        modelId: candidate.id,
-        requestedModelId: options.requestedModelId,
-        provider: candidate.provider,
-        fallbackUsed,
-        autoRouted,
-        routingReason,
-        routingPolicy: autoRouted
-          ? (options.routingPolicy ?? 'best_quality')
-          : undefined,
-        orchestratedBy,
-        orchestratorSource,
-        fallbackReason: formattedFallbackReason,
-        keySource: resolvedKey.source,
-        textStream: primedStream,
-        getUsage: execution.getUsage,
-      };
-    } catch (err) {
-      clearTimeout(firstTokenTimer);
-      if (options.abortSignal?.aborted) {
-        throw err;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      if (attempt > 0) {
+        if (options.abortSignal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 450));
       }
-      attemptedFailureCount += 1;
-      const classified = classifyFallbackError(err);
-      const rawMsg = sanitizeProviderError(
-        err instanceof Error ? err.message : 'Provider call failed'
-      );
-      const detail =
-        classified.category === 'capability_or_request'
-          ? rawMsg
-          : `${classified.label} (${rawMsg})`;
-      errors.push(`${candidate.id}: ${detail}`);
+
+      const timeoutOnlyController = options.abortSignal
+        ? null
+        : new AbortController();
+      const candidateAbortSignal =
+        options.abortSignal ?? timeoutOnlyController!.signal;
+      const firstTokenTimer = setTimeout(() => {
+        timeoutOnlyController?.abort(
+          new DOMException(
+            `Pre-first-token timeout after ${firstTokenTimeoutMs}ms`,
+            'TimeoutError'
+          )
+        );
+      }, firstTokenTimeoutMs);
+
+      try {
+        const modelMessages = buildModelMessages(
+          options.messages,
+          candidate,
+          options.attachments
+        );
+        const { tools: effectiveTools } = resolveEffectiveToolsForModel({
+          modelDef: candidate,
+          tools: options.tools,
+        });
+
+        const execution = factory({
+          modelDef: candidate,
+          apiKey: resolvedKey.apiKey,
+          systemPrompt: options.systemPrompt,
+          messages: modelMessages,
+          routerMessages: options.messages,
+          attachments: options.attachments,
+          tools: effectiveTools,
+          temperature: options.temperature,
+          maxOutputTokens: options.maxOutputTokens,
+          topP: options.topP,
+          abortSignal: candidateAbortSignal,
+        });
+
+        const primedStream = await primeFirstChunk(
+          execution.textStream,
+          candidateAbortSignal,
+          firstTokenTimeoutMs,
+          () => clearTimeout(firstTokenTimer)
+        );
+        clearTimeout(firstTokenTimer);
+
+        const fallbackUsed =
+          attemptedFailureCount > 0 ||
+          Boolean(toolRerouteReason) ||
+          (candidate.id !== options.requestedModelId && !autoRouted);
+        const rawFallbackError = errors.length > 0 ? sanitizeProviderError(errors.join('; ')) : undefined;
+        const failedModelName = firstFailedModelDef?.name ?? primaryModel.name;
+        const failedModelId = firstFailedModelDef?.id ?? primaryModel.id;
+        const failureCode = firstFailureCode ?? (rawFallbackError ? parseRawErrorMessage(rawFallbackError).code : '5xx');
+        const capabilityWarning =
+          fallbackUsed && candidate.contextWindow < estimatedPromptTokens
+            ? `${candidate.name} has a ${formatCatalogContextLabel(candidate.contextWindow)} window, smaller than this prompt (~${Math.max(1, Math.round(estimatedPromptTokens / 1000))}K tok).`
+            : fallbackUsed && requiresVision && !candidate.supportsVision
+              ? `${candidate.name} does not support image inputs; visual attachments were omitted.`
+              : undefined;
+
+        const verifiedRoutingReason = fallbackUsed
+          ? formatFallbackRoutingReason({ failedModelName, failureCode })
+          : alignRoutingReasonToCatalog(routingReason, candidate);
+
+        const formattedFallbackReason = fallbackUsed
+          ? modelRemapReason || toolRerouteReason
+            ? sanitizeProviderError(modelRemapReason || toolRerouteReason || '')
+            : formatFriendlyFallbackMessage({
+                failedModelName,
+                resolvedModelName: candidate.name,
+                failureCode,
+                rawError: firstRawFailureMessage ?? rawFallbackError,
+                restarted: attemptedFailureCount > 0,
+                capabilityWarning,
+              })
+          : undefined;
+
+        const routing: RoutingMetadata = fallbackUsed
+          ? {
+              model: candidate.id,
+              reason: verifiedRoutingReason ?? formatFallbackRoutingReason({ failedModelName, failureCode }),
+              status: 'fallback',
+              failedModel: failedModelId,
+              failureCode,
+              capabilityWarning,
+              restarted: attemptedFailureCount > 0,
+            }
+          : {
+              model: candidate.id,
+              reason:
+                verifiedRoutingReason ??
+                `${formatCatalogContextLabel(candidate.contextWindow)} direct response`,
+              status: 'routed',
+            };
+
+        return {
+          modelId: candidate.id,
+          requestedModelId: options.requestedModelId,
+          provider: candidate.provider,
+          fallbackUsed,
+          failedModelId: fallbackUsed ? failedModelId : undefined,
+          failureCode: fallbackUsed ? failureCode : undefined,
+          rawFallbackError: fallbackUsed ? rawFallbackError : undefined,
+          restarted: fallbackUsed ? attemptedFailureCount > 0 : undefined,
+          capabilityWarning,
+          routing,
+          autoRouted,
+          routingReason: verifiedRoutingReason,
+          routingPolicy: autoRouted
+            ? (options.routingPolicy ?? 'best_quality')
+            : undefined,
+          orchestratedBy,
+          orchestratorSource,
+          fallbackReason: formattedFallbackReason,
+          keySource: resolvedKey.source,
+          textStream: primedStream,
+          getUsage: execution.getUsage,
+        };
+      } catch (err) {
+        clearTimeout(firstTokenTimer);
+        if (options.abortSignal?.aborted) {
+          throw err;
+        }
+        const classified = classifyFallbackError(err);
+        const rawMsg = sanitizeProviderError(
+          err instanceof Error ? err.message : 'Provider call failed'
+        );
+        const parsedErr = parseRawErrorMessage(rawMsg);
+        const shouldRetrySameModel =
+          attempt + 1 < maxAttempts && classified.category === 'upstream_5xx';
+        if (shouldRetrySameModel) {
+          continue;
+        }
+        attemptedFailureCount += 1;
+        if (!firstFailedModelDef) {
+          firstFailedModelDef = candidate;
+          firstFailureCode =
+            classified.category === 'rate_limited'
+              ? '429'
+              : classified.category === 'quota_exceeded'
+                ? '402'
+                : classified.category === 'timeout'
+                  ? 'TIMEOUT'
+                  : classified.category === 'upstream_5xx'
+                    ? parsedErr.code || '5xx'
+                    : parsedErr.code || 'ERROR';
+          firstRawFailureMessage = rawMsg;
+        }
+        const detail =
+          classified.category === 'capability_or_request'
+            ? rawMsg
+            : `${classified.label} (${rawMsg})`;
+        errors.push(`${candidate.id}: ${detail}`);
+        break;
+      }
     }
   }
 

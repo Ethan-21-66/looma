@@ -35,8 +35,9 @@ import {
   getModelsByMode,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
+import { formatFallbackRoutingReason } from '@/lib/ai/error-classify';
 import { parseThinkingFromContent } from '@/lib/ai/thinking';
-import { cn } from '@/lib/utils';
+import { cn, middleTruncateFilename } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -281,21 +282,29 @@ function MessageCardImpl({
         className="group flex flex-col items-end gap-1.5"
       >
         {message.attachments.length > 0 && (
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex max-w-full flex-wrap justify-end gap-1.5">
             {message.attachments.map((att, idx) => (
               <Badge
                 key={`${att.storagePath}-${idx}`}
                 variant="secondary"
-                className="gap-1 border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[11px]"
+                title={att.name}
+                className="max-w-full gap-1 border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[11px]"
               >
                 {att.type.startsWith('image/') ? (
-                  <ImageIcon className="size-3 text-[var(--accent-primary)]" />
+                  <ImageIcon className="size-3 shrink-0 text-[var(--accent-primary)]" />
                 ) : (
-                  <FileText className="size-3 text-[var(--accent-primary)]" />
+                  <FileText className="size-3 shrink-0 text-[var(--accent-primary)]" />
                 )}
-                <span>{att.name}</span>
+                <span className="truncate">
+                  {middleTruncateFilename(att.name, 36)}
+                </span>
+                {att.useFullDocument && (
+                  <span className="shrink-0 rounded bg-[var(--accent-primary)]/15 px-1 font-mono text-[9px] text-[var(--accent-primary)]">
+                    Full doc
+                  </span>
+                )}
                 {att.chunkCount ? (
-                  <span className="font-mono text-[10px] tabular-nums opacity-80">
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-80">
                     ({att.chunkCount} chunks)
                   </span>
                 ) : null}
@@ -527,49 +536,114 @@ function MessageCardImpl({
             {modelDef?.name ?? message.modelId ?? 'Assistant'}
           </span>
 
-          {message.autoRouted && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                title={
-                  orchestratorDef
-                    ? `Routed by Orchestration Layer (${orchestratorDef.name})`
-                    : 'Routed by Orchestration Layer'
-                }
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
-              >
-                <span>
-                  Routed to {modelDef?.name ?? message.modelId ?? 'Smart'}
-                </span>
-                {message.routingReason && (
-                  <span className="text-[var(--text-muted)]">
-                    · {message.routingReason}
+          {(() => {
+            const isFallback =
+              message.routing?.status === 'fallback' || Boolean(message.fallbackInfo);
+            if (!isFallback && !message.autoRouted && !message.routing) {
+              return null;
+            }
+            const failedId =
+              message.routing?.failedModel ??
+              message.fallbackInfo?.failedModelId ??
+              message.fallbackInfo?.requestedModelId;
+            const failedDef = failedId
+              ? getModelById(
+                  resolveActiveModelId(failedId),
+                  customModels,
+                  liveFetchedModels
+                )
+              : undefined;
+            const failedName = failedDef?.name ?? failedId ?? 'Primary model';
+            const fallbackLabel = isFallback
+              ? message.routing?.status === 'fallback' && message.routing.reason
+                ? message.routing.reason
+                : formatFallbackRoutingReason({
+                    failedModelName: failedName,
+                    failureCode: message.fallbackInfo?.failureCode,
+                  })
+              : null;
+
+            const rawRoutedReason =
+              message.routing?.status === 'routed'
+                ? message.routing.reason
+                : message.routingReason;
+            const safeRoutedReason =
+              rawRoutedReason &&
+              modelDef &&
+              modelDef.contextWindow < 900_000 &&
+              /\b1M[-\s]?context\b/i.test(rawRoutedReason)
+                ? rawRoutedReason.replace(/\b1M[-\s]?context\s*/gi, '').trim() ||
+                  `${Math.round(modelDef.contextWindow / 1000)}K-context synthesis`
+                : rawRoutedReason;
+
+            const retryTargetId =
+              isFallback && failedId && failedId !== 'auto'
+                ? resolveActiveModelId(failedId)
+                : message.modelId === 'gemini-4-hydrogen'
+                  ? 'gemini-3.5-flash'
+                  : 'gemini-4-hydrogen';
+            const retryTargetDef = getModelById(
+              retryTargetId,
+              customModels,
+              liveFetchedModels
+            );
+            const retryTargetName = retryTargetDef?.name ?? retryTargetId;
+
+            return (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isFallback ? (
+                  <span
+                    title={
+                      message.fallbackInfo?.capabilityWarning ??
+                      message.fallbackInfo?.reason ??
+                      fallbackLabel ??
+                      undefined
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-amber-800 dark:text-amber-200"
+                  >
+                    <span>{fallbackLabel}</span>
+                    {message.fallbackInfo?.restarted && (
+                      <span className="opacity-80">· restarted</span>
+                    )}
+                  </span>
+                ) : (
+                  <span
+                    title={
+                      orchestratorDef
+                        ? `Routed by Orchestration Layer (${orchestratorDef.name})`
+                        : 'Routed by Orchestration Layer'
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
+                  >
+                    <span>
+                      Routed to {modelDef?.name ?? message.modelId ?? 'Smart'}
+                    </span>
+                    {safeRoutedReason && (
+                      <span className="text-[var(--text-muted)]">
+                        · {safeRoutedReason}
+                      </span>
+                    )}
                   </span>
                 )}
-              </span>
 
-              {!isStreaming && (onRegenerateById || onRegenerate) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const altId =
-                      message.modelId === 'gemini-4-hydrogen'
-                        ? 'gemini-3.5-flash'
-                        : 'gemini-4-hydrogen';
-                    if (onRegenerateById) {
-                      onRegenerateById(message.id, altId);
-                    } else if (onRegenerate) {
-                      onRegenerate(altId);
-                    }
-                  }}
-                  className="inline-flex items-center rounded border border-[var(--border-hairline)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--accent-primary)]/10"
-                >
-                  {message.modelId === 'gemini-4-hydrogen'
-                    ? 'Try with Gemini 3.5 Flash'
-                    : 'Try with Gemini 4 Hydrogen'}
-                </button>
-              )}
-            </div>
-          )}
+                {(onRegenerateById || onRegenerate) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRegenerateById) {
+                        onRegenerateById(message.id, retryTargetId);
+                      } else if (onRegenerate) {
+                        onRegenerate(retryTargetId);
+                      }
+                    }}
+                    className="inline-flex items-center rounded border border-[var(--border-hairline)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--accent-primary)]/10"
+                  >
+                    Try with {retryTargetName}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {message.isPinned && (
             <Badge
@@ -578,15 +652,6 @@ function MessageCardImpl({
             >
               <Pin className="size-2.5" />
               Pinned
-            </Badge>
-          )}
-
-          {message.fallbackInfo && (
-            <Badge
-              variant="outline"
-              className="border-amber-500/40 bg-amber-500/10 font-mono text-[11px] text-amber-700 dark:text-amber-300"
-            >
-              Fallback
             </Badge>
           )}
 

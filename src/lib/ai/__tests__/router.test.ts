@@ -115,7 +115,8 @@ describe('AI Router & Automatic Fallback', () => {
     expect(result.fallbackUsed).toBe(true);
     expect(result.requestedModelId).toBe('gemini-4-hydrogen');
     expect(result.modelId).toBe('gemini-3.5-flash');
-    expect(result.fallbackReason).toContain('429 Too Many Requests');
+    expect(result.fallbackReason).toMatch(/rate limited/i);
+    expect(result.rawFallbackError).toContain('429 Too Many Requests');
 
     let fullText = '';
     for await (const delta of result.textStream) {
@@ -190,7 +191,8 @@ describe('AI Router & Automatic Fallback', () => {
 
     expect(result.fallbackUsed).toBe(true);
     expect(result.modelId).toBe('gemini-3.5-flash');
-    expect(result.fallbackReason).toContain('without emitting');
+    expect(result.fallbackReason).toMatch(/unavailable/i);
+    expect(result.rawFallbackError).toContain('without emitting');
 
     let text = '';
     for await (const chunk of result.textStream) {
@@ -423,8 +425,9 @@ describe('AI Router & Automatic Fallback', () => {
     expect(visited).toEqual(['openai/gpt-oss-120b', 'gemini-4-hydrogen', 'command-a-03-2025']);
     expect(result.fallbackUsed).toBe(true);
     expect(result.modelId).toBe('command-a-03-2025');
-    expect(result.fallbackReason).toContain('HTTP 402');
-    expect(result.fallbackReason).toContain('pre-first-token timeout');
+    expect(result.fallbackReason).toMatch(/quota exhausted/i);
+    expect(result.rawFallbackError).toContain('HTTP 402');
+    expect(result.rawFallbackError).toContain('pre-first-token timeout');
 
     let text = '';
     for await (const delta of result.textStream) {
