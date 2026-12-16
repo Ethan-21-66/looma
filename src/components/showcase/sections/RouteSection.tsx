@@ -55,7 +55,7 @@ const POLICY_ROUTES: readonly PolicyRouteSpec[] = [
     label: 'Cheapest',
     intent: 'High-Volume Triage',
     primaryModel: 'gemini-3.5-flash-lite',
-    fallbackModel: 'allam-2-7b',
+    fallbackModel: 'openai/gpt-oss-20b',
     gateNote: 'Lowest $/1M input + output',
     latencyMs: 19,
   },

@@ -102,6 +102,11 @@ export function stripJsonAndStackTraces(input: string): string {
     .replace(/\\n/g, ' ')
     .split(/\r?\n/)[0]
     .replace(/\s+at\s+\S+\s*\([^)]*\).*$/i, '')
+    .replace(
+      /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+      ''
+    )
+    .replace(/\brequest[_-]?id\s*[:=]\s*\S+/gi, '')
     .replace(/[{}]/g, '')
     .replace(/\s+/g, ' ')
     .replace(/[\s(:—-]+$/, '')
@@ -320,9 +325,16 @@ export function parseRawErrorMessage(rawMessage?: string | null): ParsedErrorDet
   }
 
   const cleanLine = stripJsonAndStackTraces(extractedMessage);
+  const looksTechnical =
+    /\b(400|401|402|403|404|413|429|500|502|503|504)\b|UPSTREAM_5XX|KEY_MISSING|RATE_LIMITED|NOT_FOUND|requestId|TypeError|SyntaxError|ReferenceError|ECONN|ETIMEDOUT|\bstack\b/i.test(
+      cleanLine
+    );
   return {
     code: extractedCode || 'ERROR',
-    plainSummary: cleanLine || "We couldn't complete that request. Please try again.",
+    plainSummary:
+      cleanLine && !looksTechnical
+        ? cleanLine
+        : "We couldn't complete that request. Please try again.",
     rawDetails: raw,
   };
 }

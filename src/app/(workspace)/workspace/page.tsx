@@ -3,12 +3,13 @@
 import { useEffect } from 'react';
 import {
   ArrowLeftRight,
+  Code2,
   Columns2,
-  Globe,
   PanelRight,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
+import { LoomaMark } from '@/components/shell/LoomaMark';
 import { SetupChecklist } from '@/components/shell/SetupChecklist';
 import {
   parseWorkspaceLaunchIntent,
@@ -19,34 +20,34 @@ import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
 const STARTER_PILLS = [
   {
-    id: 'compare-design',
-    label: 'Compare Gemini 4 Hydrogen vs 3.5 Flash on system design',
+    id: 'rate-limit-ts',
+    label: 'Design a rate-limiting architecture in TypeScript',
+    glyph: Code2,
+    prompt:
+      'Design a production-ready sliding-window rate-limiting architecture in TypeScript with Redis fallback and clear tradeoffs.',
+    mode: 'chat' as const,
+    openCanvas: false,
+    enableSearch: false,
+  },
+  {
+    id: 'compare-api',
+    label: 'Compare REST vs GraphQL for a high-traffic API',
     glyph: ArrowLeftRight,
     prompt:
-      '/compare Compare Gemini 4 Hydrogen vs Gemini 3.5 Flash on designing a resilient multi-tenant streaming backend.',
+      '/compare Compare REST vs GraphQL for a high-traffic multi-tenant API covering caching, latency, schema evolution, and operational cost.',
     mode: 'compare' as const,
     openCanvas: false,
     enableSearch: false,
   },
   {
-    id: 'canvas-dashboard',
-    label: 'Prototype an interactive dashboard in Canvas',
+    id: 'canvas-pricing',
+    label: 'Build an interactive pricing calculator in Canvas',
     glyph: PanelRight,
     prompt:
-      '/canvas Prototype a clean, interactive telemetry dashboard widget in HTML/CSS/JS.',
+      '/canvas Build a clean, interactive SaaS pricing calculator in HTML/CSS/JS with seat sliders, annual billing toggle, and live totals.',
     mode: 'chat' as const,
     openCanvas: true,
     enableSearch: false,
-  },
-  {
-    id: 'web-brief',
-    label: 'Synthesize a live web brief with citations',
-    glyph: Globe,
-    prompt:
-      'Synthesize a concise web-grounded brief with citations on current multimodal model benchmarks.',
-    mode: 'chat' as const,
-    openCanvas: false,
-    enableSearch: true,
   },
 ];
 
@@ -54,14 +55,14 @@ const COMPARE_STARTERS = [
   {
     id: 'cmp-arch',
     lineupId: 'preset-coding-trio',
-    label: 'Coding Trio: PostgreSQL vs DynamoDB for multi-region writes',
+    label: 'PostgreSQL vs DynamoDB for multi-region writes',
     prompt:
       'Compare PostgreSQL with logical replication vs DynamoDB Global Tables for multi-region writes, latency, and cost.',
   },
   {
     id: 'cmp-fast',
     lineupId: 'preset-cheap-fast',
-    label: 'Cheap & Fast: Refactor this TypeScript retry helper',
+    label: 'Write a zero-dependency TypeScript retry helper',
     prompt:
       'Write a minimal, zero-dependency TypeScript exponential backoff retry helper with AbortSignal support.',
   },
@@ -181,17 +182,16 @@ export default function WorkspaceHomePage() {
             </>
           ) : (
             <>
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
-                WORKSPACE · AUTO-ROUTE CONSOLE
-              </p>
+              <div className="flex size-10 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs">
+                <LoomaMark className="size-5" />
+              </div>
 
-              <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-                What are we building today?
+              <h1 className="mt-4 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                How can Looma help?
               </h1>
 
-              <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-                Start with a prompt below, compare answers side by side, or open
-                Living Canvas to run code in a sandbox.
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
+                Ask a question, compare models side by side, or build in Canvas.
               </p>
 
               <div className="mt-6 flex max-w-2xl flex-wrap items-center justify-center gap-2">

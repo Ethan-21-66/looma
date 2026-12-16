@@ -82,6 +82,7 @@ import {
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useModifierKey } from '@/hooks/useModifierKey';
 import {
+  deduplicateWorkspaces,
   useWorkspaceStore,
   type WorkspaceThread,
 } from '@/stores/useWorkspaceStore';
@@ -465,7 +466,7 @@ const RailContent = memo(function RailContent({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
-    workspaces,
+    workspaces: rawWorkspaces,
     activeWorkspaceId,
     activeThreadId,
     threads,
@@ -524,6 +525,11 @@ const RailContent = memo(function RailContent({
       startFeatureTour: s.startFeatureTour,
       setShortcutsModalOpen: s.setShortcutsModalOpen,
     }))
+  );
+
+  const workspaces = useMemo(
+    () => deduplicateWorkspaces(rawWorkspaces).workspaces,
+    [rawWorkspaces]
   );
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -1346,7 +1352,7 @@ const RailContent = memo(function RailContent({
               data-testid="sidebar-scroll-area"
               className="min-h-0 flex-1"
             >
-              <div className="space-y-3.5 px-3 py-2.5">
+              <div className="space-y-3.5 px-3 pt-2.5 pb-6">
                 {visibleThreads.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-3.5 text-center">
                     <p className="text-[11px] text-[var(--text-secondary)]">
@@ -1546,7 +1552,7 @@ const RailContent = memo(function RailContent({
             </ScrollArea>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-3 bg-gradient-to-t from-[var(--bg-surface)] to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-transparent"
             />
           </div>
         </div>
@@ -1555,10 +1561,7 @@ const RailContent = memo(function RailContent({
       {/* Unified Utility Footer (Pinned at bottom, uniform size-9 collapsed icon grid) */}
       <div className="mt-auto shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-2.5">
         <nav aria-label="Secondary navigation" className="space-y-1">
-          <RailTooltip
-            enabled={collapsed}
-            label={`Settings & BYOK (${hasLiveApi ? 'BYOK' : 'Ready'})`}
-          >
+          <RailTooltip enabled={collapsed} label="Settings & BYOK">
             <Link
               href="/settings"
               onClick={onNavigate}
@@ -1573,14 +1576,6 @@ const RailContent = memo(function RailContent({
             >
               <Settings className="size-4 shrink-0" strokeWidth={1.75} />
               <span
-                aria-hidden={!collapsed}
-                className={cn(
-                  'pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full transition-opacity duration-200',
-                  collapsed ? 'opacity-100' : 'opacity-0'
-                )}
-                style={{ backgroundColor: 'var(--status-live)' }}
-              />
-              <span
                 aria-hidden={collapsed}
                 className={cn(
                   'overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
@@ -1588,21 +1583,6 @@ const RailContent = memo(function RailContent({
                 )}
               >
                 Settings &amp; BYOK
-              </span>
-              <span
-                aria-hidden={collapsed}
-                className={cn(
-                  'inline-flex shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-mono text-[10px] tabular-nums text-[var(--text-secondary)] transition-[max-width,opacity,padding,border-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
-                  collapsed
-                    ? 'max-w-0 border-0 px-0 py-0 opacity-0'
-                    : 'max-w-[72px] px-1.5 py-0.5 opacity-100'
-                )}
-              >
-                <span
-                  className="size-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: 'var(--status-live)' }}
-                />
-                {hasLiveApi ? 'BYOK' : 'Ready'}
               </span>
             </Link>
           </RailTooltip>

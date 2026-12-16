@@ -122,9 +122,7 @@ async function getCandidateOrchestratorModels(params: {
   const seen = new Set<string>();
   const candidates: ModelDefinition[] = [];
 
-  const allowArabicFirstModel =
-    normalizedRequested === 'allam-2-7b' ||
-    ARABIC_SCRIPT_RE.test(params.promptText ?? '');
+  const allowArabicFirstModel = ARABIC_SCRIPT_RE.test(params.promptText ?? '');
 
   for (const id of candidateIds) {
     if (!id || seen.has(id)) continue;

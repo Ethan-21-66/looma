@@ -1051,44 +1051,29 @@ html.theme-crossfade [data-theme-surface] {
 }
 
 /* ============================================================================
-   AMBIENT AUTO-ROUTE CONSOLE BACKDROP
-   Tweakable custom properties live on [data-testid="ambient-mesh"].
-   All motion is GPU-composited (transform-only) with prime/non-divisible
-   durations so the combined drift never visibly loops.
+   AMBIENT WORKSPACE BACKDROP
+   Ultra-subtle, calm GPU-composited foundation: two slow radial glows,
+   static 48px hairline grid with radial edge vignette, and static film grain.
    ============================================================================ */
 [data-testid="ambient-mesh"] {
   --ambient-grid-size: 48px;
-  --ambient-orb-coral-opacity: 0.35;
-  --ambient-orb-indigo-opacity: 0.30;
-  --ambient-orb-violet-opacity: 0.14;
-  --ambient-orb-a-duration: 38s;
-  --ambient-orb-b-duration: 46s;
-  --ambient-orb-c-duration: 55s;
-  --ambient-sweep-duration: 14s;
-  --ambient-cursor-grid-color: rgba(240, 102, 63, 0.45);
-  --ambient-sweep-color: rgba(240, 102, 63, 0.06);
-  --mx: -9999px;
-  --my: -9999px;
-  --cursor-grid-opacity: 0;
+  --ambient-orb-coral-opacity: 0.13;
+  --ambient-orb-indigo-opacity: 0.11;
+  --ambient-orb-a-duration: 44s;
+  --ambient-orb-b-duration: 54s;
 }
 
 [data-testid="ambient-mesh"][data-theme-mesh="light"] {
-  --ambient-orb-coral-opacity: 0.12;
-  --ambient-orb-indigo-opacity: 0.10;
-  --ambient-orb-violet-opacity: 0.06;
-  --ambient-cursor-grid-color: rgba(224, 68, 34, 0.28);
-  --ambient-sweep-color: rgba(224, 68, 34, 0.035);
+  --ambient-orb-coral-opacity: 0.055;
+  --ambient-orb-indigo-opacity: 0.045;
 }
 
 [data-testid="ambient-mesh"][data-streaming="true"] {
-  --ambient-orb-a-duration: 26s;
-  --ambient-orb-b-duration: 32s;
-  --ambient-orb-c-duration: 38s;
-  --ambient-orb-coral-opacity: 0.44;
+  --ambient-orb-coral-opacity: 0.14;
 }
 
 [data-testid="ambient-mesh"][data-theme-mesh="light"][data-streaming="true"] {
-  --ambient-orb-coral-opacity: 0.16;
+  --ambient-orb-coral-opacity: 0.06;
 }
 
 [data-testid="ambient-mesh"][data-paused="true"] * {
@@ -1097,52 +1082,31 @@ html.theme-crossfade [data-theme-surface] {
 
 @keyframes studio-sweep-a {
   0% {
-    transform: translate3d(-4%, -3%, 0) scale(0.98);
+    transform: translate3d(-3%, -2%, 0) scale(0.98);
   }
   50% {
-    transform: translate3d(6%, 4%, 0) scale(1.04);
+    transform: translate3d(4%, 3%, 0) scale(1.03);
   }
   100% {
-    transform: translate3d(-2%, 7%, 0) scale(0.96);
+    transform: translate3d(-2%, 5%, 0) scale(0.97);
   }
 }
 
 @keyframes studio-sweep-b {
   0% {
-    transform: translate3d(5%, 4%, 0) scale(1);
+    transform: translate3d(4%, 3%, 0) scale(1);
   }
   50% {
-    transform: translate3d(-6%, -4%, 0) scale(1.05);
+    transform: translate3d(-5%, -3%, 0) scale(1.04);
   }
   100% {
-    transform: translate3d(4%, -6%, 0) scale(0.97);
-  }
-}
-
-@keyframes studio-sweep-c {
-  0% {
-    transform: translate3d(-4%, 5%, 0) scale(0.96);
-  }
-  50% {
-    transform: translate3d(5%, -4%, 0) scale(1.05);
-  }
-  100% {
-    transform: translate3d(-3%, -5%, 0) scale(0.99);
-  }
-}
-
-@keyframes ambient-scanner-sweep {
-  0% {
-    transform: translate3d(-100%, 0, 0);
-  }
-  100% {
-    transform: translate3d(100%, 0, 0);
+    transform: translate3d(3%, -4%, 0) scale(0.98);
   }
 }
 
 .ambient-orb {
   border-radius: 9999px;
-  filter: blur(90px);
+  filter: blur(96px);
   backface-visibility: hidden;
   will-change: transform;
   transition: opacity 600ms ease;
@@ -1156,76 +1120,23 @@ html.theme-crossfade [data-theme-surface] {
   animation: studio-sweep-b var(--ambient-orb-b-duration) ease-in-out infinite alternate;
 }
 
-.studio-sweep-c {
-  animation: studio-sweep-c var(--ambient-orb-c-duration) ease-in-out infinite alternate;
-}
-
 .studio-vignette-mask {
   -webkit-mask-image: radial-gradient(
-    ellipse 78% 72% at 50% 48%,
-    #000 35%,
+    ellipse 76% 70% at 50% 48%,
+    #000 32%,
     transparent 100%
   );
   mask-image: radial-gradient(
-    ellipse 78% 72% at 50% 48%,
-    #000 35%,
+    ellipse 76% 70% at 50% 48%,
+    #000 32%,
     transparent 100%
   );
-}
-
-.ambient-cursor-grid {
-  background-image:
-    linear-gradient(
-      to right,
-      var(--ambient-cursor-grid-color) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      to bottom,
-      var(--ambient-cursor-grid-color) 1px,
-      transparent 1px
-    );
-  background-size: var(--ambient-grid-size) var(--ambient-grid-size);
-  background-position: 0 0;
-  -webkit-mask-image: radial-gradient(
-    240px circle at var(--mx) var(--my),
-    rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.45) 45%,
-    transparent 75%
-  );
-  mask-image: radial-gradient(
-    240px circle at var(--mx) var(--my),
-    rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0.45) 45%,
-    transparent 75%
-  );
-  opacity: var(--cursor-grid-opacity);
-  transition: opacity 250ms ease;
-}
-
-.ambient-scanner-sweep {
-  background-image: linear-gradient(
-    115deg,
-    transparent 42%,
-    var(--ambient-sweep-color) 50%,
-    transparent 58%
-  );
-  animation: ambient-scanner-sweep var(--ambient-sweep-duration) linear infinite;
-  backface-visibility: hidden;
-  will-change: transform;
 }
 
 [data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-a,
-[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-b,
-[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-c {
+[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-b {
   animation: none !important;
   transform: none !important;
-}
-
-[data-testid="ambient-mesh"][data-motion="reduced"] .ambient-scanner-sweep,
-[data-testid="ambient-mesh"][data-motion="reduced"] .ambient-cursor-grid {
-  animation: none !important;
-  display: none !important;
 }
 
 .studio-paper-grain {
@@ -1296,16 +1207,9 @@ html.theme-crossfade [data-theme-surface] {
   }
 
   .studio-sweep-a,
-  .studio-sweep-b,
-  .studio-sweep-c {
+  .studio-sweep-b {
     animation: none !important;
     transform: none !important;
-  }
-
-  .ambient-scanner-sweep,
-  .ambient-cursor-grid {
-    animation: none !important;
-    display: none !important;
   }
 
   *,
@@ -1360,16 +1264,9 @@ html[data-reduced-motion="true"] .loom-deck-card::after {
 }
 
 html[data-reduced-motion="true"] .studio-sweep-a,
-html[data-reduced-motion="true"] .studio-sweep-b,
-html[data-reduced-motion="true"] .studio-sweep-c {
+html[data-reduced-motion="true"] .studio-sweep-b {
   animation: none !important;
   transform: none !important;
-}
-
-html[data-reduced-motion="true"] .ambient-scanner-sweep,
-html[data-reduced-motion="true"] .ambient-cursor-grid {
-  animation: none !important;
-  display: none !important;
 }
 
 html[data-reduced-motion="true"] *,

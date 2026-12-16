@@ -116,6 +116,14 @@ describe('Orchestration Layer Model', () => {
       'allam-2-7b'
     );
 
+    const requestedAllamEnglish = await resolveOrchestratorCandidates({
+      orchestratorModelId: 'allam-2-7b',
+      promptText: 'Explain sliding window rate limiting in TypeScript',
+    });
+    expect(requestedAllamEnglish.map((c) => c.modelDef.id)).not.toContain(
+      'allam-2-7b'
+    );
+
     const arabicCandidates = await resolveOrchestratorCandidates({
       orchestratorModelId: 'gemini-3.5-flash-lite',
       promptText: 'مرحبا، اسمي إيثان',

@@ -128,7 +128,7 @@ const PROVIDER_CONFIGS: Record<
     provider: 'groq',
     displayName: 'Groq',
     baseURL: OPENAI_COMPATIBLE_BASE_URLS.groq,
-    defaultProbeSlug: 'allam-2-7b',
+    defaultProbeSlug: 'openai/gpt-oss-20b',
     defaultContextWindow: 131_072,
     sanitizeGroq: true,
     filterModel: (id, raw) => {

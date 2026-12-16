@@ -489,7 +489,7 @@ function TopBarImpl() {
   const {
     mode,
     isCanvasOpen,
-    hasArtifacts,
+    hasUnreadArtifact,
     activeThreadId,
     privacyMode,
     connectedProvidersCount,
@@ -504,7 +504,7 @@ function TopBarImpl() {
     useShallow((s) => ({
       mode: s.mode,
       isCanvasOpen: s.isCanvasOpen,
-      hasArtifacts: Object.keys(s.artifactsById).length > 0,
+      hasUnreadArtifact: s.hasUnreadArtifact,
       activeThreadId: s.activeThreadId,
       privacyMode: s.privacyMode,
       connectedProvidersCount: s.connectedProviders.length,
@@ -576,8 +576,8 @@ function TopBarImpl() {
     }
   };
 
-  const canvasTooltipLabel = hasArtifacts
-    ? 'Active artifact ready in Canvas — click to toggle'
+  const canvasTooltipLabel = hasUnreadArtifact
+    ? 'New artifact ready in Canvas — click to open'
     : isCanvasOpen
       ? 'Close Living Canvas drawer'
       : 'Open Living Canvas drawer';
@@ -678,25 +678,16 @@ function TopBarImpl() {
           </TooltipContent>
         </Tooltip>
 
-        {(demoPreviewMode || connectedProvidersCount === 0) && (
+        {demoPreviewMode && connectedProvidersCount === 0 && (
           <button
             type="button"
             aria-pressed={demoPreviewMode}
             onClick={handleToggleDemoPreview}
-            title={
-              demoPreviewMode
-                ? 'Demo Preview active — click to switch back to live BYOK providers'
-                : 'Enable instant Demo Preview Mode (works without API keys)'
-            }
-            className={cn(
-              'hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition-all duration-200 @[900px]/topbar:inline-flex',
-              demoPreviewMode
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 shadow-xs dark:text-amber-300'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-            )}
+            title="Preview Mode active (no API keys configured) — click to disable or add keys in Settings"
+            className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] @[900px]/topbar:inline-flex"
           >
-            <Sparkles className={cn('size-3', demoPreviewMode && 'text-amber-500')} />
-            <span>{demoPreviewMode ? 'Demo: On' : 'Demo'}</span>
+            <Sparkles className="size-3 text-[var(--text-muted)]" />
+            <span>Preview</span>
           </button>
         )}
 
@@ -741,7 +732,7 @@ function TopBarImpl() {
                   <PanelRightOpen className="size-4" strokeWidth={1.75} />
                 )}
                 <span className="hidden text-xs @[840px]/topbar:inline">Canvas</span>
-                {hasArtifacts && (
+                {hasUnreadArtifact && !isCanvasOpen && (
                   <span
                     aria-hidden="true"
                     className="size-1.5 rounded-full bg-[var(--accent-primary)]"

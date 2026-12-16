@@ -2003,33 +2003,34 @@ function UnifiedComposerImpl({
       {/* Subtle Keyboard Hint & Live Draft Token / Context Warning Bar */}
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--text-muted)]">
         <span>Enter to send · Shift+Enter for newline · ↑ history</span>
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 font-mono tabular-nums',
-            tokenEstimate.isOverLimit
-              ? 'font-semibold text-destructive'
-              : tokenEstimate.isNearLimit
-                ? 'font-semibold text-amber-700 dark:text-amber-300'
-                : 'text-[var(--text-muted)]'
-          )}
-        >
-          {(tokenEstimate.isNearLimit || tokenEstimate.isOverLimit) && (
-            <AlertTriangle className="size-3 shrink-0" />
-          )}
-          <span>
-            {tokenEstimate.draftTokens > 0
-              ? `~${tokenEstimate.draftTokens.toLocaleString()} draft tok · `
-              : tokenEstimate.totalProjected > 0
-                ? `~${tokenEstimate.totalProjected.toLocaleString()} tok · `
-                : ''}
-            {tokenEstimate.pctLabel} context
-            {tokenEstimate.isOverLimit
-              ? ' (Near max window — consider Context Handoff)'
-              : tokenEstimate.isNearLimit
-                ? ' (Approaching context limit)'
-                : ''}
+        {(tokenEstimate.draftTokens > 0 || tokenEstimate.totalProjected > 0) && (
+          <span
+            data-testid="composer-token-meter"
+            className={cn(
+              'inline-flex items-center gap-1.5 font-mono tabular-nums',
+              tokenEstimate.isOverLimit
+                ? 'font-semibold text-destructive'
+                : tokenEstimate.isNearLimit
+                  ? 'font-semibold text-amber-700 dark:text-amber-300'
+                  : 'text-[var(--text-muted)]'
+            )}
+          >
+            {(tokenEstimate.isNearLimit || tokenEstimate.isOverLimit) && (
+              <AlertTriangle className="size-3 shrink-0" />
+            )}
+            <span>
+              {tokenEstimate.draftTokens > 0
+                ? `~${tokenEstimate.draftTokens.toLocaleString()} draft tok · `
+                : `~${tokenEstimate.totalProjected.toLocaleString()} tok · `}
+              {tokenEstimate.pctLabel} context
+              {tokenEstimate.isOverLimit
+                ? ' (Near max window — consider Context Handoff)'
+                : tokenEstimate.isNearLimit
+                  ? ' (Approaching context limit)'
+                  : ''}
+            </span>
           </span>
-        </span>
+        )}
       </div>
 
       <PresetVariablesModal

@@ -40,73 +40,9 @@ function AmbientBackgroundImpl() {
     };
   }, []);
 
-  // Pointer-driven coral grid spotlight via rAF-coalesced CSS custom properties
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-
-    const prefersReduced =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const isTouchOnly =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(hover: none)').matches;
-
-    if (!animate || prefersReduced || isTouchOnly) {
-      root.style.setProperty('--cursor-grid-opacity', '0');
-      return;
-    }
-
-    let rafId: number | null = null;
-    let latestX = -9999;
-    let latestY = -9999;
-
-    const flushPointer = () => {
-      rafId = null;
-      root.style.setProperty('--mx', `${latestX}px`);
-      root.style.setProperty('--my', `${latestY}px`);
-      root.style.setProperty('--cursor-grid-opacity', '1');
-    };
-
-    const handlePointerMove = (event: PointerEvent) => {
-      latestX = event.clientX;
-      latestY = event.clientY;
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(flushPointer);
-      }
-    };
-
-    const handlePointerLeave = () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      root.style.setProperty('--cursor-grid-opacity', '0');
-    };
-
-    window.addEventListener('pointermove', handlePointerMove, {
-      passive: true,
-    });
-    document.documentElement.addEventListener(
-      'pointerleave',
-      handlePointerLeave
-    );
-
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-      }
-      window.removeEventListener('pointermove', handlePointerMove);
-      document.documentElement.removeEventListener(
-        'pointerleave',
-        handlePointerLeave
-      );
-    };
-  }, [animate]);
-
   const gridLineColor = isDark
-    ? 'rgba(255, 255, 255, 0.035)'
-    : 'rgba(0, 0, 0, 0.05)';
+    ? 'rgba(255, 255, 255, 0.025)'
+    : 'rgba(0, 0, 0, 0.035)';
 
   return (
     <div
@@ -119,11 +55,10 @@ function AmbientBackgroundImpl() {
       data-motion={animate ? 'active' : 'reduced'}
       className={cn(
         'pointer-events-none fixed inset-0 z-0 overflow-hidden contain-strict transition-colors duration-300',
-        /* Layer 1: Solid Base */
-        isDark ? 'bg-[#07080d]' : 'bg-[#f6f6f8]'
+        isDark ? 'bg-[#090A0D]' : 'bg-[#F7F7F8]'
       )}
     >
-      {/* Layer 2: Three Drifting Glow Orbs (transform-only GPU composited) */}
+      {/* Two ultra-soft, slow-drifting radial glows (GPU transform-only) */}
       <div
         className={cn(
           'absolute inset-0',
@@ -132,42 +67,30 @@ function AmbientBackgroundImpl() {
       >
         <div
           className={cn(
-            'ambient-orb absolute -top-[18vmax] -left-[12vmax] h-[55vmax] w-[55vmax]',
+            'ambient-orb absolute -top-[18vmax] -left-[14vmax] h-[54vmax] w-[54vmax]',
             animate && 'studio-sweep-a'
           )}
           style={{
             opacity: 'var(--ambient-orb-coral-opacity)',
             background:
-              'radial-gradient(circle at 50% 50%, #f0663f 0%, rgba(240, 102, 63, 0.35) 38%, transparent 70%)',
+              'radial-gradient(circle at 50% 50%, #f0663f 0%, rgba(240, 102, 63, 0.28) 40%, transparent 72%)',
           }}
         />
 
         <div
           className={cn(
-            'ambient-orb absolute -right-[14vmax] -bottom-[20vmax] h-[60vmax] w-[60vmax]',
+            'ambient-orb absolute -right-[16vmax] -bottom-[22vmax] h-[58vmax] w-[58vmax]',
             animate && 'studio-sweep-b'
           )}
           style={{
             opacity: 'var(--ambient-orb-indigo-opacity)',
             background:
-              'radial-gradient(circle at 50% 50%, #3b4cca 0%, rgba(59, 76, 202, 0.35) 38%, transparent 70%)',
-          }}
-        />
-
-        <div
-          className={cn(
-            'ambient-orb absolute top-[28%] left-[34%] h-[35vmax] w-[35vmax]',
-            animate && 'studio-sweep-c'
-          )}
-          style={{
-            opacity: 'var(--ambient-orb-violet-opacity)',
-            background:
-              'radial-gradient(circle at 50% 50%, #7c3aed 0%, rgba(124, 58, 237, 0.32) 38%, transparent 70%)',
+              'radial-gradient(circle at 50% 50%, #475569 0%, rgba(59, 76, 202, 0.35) 38%, transparent 72%)',
           }}
         />
       </div>
 
-      {/* Layer 3: Static Technical Grid (48px) with radial vignette mask */}
+      {/* Subtle static 48px hairline grid with radial edge vignette */}
       <svg
         className="studio-vignette-mask absolute inset-0 h-full w-full"
         xmlns="http://www.w3.org/2000/svg"
@@ -190,27 +113,11 @@ function AmbientBackgroundImpl() {
         <rect width="100%" height="100%" fill="url(#studio-coord-grid)" />
       </svg>
 
-      {/* Layer 4: Cursor-Lit Coral Grid (~240px soft spotlight) */}
-      {animate && (
-        <div
-          data-testid="ambient-cursor-grid"
-          className="ambient-cursor-grid absolute inset-0"
-        />
-      )}
-
-      {/* Layer 5: Diagonal Scanner Sweep (transform-only) */}
-      {animate && (
-        <div
-          data-testid="ambient-scanner-sweep"
-          className="ambient-scanner-sweep absolute inset-0"
-        />
-      )}
-
-      {/* Layer 6: Subtle Static Film Grain (Anti-Banding) */}
+      {/* Static 3–4% film grain to prevent gradient banding */}
       <svg
         className={cn(
           'absolute inset-0 h-full w-full transform-gpu mix-blend-overlay [backface-visibility:hidden]',
-          isDark ? 'opacity-[0.05]' : 'opacity-[0.03]'
+          isDark ? 'opacity-[0.035]' : 'opacity-[0.025]'
         )}
         xmlns="http://www.w3.org/2000/svg"
       >

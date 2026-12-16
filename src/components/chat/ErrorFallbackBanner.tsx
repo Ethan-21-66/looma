@@ -5,6 +5,7 @@ import Link from 'next/link';
 import * as Sentry from '@sentry/nextjs';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   ChevronDown,
   Clock,
@@ -53,6 +54,7 @@ export function ErrorFallbackBanner({
   rawErrorDetails,
   requestId,
   onRetry,
+  onSwitchModel,
   onDismissFallback,
   onDismissError,
 }: {
@@ -61,6 +63,7 @@ export function ErrorFallbackBanner({
   rawErrorDetails?: string | null;
   requestId?: string | null;
   onRetry?: () => void;
+  onSwitchModel?: () => void;
   onDismissFallback?: () => void;
   onDismissError?: () => void;
 }) {
@@ -168,6 +171,19 @@ export function ErrorFallbackBanner({
     }
   };
 
+  const handleSwitchModel = () => {
+    if (onSwitchModel) {
+      onSwitchModel();
+      return;
+    }
+    if (typeof document !== 'undefined') {
+      const pickerBtn = document.querySelector<HTMLButtonElement>(
+        '[data-tour="model-picker"]'
+      );
+      pickerBtn?.click();
+    }
+  };
+
   return (
     // Zero-height sticky overlay so appearing banners NEVER push the thread layout down
     <div className="pointer-events-none sticky top-2 z-30 mx-auto h-0 w-full max-w-3xl overflow-visible">
@@ -175,12 +191,12 @@ export function ErrorFallbackBanner({
         {fallbackInfo && (
           <div
             role="status"
-            className="rounded-xl border border-amber-500/40 bg-[var(--bg-surface)]/95 px-3.5 py-2.5 text-xs text-amber-800 shadow-lg backdrop-blur-md dark:text-amber-200"
+            className="mx-auto max-w-2xl rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-3 py-2 text-xs text-[var(--text-secondary)] shadow-md backdrop-blur-md"
           >
             <div className="flex items-center justify-between gap-2.5">
               <div className="flex min-w-0 items-center gap-2">
-                <RefreshCw className="size-3.5 shrink-0 text-amber-500" />
-                <span className="truncate font-medium">
+                <RefreshCw className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+                <span className="truncate font-medium text-[var(--text-primary)]">
                   {friendlyFallbackText}
                 </span>
               </div>
@@ -191,7 +207,7 @@ export function ErrorFallbackBanner({
                     type="button"
                     aria-expanded={showFallbackDetails}
                     onClick={() => setShowFallbackDetails((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   >
                     <span>Details</span>
                     <ChevronDown
@@ -216,7 +232,7 @@ export function ErrorFallbackBanner({
             </div>
 
             {showFallbackDetails && fallbackRawDetails && (
-              <div className="mt-2 rounded-lg border border-amber-500/25 bg-[var(--bg-canvas)]/90 p-2">
+              <div className="mt-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 p-2">
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                     Technical Details
@@ -293,13 +309,27 @@ export function ErrorFallbackBanner({
                     Retry
                   </Button>
                 )}
-                <Link
-                  href="/settings?tab=keys"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                >
-                  <Settings className="size-3" />
-                  API Keys
-                </Link>
+                {classified.suggestSwitchModel && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSwitchModel}
+                    className="h-7 gap-1 border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                  >
+                    <ArrowLeftRight className="size-3" />
+                    Switch Model
+                  </Button>
+                )}
+                {classified.suggestKeys && (
+                  <Link
+                    href="/settings?tab=keys"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                  >
+                    <Settings className="size-3" />
+                    API Keys
+                  </Link>
+                )}
                 {onDismissError && (
                   <Button
                     variant="ghost"

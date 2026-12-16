@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StudioRedirectPage from '@/app/(workspace)/studio/page';
 import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
 import {
+  deduplicateWorkspaces,
   migrateWorkspaceStoreState,
   useWorkspaceStore,
 } from '@/stores/useWorkspaceStore';
@@ -335,18 +336,7 @@ describe('WorkspaceShell', () => {
     expect(mockRedirect).toHaveBeenCalledWith('/workspace');
   });
 
-  it('toggles AmbientBackground data-streaming, visibility pause, pointer spotlight, and reducedMotionOverride', () => {
-    const rafCallbacks: FrameRequestCallback[] = [];
-    const rafSpy = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation((cb: FrameRequestCallback) => {
-        rafCallbacks.push(cb);
-        return rafCallbacks.length;
-      });
-    const cafSpy = vi
-      .spyOn(window, 'cancelAnimationFrame')
-      .mockImplementation(() => {});
-
+  it('keeps AmbientBackground calm (no cursor spotlight/scanner) while supporting data-streaming, visibility pause, and reducedMotionOverride', () => {
     try {
       render(
         <WorkspaceShell>
@@ -358,8 +348,14 @@ describe('WorkspaceShell', () => {
       expect(mesh).toHaveAttribute('data-streaming', 'false');
       expect(mesh).toHaveAttribute('data-paused', 'false');
       expect(mesh).toHaveAttribute('data-motion', 'active');
-      expect(screen.getByTestId('ambient-cursor-grid')).toBeInTheDocument();
-      expect(screen.getByTestId('ambient-scanner-sweep')).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('ambient-cursor-grid')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('ambient-scanner-sweep')
+      ).not.toBeInTheDocument();
+      expect(mesh.querySelectorAll('[class*="studio-sweep-"]').length).toBe(2);
+      expect(mesh.querySelector('#studio-coord-grid')).toBeInTheDocument();
 
       // Streaming state toggles data-streaming="true"
       act(() => {
@@ -371,20 +367,6 @@ describe('WorkspaceShell', () => {
         useWorkspaceStore.setState({ streamingThreadId: null });
       });
       expect(mesh).toHaveAttribute('data-streaming', 'false');
-
-      // Pointer tracking updates CSS custom properties via rAF and resets on pointerleave
-      fireEvent(
-        window,
-        new MouseEvent('pointermove', { clientX: 320, clientY: 180 })
-      );
-      expect(rafCallbacks.length).toBe(1);
-      rafCallbacks.shift()?.(16);
-      expect(mesh.style.getPropertyValue('--mx')).toBe('320px');
-      expect(mesh.style.getPropertyValue('--my')).toBe('180px');
-      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('1');
-
-      fireEvent(document.documentElement, new Event('pointerleave'));
-      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('0');
 
       // Tab hidden toggles data-paused directly on the DOM node
       Object.defineProperty(document, 'hidden', {
@@ -401,34 +383,78 @@ describe('WorkspaceShell', () => {
       fireEvent(document, new Event('visibilitychange'));
       expect(mesh).toHaveAttribute('data-paused', 'false');
 
-      // reducedMotionOverride stops orb animations and hides scanner + cursor grid while keeping static grid
+      // reducedMotionOverride stops orb animations while keeping calm static grid
       act(() => {
         useWorkspaceStore.setState({ reducedMotionOverride: true });
       });
       expect(mesh).toHaveAttribute('data-motion', 'reduced');
       expect(mesh.querySelectorAll('[class*="studio-sweep-"]').length).toBe(0);
-      expect(
-        screen.queryByTestId('ambient-cursor-grid')
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId('ambient-scanner-sweep')
-      ).not.toBeInTheDocument();
       expect(mesh.querySelector('#studio-coord-grid')).toBeInTheDocument();
-
-      // Pointer moves are ignored while reducedMotionOverride is active
-      fireEvent(
-        window,
-        new MouseEvent('pointermove', { clientX: 500, clientY: 250 })
-      );
-      expect(rafCallbacks.length).toBe(0);
-      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('0');
     } finally {
       Object.defineProperty(document, 'hidden', {
         configurable: true,
         get: () => false,
       });
-      rafSpy.mockRestore();
-      cafSpy.mockRestore();
     }
+  });
+
+  it('deduplicates General workspaces by id and case-insensitive name, hides Demo: On when live keys exist, and omits unread Canvas dot by default', () => {
+    const { workspaces, idMap } = deduplicateWorkspaces([
+      { id: 'ws-general', name: 'General', icon: 'layers', color: '#E04422', systemPrompt: null, sortOrder: 0 },
+      { id: 'uuid-general-1', name: 'general', icon: 'layers', color: '#E04422', systemPrompt: null, sortOrder: 1 },
+      { id: 'uuid-general-2', name: 'General', icon: 'layers', color: '#E04422', systemPrompt: null, sortOrder: 2 },
+      { id: 'ws-coding', name: 'Coding', icon: 'code', color: '#FF5630', systemPrompt: null, sortOrder: 3 },
+    ]);
+    expect(workspaces.map((w) => w.name)).toEqual(['General', 'Coding']);
+    expect(workspaces[0].id).toBe('uuid-general-1');
+    expect(idMap.get('ws-general')).toBe('uuid-general-1');
+    expect(idMap.get('uuid-general-2')).toBe('uuid-general-1');
+
+    const migrated = migrateWorkspaceStoreState({
+      workspaces: [
+        { id: 'ws-general', name: 'General', icon: 'layers', color: '#E04422', sortOrder: 0 },
+        { id: 'uuid-general-1', name: 'General', icon: 'layers', color: '#E04422', sortOrder: 1 },
+      ],
+      activeWorkspaceId: 'ws-general',
+      threads: [{ id: 't-1', workspaceId: 'ws-general', title: 'Hi', activeModel: 'gemini-4-hydrogen', mode: 'chat' }],
+    });
+    expect((migrated.workspaces as Array<{ id: string }>).length).toBe(1);
+    expect(migrated.activeWorkspaceId).toBe('uuid-general-1');
+    expect((migrated.threads as Array<{ workspaceId: string }>)[0].workspaceId).toBe('uuid-general-1');
+
+    useWorkspaceStore.setState({
+      connectedProviders: ['gemini'],
+      demoPreviewMode: true,
+      hasUnreadArtifact: false,
+      artifactsById: {
+        'art-old': {
+          id: 'art-old',
+          threadId: 't-old',
+          title: 'Old Artifact',
+          artifactType: 'html',
+          language: 'html',
+          currentVersion: 1,
+          selectedVersion: 1,
+          content: '<div/>',
+          mediaUrl: null,
+          googleDocUrl: null,
+          versions: [],
+          files: [],
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    expect(screen.queryByText(/Demo: On/i)).not.toBeInTheDocument();
+    const canvasToggle = screen.getByRole('button', {
+      name: /toggle living canvas/i,
+    });
+    expect(canvasToggle.querySelector('.rounded-full')).toBeNull();
   });
 });

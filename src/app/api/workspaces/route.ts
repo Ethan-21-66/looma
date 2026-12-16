@@ -17,7 +17,16 @@ export async function GET(req?: Request) {
   if (!ctx.ok) {
     return ctx.response;
   }
-  const workspaces = await listUserWorkspaces(ctx.userId);
+  const rawWorkspaces = await listUserWorkspaces(ctx.userId);
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const workspaces = rawWorkspaces.filter((ws) => {
+    const nameKey = ws.name.trim().toLowerCase();
+    if (seenIds.has(ws.id) || seenNames.has(nameKey)) return false;
+    seenIds.add(ws.id);
+    seenNames.add(nameKey);
+    return true;
+  });
   return withRequestIdHeader(
     NextResponse.json({ workspaces }),
     ctx.requestId

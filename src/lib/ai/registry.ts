@@ -709,13 +709,16 @@ export function selectModelForIntent(params: {
     if (!available || available.size === 0) {
       if (params.requiresTools) {
         for (const candidateId of preferredOrder) {
+          if (candidateId === 'allam-2-7b') continue;
           const def = getModelById(candidateId, params.customModels);
           if (def && modelSupportsTools(def)) return def.id;
         }
       }
-      return preferredOrder[0] ?? fallbackId;
+      const firstSafe = preferredOrder.find((id) => id !== 'allam-2-7b');
+      return firstSafe ?? fallbackId;
     }
     for (const candidateId of preferredOrder) {
+      if (candidateId === 'allam-2-7b') continue;
       const def = getModelById(candidateId, params.customModels);
       if (
         def &&

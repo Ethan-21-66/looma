@@ -453,6 +453,7 @@ describe('Chat Docking & Auto-Scroll Architecture', () => {
     expect(composerDock.className).toContain('backdrop-blur-md');
     expect(composerDock.className).not.toContain('sticky');
     expect(composerDock).toContainElement(composerTextarea);
-    expect(screen.getByText(/What are we building today\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/How can Looma help\?/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('composer-token-meter')).not.toBeInTheDocument();
   });
 });

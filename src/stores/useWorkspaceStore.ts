@@ -241,6 +241,54 @@ export function normalizeWorkspaceMode(mode: unknown): ThreadMode {
   return mode === 'compare' ? 'compare' : 'chat';
 }
 
+export function deduplicateWorkspaces(
+  raw: WorkspaceItem[] | null | undefined
+): { workspaces: WorkspaceItem[]; idMap: Map<string, string> } {
+  const idMap = new Map<string, string>();
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { workspaces: DEFAULT_WORKSPACES, idMap };
+  }
+
+  const byId = new Map<string, WorkspaceItem>();
+  const canonicalByName = new Map<string, WorkspaceItem>();
+
+  for (const item of raw) {
+    if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+    const rawName = (item.name ?? '').trim() || 'General';
+    const nameKey = rawName.toLowerCase();
+    const cleanName = nameKey === 'general' ? 'General' : rawName;
+
+    if (byId.has(item.id)) {
+      idMap.set(item.id, item.id);
+      continue;
+    }
+
+    const existingByName = canonicalByName.get(nameKey);
+    if (existingByName) {
+      if (existingByName.id === 'ws-general' && item.id !== 'ws-general') {
+        idMap.set(existingByName.id, item.id);
+        byId.delete(existingByName.id);
+        const normalizedItem = { ...item, name: cleanName };
+        byId.set(item.id, normalizedItem);
+        canonicalByName.set(nameKey, normalizedItem);
+      } else {
+        idMap.set(item.id, existingByName.id);
+      }
+      continue;
+    }
+
+    const normalizedItem = { ...item, name: cleanName };
+    byId.set(item.id, normalizedItem);
+    canonicalByName.set(nameKey, normalizedItem);
+  }
+
+  const deduped = Array.from(byId.values());
+  return {
+    workspaces: deduped.length > 0 ? deduped : DEFAULT_WORKSPACES,
+    idMap,
+  };
+}
+
 export function migrateWorkspaceStoreState(
   persistedState: unknown
 ): Record<string, unknown> {
@@ -283,6 +331,30 @@ export function migrateWorkspaceStoreState(
       .filter((x): x is string => typeof x === 'string')
       .map(resolveActiveModelId)
       .slice(0, 6);
+  }
+  if (Array.isArray(s.workspaces)) {
+    const { workspaces: dedupedWorkspaces, idMap } = deduplicateWorkspaces(
+      s.workspaces as WorkspaceItem[]
+    );
+    s.workspaces = dedupedWorkspaces;
+    if (typeof s.activeWorkspaceId === 'string') {
+      const remapped = idMap.get(s.activeWorkspaceId) ?? s.activeWorkspaceId;
+      s.activeWorkspaceId = dedupedWorkspaces.some((w) => w.id === remapped)
+        ? remapped
+        : dedupedWorkspaces[0].id;
+    }
+    if (Array.isArray(s.threads) && idMap.size > 0) {
+      s.threads = s.threads.map((t) => {
+        if (!t || typeof t !== 'object') return t;
+        const thread = t as Record<string, unknown>;
+        const wsId =
+          typeof thread.workspaceId === 'string' ? thread.workspaceId : '';
+        return {
+          ...thread,
+          workspaceId: idMap.get(wsId) ?? wsId,
+        };
+      });
+    }
   }
   if (Array.isArray(s.threads)) {
     s.threads = s.threads.map((t) => {
@@ -466,6 +538,7 @@ export interface WorkspaceState {
   isLeftRailCollapsed: boolean;
   isMobileRailOpen: boolean;
   isCanvasOpen: boolean;
+  hasUnreadArtifact: boolean;
   tavilyEnabled: boolean;
   activeWorkspaceId: string;
   workspaces: WorkspaceItem[];
@@ -836,6 +909,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       isLeftRailCollapsed: false,
       isMobileRailOpen: false,
       isCanvasOpen: false,
+      hasUnreadArtifact: false,
       tavilyEnabled: false,
       activeWorkspaceId: 'ws-general',
       workspaces: DEFAULT_WORKSPACES,
@@ -1333,9 +1407,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setMobileRailOpen: (open) => set({ isMobileRailOpen: open }),
 
       toggleCanvas: () =>
-        set((state) => ({ isCanvasOpen: !state.isCanvasOpen })),
+        set((state) => {
+          const nextOpen = !state.isCanvasOpen;
+          return {
+            isCanvasOpen: nextOpen,
+            ...(nextOpen ? { hasUnreadArtifact: false } : {}),
+          };
+        }),
 
-      setCanvasOpen: (open) => set({ isCanvasOpen: open }),
+      setCanvasOpen: (open) =>
+        set({
+          isCanvasOpen: open,
+          ...(open ? { hasUnreadArtifact: false } : {}),
+        }),
 
       toggleTavily: () =>
         set((state) => ({ tavilyEnabled: !state.tavilyEnabled })),
@@ -1664,14 +1748,29 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               workspaces?: WorkspaceItem[];
             };
             if (wsData.workspaces && wsData.workspaces.length > 0) {
-              set((prev) => ({
-                workspaces: wsData.workspaces!,
-                activeWorkspaceId: wsData.workspaces!.some(
-                  (w) => w.id === prev.activeWorkspaceId
+              const { workspaces: deduped, idMap } = deduplicateWorkspaces(
+                wsData.workspaces
+              );
+              set((prev) => {
+                const remappedActive =
+                  idMap.get(prev.activeWorkspaceId) ?? prev.activeWorkspaceId;
+                const nextActiveId = deduped.some(
+                  (w) => w.id === remappedActive
                 )
-                  ? prev.activeWorkspaceId
-                  : wsData.workspaces![0].id,
-              }));
+                  ? remappedActive
+                  : deduped[0].id;
+                return {
+                  workspaces: deduped,
+                  activeWorkspaceId: nextActiveId,
+                  threads:
+                    idMap.size > 0
+                      ? prev.threads.map((t) => ({
+                          ...t,
+                          workspaceId: idMap.get(t.workspaceId) ?? t.workspaceId,
+                        }))
+                      : prev.threads,
+                };
+              });
             }
           }
 
@@ -1681,11 +1780,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               customProviders?: CustomProviderItem[];
               customModels?: CustomModelItem[];
             };
-            set({
-              connectedProviders: mData.connectedProviders ?? [],
+            const connected = mData.connectedProviders ?? [];
+            set((prev) => ({
+              connectedProviders: connected,
               customProviders: mData.customProviders ?? [],
               customModels: mData.customModels ?? [],
-            });
+              // When live API keys are connected, default Demo Preview Mode off
+              demoPreviewMode: connected.length > 0 ? false : prev.demoPreviewMode,
+            }));
           }
 
           if (threadsRes?.ok) {
@@ -1894,6 +1996,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (!cleanName) return null;
 
         const prevWorkspaces = get().workspaces;
+        const duplicateExisting = prevWorkspaces.find(
+          (w) => w.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (duplicateExisting) {
+          set({ activeWorkspaceId: duplicateExisting.id });
+          return duplicateExisting;
+        }
         const prevActiveId = get().activeWorkspaceId;
         const optimisticId = `ws-${generateClientUuid().slice(0, 8)}`;
         const optimisticWs: WorkspaceItem = {
@@ -2398,6 +2507,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           },
           activeArtifactId: id,
           isCanvasOpen: true,
+          hasUnreadArtifact: false,
         }));
 
         if (
@@ -4310,11 +4420,23 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               ),
             }))
           : [];
-        rehydrated.workspaces =
-          Array.isArray(rehydrated.workspaces) &&
-          rehydrated.workspaces.length > 0
-            ? rehydrated.workspaces
-            : DEFAULT_WORKSPACES;
+        const { workspaces: dedupedWorkspaces, idMap: wsIdMap } =
+          deduplicateWorkspaces(rehydrated.workspaces);
+        rehydrated.workspaces = dedupedWorkspaces;
+        const remappedActiveWs =
+          wsIdMap.get(rehydrated.activeWorkspaceId) ??
+          rehydrated.activeWorkspaceId;
+        rehydrated.activeWorkspaceId = dedupedWorkspaces.some(
+          (w) => w.id === remappedActiveWs
+        )
+          ? remappedActiveWs
+          : dedupedWorkspaces[0].id;
+        if (wsIdMap.size > 0 && Array.isArray(rehydrated.threads)) {
+          rehydrated.threads = rehydrated.threads.map((t) => ({
+            ...t,
+            workspaceId: wsIdMap.get(t.workspaceId) ?? t.workspaceId,
+          }));
+        }
         rehydrated.sessionTokens = safeNum(rehydrated.sessionTokens);
         rehydrated.sessionInputTokens = safeNum(rehydrated.sessionInputTokens);
         rehydrated.sessionOutputTokens = safeNum(
