@@ -140,7 +140,7 @@ export function MediaGallery() {
                 prompt:
                   'Architectural brutalist concrete studio bathed in late afternoon amber sunlight, medium format photo',
                 aspectRatio: '16:9',
-                modelVersion: 'kling-v2-master',
+                modelVersion: 'kling-v3',
                 stylePreset: 'photoreal',
                 resolution: '4k',
                 status: 'submitted',
@@ -167,7 +167,7 @@ export function MediaGallery() {
                 prompt:
                   'Slow cinematic drone orbit around a misty alpine glass observatory at dawn',
                 aspectRatio: '21:9',
-                modelVersion: 'kling-v1.6',
+                modelVersion: 'kling-v2-master',
                 stylePreset: 'cinematic',
                 duration: '5',
                 cameraMotion: 'orbit',
@@ -515,7 +515,12 @@ export function MediaGallery() {
               <div className="grid grid-cols-2 gap-2 font-mono text-[11px] sm:grid-cols-3">
                 <div className="rounded-lg border border-[var(--border-hairline)] p-2">
                   <div className="text-[10px] text-[var(--text-muted)]">Model</div>
-                  <div>{inspectedItem.modelVersion ?? 'kling-v1.6'}</div>
+                  <div>
+                    {inspectedItem.modelVersion ??
+                      (inspectedItem.mediaType === 'video'
+                        ? 'kling-v2-master'
+                        : 'kling-v3')}
+                  </div>
                 </div>
                 <div className="rounded-lg border border-[var(--border-hairline)] p-2">
                   <div className="text-[10px] text-[var(--text-muted)]">Ratio / Res</div>

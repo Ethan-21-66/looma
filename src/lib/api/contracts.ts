@@ -327,7 +327,15 @@ export const StudioJobCreateSchema = z.object({
       'Reference image must be an HTTP(S) URL or data:image URI'
     )
     .optional(),
-  modelVersion: z.enum(['kling-v1.5', 'kling-v1.6', 'kling-v2-master']).optional(),
+  modelVersion: z
+    .enum([
+      'kling-v3',
+      'kling-v2-1',
+      'kling-v2-master',
+      'kling-v1.5',
+      'kling-v1.6',
+    ])
+    .optional(),
   count: z.number().int().min(1).max(4).optional(),
   negativePrompt: z.string().max(1000).optional(),
   seed: z.number().int().min(0).max(2147483647).optional(),

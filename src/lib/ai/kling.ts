@@ -19,9 +19,11 @@ export type MediaTaskStatus =
   | 'failed'
   | 'cancelled';
 export type KlingModelVersion =
+  | 'kling-v3'
+  | 'kling-v2-1'
+  | 'kling-v2-master'
   | 'kling-v1.5'
-  | 'kling-v1.6'
-  | 'kling-v2-master';
+  | 'kling-v1.6';
 export type KlingStylePreset =
   | 'none'
   | 'cinematic'
@@ -331,16 +333,24 @@ export async function validateKlingCredentials(params: {
   }
 }
 
-function toKlingApiModelName(version?: KlingModelVersion, mediaType?: MediaType): string {
-  // Kling's /v1/images/generations endpoint supports kling-v1, kling-v1-5, and kling-v2 (not kling-v1-6 or kling-v2-master)
+export function toKlingApiModelName(
+  version?: KlingModelVersion,
+  mediaType?: MediaType,
+  hasSourceImage?: boolean
+): string {
+  // Kling's /v1/images/generations discontinued kling-v1-5 (404 code 1203);
+  // currently supported enum values are kling-v2-1 and kling-v3 (default kling-v3).
   if (mediaType === 'image') {
-    if (version === 'kling-v2-master') return 'kling-v2';
-    return 'kling-v1-5';
+    if (version === 'kling-v2-1') return 'kling-v2-1';
+    return 'kling-v3';
   }
+  // Video endpoints: kling-v2-master supports both text2video and image2video;
+  // kling-v2-1 is supported for image2video.
   if (version === 'kling-v2-master') return 'kling-v2-master';
-  if (version === 'kling-v1.6') return 'kling-v1-6';
-  if (version === 'kling-v1.5') return 'kling-v1-5';
-  return 'kling-v1-6';
+  if (version === 'kling-v2-1') {
+    return hasSourceImage ? 'kling-v2-1' : 'kling-v2-master';
+  }
+  return hasSourceImage ? 'kling-v2-1' : 'kling-v2-master';
 }
 
 function normalizeKlingImageInput(sourceImageUrl?: string): string | undefined {
@@ -375,7 +385,7 @@ export async function startKlingGeneration(params: {
   const count = Math.min(4, Math.max(1, params.count ?? 1));
   const modelVersion =
     params.modelVersion ??
-    (params.mediaType === 'video' ? 'kling-v1.6' : 'kling-v1.5');
+    (params.mediaType === 'video' ? 'kling-v2-master' : 'kling-v3');
   const stylePreset = params.stylePreset ?? 'none';
   const styledPrompt =
     stylePreset !== 'none'
@@ -423,10 +433,16 @@ export async function startKlingGeneration(params: {
 
   const normalizedImage = normalizeKlingImageInput(params.sourceImageUrl);
   const payloadBody: Record<string, unknown> = {
-    model_name: toKlingApiModelName(modelVersion, params.mediaType),
+    model_name: toKlingApiModelName(
+      modelVersion,
+      params.mediaType,
+      Boolean(normalizedImage)
+    ),
     prompt: styledPrompt,
     aspect_ratio: aspectRatio,
-    ...(params.negativePrompt ? { negative_prompt: params.negativePrompt } : {}),
+    ...(params.negativePrompt && !(params.mediaType === 'image' && normalizedImage)
+      ? { negative_prompt: params.negativePrompt }
+      : {}),
     ...(typeof params.seed === 'number' ? { seed: params.seed } : {}),
     ...(normalizedImage ? { image: normalizedImage } : {}),
     ...(params.mediaType === 'image' ? { n: count } : { duration: params.duration ?? '5' }),
@@ -610,9 +626,16 @@ export async function pollKlingTaskStatus(params: {
     };
   };
 
-  const mediaUrl =
-    payload.data?.task_result?.images?.[0]?.url ??
-    payload.data?.task_result?.videos?.[0]?.url;
+  const imageUrls =
+    payload.data?.task_result?.images
+      ?.map((img) => img.url)
+      .filter((u): u is string => Boolean(u)) ?? [];
+  const videoUrls =
+    payload.data?.task_result?.videos
+      ?.map((vid) => vid.url)
+      .filter((u): u is string => Boolean(u)) ?? [];
+  const mediaUrls = imageUrls.length > 0 ? imageUrls : videoUrls;
+  const mediaUrl = mediaUrls[0];
 
   return {
     taskId: params.taskId,
@@ -621,6 +644,7 @@ export async function pollKlingTaskStatus(params: {
     aspectRatio: '16:9',
     status: payload.data?.task_status ?? 'processing',
     mediaUrl,
+    ...(mediaUrls.length > 0 ? { mediaUrls } : {}),
     source: 'live',
     createdAt: new Date().toISOString(),
     error: payload.data?.task_status_msg,

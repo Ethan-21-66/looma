@@ -4,6 +4,7 @@ import {
   pollKlingTaskStatus,
   resetMockMediaTasksForTests,
   startKlingGeneration,
+  toKlingApiModelName,
 } from '../kling';
 
 describe('Kling AI Studio Client', () => {
@@ -17,6 +18,24 @@ describe('Kling AI Studio Client', () => {
     const token = createKlingJwt('ak_test_123', 'sk_test_456');
     const parts = token.split('.');
     expect(parts).toHaveLength(3);
+  });
+
+  it('maps discontinued and current Kling model versions to supported API model names', () => {
+    // Discontinued kling-v1-5 must never be sent to /v1/images/generations
+    expect(toKlingApiModelName('kling-v1.5', 'image')).toBe('kling-v3');
+    expect(toKlingApiModelName('kling-v1.6', 'image')).toBe('kling-v3');
+    expect(toKlingApiModelName('kling-v3', 'image')).toBe('kling-v3');
+    expect(toKlingApiModelName('kling-v2-1', 'image')).toBe('kling-v2-1');
+    expect(toKlingApiModelName(undefined, 'image')).toBe('kling-v3');
+
+    // Video endpoints map to supported v2 models
+    expect(toKlingApiModelName('kling-v2-master', 'video', false)).toBe(
+      'kling-v2-master'
+    );
+    expect(toKlingApiModelName('kling-v2-1', 'video', true)).toBe('kling-v2-1');
+    expect(toKlingApiModelName('kling-v2-1', 'video', false)).toBe(
+      'kling-v2-master'
+    );
   });
 
   it('runs clean mock generation and async polling progression when keys are unset', async () => {

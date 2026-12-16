@@ -35,10 +35,10 @@ import {
 } from '@/stores/useWorkspaceStore';
 
 const ASPECT_RATIOS = ['16:9', '1:1', '9:16', '4:3', '21:9'] as const;
-const MODEL_VERSIONS: KlingModelVersion[] = [
-  'kling-v1.5',
-  'kling-v1.6',
+const IMAGE_MODEL_VERSIONS: KlingModelVersion[] = ['kling-v3', 'kling-v2-1'];
+const VIDEO_MODEL_VERSIONS: KlingModelVersion[] = [
   'kling-v2-master',
+  'kling-v2-1',
 ];
 const STYLE_PRESETS: Array<{ value: KlingStylePreset; label: string }> = [
   { value: 'none', label: 'Default' },
@@ -101,13 +101,17 @@ function MediaGeneratorFormInner({
       ? (initialDraft!.aspectRatio as (typeof ASPECT_RATIOS)[number])
       : '16:9'
   );
+  const availableModels =
+    mediaType === 'video' ? VIDEO_MODEL_VERSIONS : IMAGE_MODEL_VERSIONS;
   const [modelVersion, setModelVersion] = useState<KlingModelVersion>(
-    initialDraft?.modelVersion ?? (mediaType === 'video' ? 'kling-v1.6' : 'kling-v1.5')
+    initialDraft?.modelVersion ??
+      (mediaType === 'video' ? 'kling-v2-master' : 'kling-v3')
   );
-  const effectiveModelVersion: KlingModelVersion =
-    mediaType === 'image' && modelVersion === 'kling-v1.6'
-      ? 'kling-v1.5'
-      : modelVersion;
+  const effectiveModelVersion: KlingModelVersion = availableModels.includes(
+    modelVersion
+  )
+    ? modelVersion
+    : availableModels[0];
   const [count, setCount] = useState<number>(initialDraft?.count ?? 1);
   const [stylePreset, setStylePreset] = useState<KlingStylePreset>(
     initialDraft?.stylePreset ?? 'none'
@@ -437,7 +441,7 @@ function MediaGeneratorFormInner({
               }
               className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs"
             >
-              {MODEL_VERSIONS.map((v) => (
+              {availableModels.map((v) => (
                 <option key={v} value={v}>
                   {v}
                 </option>
@@ -806,7 +810,11 @@ function MediaGeneratorFormInner({
                               mediaType: job.mediaType,
                               aspectRatio: job.aspectRatio,
                               sourceImageUrl: job.sourceImageUrl,
-                              modelVersion: job.modelVersion ?? 'kling-v1.6',
+                              modelVersion:
+                                job.modelVersion ??
+                                (job.mediaType === 'video'
+                                  ? 'kling-v2-master'
+                                  : 'kling-v3'),
                               count: job.count ?? 1,
                               negativePrompt: job.negativePrompt,
                               seed: job.seed,

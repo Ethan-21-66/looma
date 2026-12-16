@@ -220,6 +220,32 @@ export function MessageStream({ threadId }: { threadId: string }) {
 
   const lastMessageContent = messages[messages.length - 1]?.content;
 
+  const scrollParentRef = useRef<HTMLElement | null>(null);
+  const pinnedToBottomRef = useRef(true);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const parent = scrollParentRef.current;
+    if (parent) {
+      if (behavior === 'smooth' && typeof parent.scrollTo === 'function') {
+        parent.scrollTo({ top: parent.scrollHeight, behavior: 'smooth' });
+      } else {
+        parent.scrollTop = parent.scrollHeight;
+      }
+      return;
+    }
+    endRef.current?.scrollIntoView({ behavior, block: 'end' });
+  }, []);
+
+  // Re-pin to bottom automatically when a new stream starts
+  useEffect(() => {
+    if (isThreadStreaming) {
+      pinnedToBottomRef.current = true;
+      setPinnedToBottom(true);
+      setShowJumpToLatest(false);
+      scrollToBottom('auto');
+    }
+  }, [isThreadStreaming, scrollToBottom]);
+
   // Show Jump-to-Latest only when user is scrolled > 120px from the bottom
   useEffect(() => {
     const container = containerRef.current;
@@ -237,6 +263,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       return null;
     };
     const scrollParent = findScrollParent(container);
+    scrollParentRef.current = scrollParent;
 
     const evaluateDistance = () => {
       if (scrollParent) {
@@ -246,6 +273,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
           scrollParent.clientHeight;
         const away = distanceFromBottom > 120;
         setShowJumpToLatest(away);
+        pinnedToBottomRef.current = !away;
         setPinnedToBottom(!away);
         return;
       }
@@ -253,6 +281,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
         const rect = endRef.current.getBoundingClientRect();
         const away = rect.bottom - window.innerHeight > 120;
         setShowJumpToLatest(away);
+        pinnedToBottomRef.current = !away;
         setPinnedToBottom(!away);
       }
     };
@@ -261,17 +290,29 @@ export function MessageStream({ threadId }: { threadId: string }) {
     const target: EventTarget = scrollParent ?? window;
     target.addEventListener('scroll', evaluateDistance, { passive: true });
     window.addEventListener('resize', evaluateDistance, { passive: true });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (pinnedToBottomRef.current) {
+          scrollToBottom('auto');
+        }
+      });
+      resizeObserver.observe(container);
+    }
+
     return () => {
       target.removeEventListener('scroll', evaluateDistance);
       window.removeEventListener('resize', evaluateDistance);
+      resizeObserver?.disconnect();
     };
-  }, [messages.length, lastMessageContent]);
+  }, [messages.length, lastMessageContent, scrollToBottom]);
 
   useEffect(() => {
     if (pinnedToBottom) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      scrollToBottom('auto');
     }
-  }, [messages.length, lastMessageContent, pinnedToBottom]);
+  }, [messages.length, lastMessageContent, pinnedToBottom, scrollToBottom]);
 
   // Selection popover detection within message stream
   const handleSelectionCheck = useCallback(() => {
@@ -379,9 +420,10 @@ export function MessageStream({ threadId }: { threadId: string }) {
   }, [messages]);
 
   const jumpToLatest = () => {
+    pinnedToBottomRef.current = true;
     setPinnedToBottom(true);
     setShowJumpToLatest(false);
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    scrollToBottom('smooth');
   };
 
   const applySelectionToDraft = (prefix: string) => {
@@ -405,7 +447,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       ref={containerRef}
       onMouseUp={handleSelectionCheck}
       onKeyUp={handleSelectionCheck}
-      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-16"
+      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-6"
     >
       {/* Text-Selection Contextual Popover */}
       {selectionMenu && (

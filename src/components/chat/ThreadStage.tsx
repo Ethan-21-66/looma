@@ -103,8 +103,12 @@ export function ThreadStage({ threadId }: { threadId: string }) {
   const pinCount = (pinnedContextByThread?.[threadId] ?? []).length;
 
   return (
-    <div className="flex flex-1 flex-col justify-between p-4 sm:p-6">
-      <div className="mx-auto mb-4 w-full max-w-3xl">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        style={{ scrollbarGutter: 'stable' }}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-4 pt-4 sm:px-6 sm:pt-6"
+      >
+        <div className="mx-auto mb-4 w-full max-w-3xl shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <MessageSquare className="size-4 shrink-0 text-[var(--accent-primary)]" />
@@ -310,9 +314,10 @@ export function ThreadStage({ threadId }: { threadId: string }) {
         </div>
       </div>
 
-      <MessageStream threadId={threadId} />
+        <MessageStream threadId={threadId} />
+      </div>
 
-      <div className="pt-2">
+      <div className="relative z-20 shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
         <UnifiedComposer threadKey={threadId} />
       </div>
     </div>
