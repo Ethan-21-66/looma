@@ -16,6 +16,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { getDownloadExtension } from '@/lib/ai/artifacts';
 import { buildZipBlob } from '@/lib/ai/zip';
 import { buildApaPrintHtml, buildDocxBlob } from '@/lib/canvas/markdown-html';
@@ -240,7 +241,8 @@ export function ExportMenu({ artifact }: { artifact: UnifiedArtifact }) {
       setArtifactGoogleDocUrl(artifact.id, data.googleDocUrl);
       toast.success(data.message ?? 'Exported to Google Docs');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export failed');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setExporting(false);
     }

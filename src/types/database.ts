@@ -14,10 +14,9 @@ export type ApiKeyProvider =
   | 'groq'
   | 'mistral'
   | 'cohere'
-  | 'kling'
   | 'tavily';
 
-export type ThreadMode = 'chat' | 'compare' | 'studio';
+export type ThreadMode = 'chat' | 'compare';
 export type MessageRole = 'user' | 'assistant' | 'system';
 export type MessageStatus = 'streaming' | 'complete' | 'stopped';
 export type ArtifactType =

@@ -3,11 +3,13 @@
 import { useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   BarChart3,
   BookmarkPlus,
   Check,
+  ChevronDown,
   Columns2,
   Copy,
   Download,
@@ -26,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { computeLineDiff } from '@/lib/ai/diff';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { getModelById, resolveActiveModelId } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -87,6 +90,9 @@ export function SplitArenaView({
   const [voteNoteDraft, setVoteNoteDraft] = useState('');
   const [newLineupName, setNewLineupName] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedErrorColId, setExpandedErrorColId] = useState<string | null>(
+    null
+  );
   const [mobileLayout, setMobileLayout] = useState<'stacked' | 'tabs'>('stacked');
   const [mobileTabIdx, setMobileTabIdx] = useState(0);
 
@@ -981,29 +987,71 @@ export function SplitArenaView({
                   !isExpanded && 'max-h-[460px]'
                 )}
               >
-                {isColError ? (
-                  <div className="flex flex-col items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-                    <span>{col.content || 'Column failed to stream.'}</span>
-                    {threadId && col.modelId && (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() =>
-                          void retryCompareColumn(
-                            threadId,
-                            compareGroupId,
-                            col.modelId!
-                          )
-                        }
-                        className="h-6 gap-1 border-destructive/40 bg-[var(--bg-surface)] text-destructive hover:bg-destructive/10"
-                      >
-                        <RefreshCw className="size-3" />
-                        <span>Retry</span>
-                      </Button>
-                    )}
-                  </div>
-                ) : col.content ? (
+                {isColError ? (() => {
+                  const colErr = toUserFriendlyError(
+                    col.content || 'Column failed to stream.'
+                  );
+                  const isDetailsOpen = expandedErrorColId === col.id;
+                  return (
+                    <div
+                      role="alert"
+                      className="flex flex-col items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <AlertTriangle className="size-3.5 shrink-0" />
+                        <span>{colErr.title}</span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed opacity-90">
+                        {colErr.description}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {threadId && col.modelId && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              void retryCompareColumn(
+                                threadId,
+                                compareGroupId,
+                                col.modelId!
+                              )
+                            }
+                            className="h-6 gap-1 border-destructive/40 bg-[var(--bg-surface)] text-destructive hover:bg-destructive/10"
+                          >
+                            <RefreshCw className="size-3" />
+                            <span>Retry</span>
+                          </Button>
+                        )}
+                        {colErr.rawDetails && (
+                          <button
+                            type="button"
+                            aria-expanded={isDetailsOpen}
+                            onClick={() =>
+                              setExpandedErrorColId((cur) =>
+                                cur === col.id ? null : col.id
+                              )
+                            }
+                            className="inline-flex h-6 items-center gap-1 rounded border border-destructive/30 bg-destructive/10 px-2 font-mono text-[10px] hover:bg-destructive/15"
+                          >
+                            <span>Details</span>
+                            <ChevronDown
+                              className={cn(
+                                'size-3 transition-transform',
+                                !isDetailsOpen && '-rotate-90'
+                              )}
+                            />
+                          </button>
+                        )}
+                      </div>
+                      {isDetailsOpen && colErr.rawDetails && (
+                        <pre className="w-full max-h-28 overflow-auto rounded-lg border border-destructive/25 bg-[var(--bg-canvas)]/90 p-2 font-mono text-[10px] whitespace-pre-wrap break-all text-[var(--text-secondary)]">
+                          {colErr.rawDetails}
+                        </pre>
+                      )}
+                    </div>
+                  );
+                })() : col.content ? (
                   <MarkdownRenderer content={col.content} />
                 ) : (
                   <div className="space-y-2 py-2">

@@ -18,7 +18,7 @@ export default function ThreadPage({
   return (
     <Suspense
       fallback={
-        <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+        <div className="flex h-full min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
           Loading thread...
         </div>
       }

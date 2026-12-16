@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import {
   DEFAULT_MODEL_ID,
   getModelById,
@@ -489,7 +490,7 @@ function UnifiedComposerImpl({
       ) ?? activeModelDef
     : activeModelDef;
 
-  // Per-model capability validation (images / vision + PDF + studio context)
+  // Per-model capability validation (images / vision + PDF)
   const capabilityWarning = useMemo(() => {
     if (queuedItems.length === 0) return null;
     const hasImages = queuedItems.some((item) =>
@@ -694,10 +695,16 @@ function UnifiedComposerImpl({
       recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
         if (event.error === 'not-allowed') {
           setSpeechError(
-            'Microphone access was denied. Enable microphone permission in browser settings.'
+            'Microphone access was denied. Enable microphone permission in your browser settings and try again.'
           );
+        } else if (event.error === 'no-speech') {
+          setSpeechError("We didn't hear any speech. Try speaking closer to your microphone.");
+        } else if (event.error === 'audio-capture') {
+          setSpeechError("No microphone was found. Check your audio input device and try again.");
+        } else if (event.error === 'network') {
+          setSpeechError('Voice dictation lost its connection. Check your internet and try again.');
         } else if (event.error !== 'aborted') {
-          setSpeechError(`Voice dictation stopped (${event.error}).`);
+          setSpeechError('Voice dictation stopped unexpectedly. Please try again.');
         }
         setIsListening(false);
         setInterimTranscript('');
@@ -710,9 +717,9 @@ function UnifiedComposerImpl({
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (err) {
+    } catch {
       setSpeechError(
-        err instanceof Error ? err.message : 'Unable to start voice dictation.'
+        "Couldn't start voice dictation. Check your microphone permissions and try again."
       );
       setIsListening(false);
     }
@@ -737,6 +744,7 @@ function UnifiedComposerImpl({
       });
       const data = (await res.json().catch(() => ({}))) as {
         enhancedPrompt?: string;
+        code?: string;
         message?: string;
         error?: string;
       };
@@ -747,17 +755,19 @@ function UnifiedComposerImpl({
         });
         return;
       }
-      toast.error(
-        data.message ||
-          data.error ||
-          'Prompt enhancement failed. Add an API key in Settings or enable Demo Preview Mode.'
-      );
+      const friendly = toUserFriendlyError({
+        code: data.code,
+        status: res.status,
+        message: data.message || data.error || 'KEY_MISSING',
+      });
+      toast.error(friendly.title, {
+        description: friendly.description,
+      });
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : 'Unable to reach Prompt Enhancer. Original draft kept intact.'
-      );
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, {
+        description: friendly.description,
+      });
     } finally {
       setIsEnhancing(false);
     }
@@ -992,15 +1002,6 @@ function UnifiedComposerImpl({
 
   const handleSelectSlash = (cmd: string) => {
     setSlashIndex(0);
-    if (cmd === '/image') {
-      cancelPendingDraftSync();
-      setLocalDraft('');
-      setLastSelfCommitted('');
-      clearDraft(threadKey);
-      setMode('studio');
-      router.push('/studio');
-      return;
-    }
     const matchingPreset = (promptPresets ?? []).find((p) => p.command === cmd);
     if (matchingPreset && !['/compare', '/summarize', '/canvas'].includes(cmd)) {
       if (extractTemplateVariables(matchingPreset.prompt).length > 0) {
@@ -1065,13 +1066,6 @@ function UnifiedComposerImpl({
       }
     };
 
-    if (trimmed.startsWith('/image')) {
-      revokeItemPreviews();
-      setMode('studio');
-      router.push('/studio');
-      return;
-    }
-
     if (onSendMessage) {
       revokeItemPreviews();
       onSendMessage({
@@ -1129,12 +1123,13 @@ function UnifiedComposerImpl({
         // Restore unsent draft & attached files so upload errors never lose user work
         commitDraftImmediately(draftSnapshot);
         setQueuedItems(itemsSnapshot);
-        const rawMsg = err instanceof Error ? err.message : 'File upload failed';
-        toast.error(
-          /load failed|failed to fetch/i.test(rawMsg)
-            ? 'File upload failed (network or file size limit). Try a smaller file or check your connection.'
-            : rawMsg
-        );
+        const friendly = toUserFriendlyError(err);
+        toast.error(friendly.title, {
+          description:
+            friendly.kind === 'network'
+              ? 'File upload failed. Try a smaller file or check your internet connection.'
+              : friendly.description,
+        });
         return;
       }
     }

@@ -2,6 +2,8 @@
 
 import { type ReactNode, Suspense, useEffect } from 'react';
 import dynamic from 'next/dynamic';
+import { usePathname } from 'next/navigation';
+import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import { AmbientBackground } from './AmbientBackground';
 import { ConnectivityBanner } from './ConnectivityBanner';
@@ -31,6 +33,9 @@ const DynamicKeyboardShortcutsModal = dynamic(
 );
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname() ?? '';
+  const isChatRoute =
+    pathname === '/workspace' || pathname.startsWith('/c/');
   const hydrateFromServer = useWorkspaceStore((s) => s.hydrateFromServer);
   const isCanvasOpen = useWorkspaceStore((s) => s.isCanvasOpen);
   const isCommandPaletteOpen = useWorkspaceStore(
@@ -163,7 +168,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   }, [setCommandPaletteOpen, setShortcutsModalOpen]);
 
   return (
-    <div className="relative isolate flex h-screen h-[100dvh] w-full overflow-hidden bg-transparent text-foreground">
+    <div className="relative isolate flex h-[100dvh] w-full overflow-hidden bg-transparent text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded-md focus:bg-[var(--bg-surface)] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]"
@@ -173,7 +178,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <AmbientBackground />
 
       {/* Pane 1: Collapsible & Resizable Left Rail */}
-      <div className="relative flex h-full shrink-0">
+      <div className="relative flex h-full min-h-0 shrink-0">
         <Suspense
           fallback={
             <aside className="hidden h-full w-[264px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:block" />
@@ -184,7 +189,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </div>
 
       {/* Pane 2: Adaptive Center Stage */}
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
         <Suspense
           fallback={
             <header className="sticky top-0 z-20 h-14 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]" />
@@ -196,8 +201,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          style={{ scrollbarGutter: 'stable' }}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain bg-transparent focus:outline-none"
+          style={isChatRoute ? undefined : { scrollbarGutter: 'stable' }}
+          className={cn(
+            'flex min-h-0 flex-1 flex-col bg-transparent focus:outline-none',
+            isChatRoute
+              ? 'overflow-hidden'
+              : 'overflow-y-auto overscroll-y-contain'
+          )}
         >
           {children}
         </main>
@@ -208,7 +218,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       {/* Pane 3: Lazy Slide-over Living Canvas Drawer */}
       {isCanvasOpen && (
-        <div className="relative flex h-full shrink-0">
+        <div className="relative flex h-full min-h-0 shrink-0">
           <DynamicLivingCanvas />
         </div>
       )}

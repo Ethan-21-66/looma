@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey, resolveAvailableProviders } from '@/lib/ai/router';
 import { requireApiContext } from '@/lib/api/auth-guard';
 import { jsonErrorResponse, withRequestIdHeader } from '@/lib/api/errors';
@@ -48,20 +47,15 @@ export async function GET(req?: Request) {
   }
   const effectiveUserId = ctx.userId;
 
-  const [availableSet, customProviders, byokTavily, byokKling] =
-    await Promise.all([
-      resolveAvailableProviders(effectiveUserId),
-      listCustomProvidersWithModels(effectiveUserId),
-      getDecryptedUserApiKey(effectiveUserId, 'tavily'),
-      getDecryptedUserApiKey(effectiveUserId, 'kling'),
-    ]);
+  const [availableSet, customProviders, byokTavily] = await Promise.all([
+    resolveAvailableProviders(effectiveUserId),
+    listCustomProvidersWithModels(effectiveUserId),
+    getDecryptedUserApiKey(effectiveUserId, 'tavily'),
+  ]);
 
   const connectedProviders: string[] = Array.from(availableSet);
   if (isUsableKey(byokTavily ?? process.env.TAVILY_API_KEY)) {
     connectedProviders.push('tavily');
-  }
-  if (hasKlingServerCredentials(byokKling)) {
-    connectedProviders.push('kling');
   }
   if (customProviders.some((p) => p.models.length > 0)) {
     connectedProviders.push('custom');

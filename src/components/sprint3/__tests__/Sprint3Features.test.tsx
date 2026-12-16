@@ -67,7 +67,6 @@ describe('Sprint 3 Looma 10/10 Features', () => {
       trashedThreads: [],
       messagesByThread: {},
       artifactsById: {},
-      studioItems: [],
       promptPresets: DEFAULT_PROMPT_PRESETS,
       privacyMode: false,
       setupChecklistDismissed: false,
@@ -376,7 +375,7 @@ describe('Sprint 3 Looma 10/10 Features', () => {
     );
 
     expect(screen.getByText(/Approaching monthly budget cap: 85%/i)).toBeInTheDocument();
-    expect(screen.getByText('Provider Rate Limit Reached')).toBeInTheDocument();
+    expect(screen.getByText('Too many requests right now')).toBeInTheDocument();
     expect(screen.getByText('Retry in 20s')).toBeInTheDocument();
     expect(screen.getByLabelText('Setup checklist')).toBeInTheDocument();
     expect(screen.getByText(/SPLIT ARENA/i)).toBeInTheDocument();

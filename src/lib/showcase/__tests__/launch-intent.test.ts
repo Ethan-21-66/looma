@@ -25,7 +25,7 @@ describe('Showcase Launch-Intent Contract', () => {
     expect(capped.length).toBe(MAX_SHOWCASE_PROMPT_LENGTH);
   });
 
-  it('builds and parses validated URLs for all 4 modes with prefill-only invariant (autoSend: false)', () => {
+  it('builds and parses validated URLs for all 3 modes with prefill-only invariant (autoSend: false)', () => {
     for (const mode of ALLOWED_LAUNCH_MODES) {
       const prompt = `Prompt for ${mode} mode with special chars & ? =`;
       const url = buildWorkspaceLaunchUrl({
@@ -101,15 +101,15 @@ describe('Showcase Launch-Intent Contract', () => {
 
   it('persists and restores pending launch intent across sign-in redirects via sessionStorage', () => {
     const intent = parseWorkspaceLaunchIntent(
-      '?mode=studio&prompt=storyboard+prompt&from=showcase'
+      '?mode=canvas&prompt=build+status+card&from=showcase'
     );
     expect(intent).not.toBeNull();
     savePendingLaunchIntent(intent!);
 
     const restored = readPendingLaunchIntent();
     expect(restored).not.toBeNull();
-    expect(restored?.mode).toBe('studio');
-    expect(restored?.prompt).toBe('storyboard prompt');
+    expect(restored?.mode).toBe('canvas');
+    expect(restored?.prompt).toBe('build status card');
     expect(restored?.fromShowcase).toBe(true);
     expect(restored?.autoSend).toBe(false);
 

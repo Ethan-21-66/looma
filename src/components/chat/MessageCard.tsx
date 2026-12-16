@@ -3,6 +3,7 @@
 import { memo, useEffect, useState } from 'react';
 import Image from 'next/image';
 import {
+  AlertTriangle,
   BookmarkPlus,
   Brain,
   Check,
@@ -35,7 +36,10 @@ import {
   getModelsByMode,
   resolveActiveModelId,
 } from '@/lib/ai/registry';
-import { formatFallbackRoutingReason } from '@/lib/ai/error-classify';
+import {
+  formatFallbackRoutingReason,
+  toUserFriendlyError,
+} from '@/lib/ai/error-classify';
 import { parseThinkingFromContent } from '@/lib/ai/thinking';
 import { cn, middleTruncateFilename } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -104,6 +108,7 @@ function MessageCardImpl({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isThinkingExpanded, setIsThinkingExpanded] = useState(false);
   const [isLongExpanded, setIsLongExpanded] = useState(false);
+  const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [downvoteOpen, setDownvoteOpen] = useState(false);
   const [feedbackReason, setFeedbackReason] = useState(
     message.feedback?.reason ?? ''
@@ -767,15 +772,70 @@ function MessageCardImpl({
         </div>
       )}
 
-      {/* Editorial Body (with Long-Message Collapsing) */}
-      {visibleContent ? (
-        <div
-          className={cn(
-            'relative',
-            message.isError &&
-              'rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-destructive'
-          )}
-        >
+      {/* Editorial Body (with Long-Message Collapsing & Plain-English Error Cards) */}
+      {message.isError ? (() => {
+        const msgErr = toUserFriendlyError(visibleContent || message.content);
+        const canRetry = Boolean(
+          (onRegenerate || onRegenerateById) && resolvedMsgModelId
+        );
+        return (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive"
+          >
+            <div className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>{msgErr.title}</span>
+            </div>
+            <p className="text-[11px] leading-relaxed opacity-90">
+              {msgErr.description}
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canRetry && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    if (!resolvedMsgModelId) return;
+                    if (onRegenerateById) {
+                      onRegenerateById(message.id, resolvedMsgModelId);
+                    } else if (onRegenerate) {
+                      onRegenerate(resolvedMsgModelId);
+                    }
+                  }}
+                  className="h-6 gap-1 border-destructive/40 bg-[var(--bg-surface)] text-destructive hover:bg-destructive/10"
+                >
+                  <RefreshCw className="size-3" />
+                  <span>Retry</span>
+                </Button>
+              )}
+              {msgErr.rawDetails && (
+                <button
+                  type="button"
+                  aria-expanded={showErrorDetails}
+                  onClick={() => setShowErrorDetails((v) => !v)}
+                  className="inline-flex h-6 items-center gap-1 rounded border border-destructive/30 bg-destructive/10 px-2 font-mono text-[10px] hover:bg-destructive/15"
+                >
+                  <span>Details</span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3 transition-transform',
+                      !showErrorDetails && '-rotate-90'
+                    )}
+                  />
+                </button>
+              )}
+            </div>
+            {showErrorDetails && msgErr.rawDetails && (
+              <pre className="w-full max-h-28 overflow-auto rounded-lg border border-destructive/25 bg-[var(--bg-canvas)]/90 p-2 font-mono text-[10px] whitespace-pre-wrap break-all text-[var(--text-secondary)]">
+                {msgErr.rawDetails}
+              </pre>
+            )}
+          </div>
+        );
+      })() : visibleContent ? (
+        <div className="relative">
           <div
             className={cn(
               shouldClamp && 'max-h-[380px] overflow-hidden'

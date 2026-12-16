@@ -5,6 +5,7 @@ import { Loader2, Save, Sparkles, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -168,7 +169,8 @@ export function CanvasEditor({ artifact }: { artifact: UnifiedArtifact }) {
       setCanvasSelectedSnippet(null);
       toast.success(`Saved snapshot v${artifact.currentVersion + 1}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Refinement failed');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setRefining(false);
     }

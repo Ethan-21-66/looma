@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectModelForIntent, selectSmartRouteModel } from '@/lib/ai/registry';
-import {
-  cancelMockMediaTask,
-  pollKlingTaskStatus,
-  resetMockMediaTasksForTests,
-  startKlingGeneration,
-} from '@/lib/ai/kling';
 import { resetMockDbForTests } from '@/lib/db/queries';
 import { resetRateLimiterForTests } from '@/lib/security/rate-limit';
 
@@ -25,12 +19,11 @@ async function readCompareEvents(res: Response) {
     .map((line) => JSON.parse(line.replace(/^data: /, '')));
 }
 
-describe('Sprint 2 Smart Routing Policies, 4-Column Compare, Judge & Kling Queue', () => {
+describe('Sprint 2 Smart Routing Policies, 4-Column Compare & Judge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetMockDbForTests();
     resetRateLimiterForTests();
-    resetMockMediaTasksForTests();
     process.env.SUPABASE_MOCK_MODE = 'true';
     delete process.env.GEMINI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
@@ -146,45 +139,5 @@ describe('Sprint 2 Smart Routing Policies, 4-Column Compare, Judge & Kling Queue
     expect(judgeJson.ok).toBe(true);
     expect(judgeJson.judgeResult.winnerModelId).toBe('gemini-4-neon');
     expect(judgeJson.judgeResult.scores).toHaveLength(2);
-  });
-
-  it('tracks multi-output generation params, progress/ETA, and cancellation in Kling mock queue', async () => {
-    const task = await startKlingGeneration({
-      prompt: 'Architectural sunlit studio',
-      mediaType: 'image',
-      aspectRatio: '21:9',
-      modelVersion: 'kling-v2-master',
-      count: 3,
-      negativePrompt: 'blurry, lowres',
-      seed: 42,
-      stylePreset: 'cinematic',
-      resolution: '4k',
-    });
-
-    expect(task.count).toBe(3);
-    expect(task.modelVersion).toBe('kling-v2-master');
-
-    const p1 = await pollKlingTaskStatus({
-      taskId: task.taskId,
-      mediaType: 'image',
-    });
-    expect(p1.status).toBe('processing');
-    expect(p1.progress).toBeGreaterThan(20);
-
-    const p2 = await pollKlingTaskStatus({
-      taskId: task.taskId,
-      mediaType: 'image',
-    });
-    expect(p2.status).toBe('succeed');
-    expect(p2.mediaUrls).toHaveLength(3);
-
-    const task2 = await startKlingGeneration({
-      prompt: 'Cancelable clip',
-      mediaType: 'video',
-      duration: '10',
-      cameraMotion: 'orbit',
-    });
-    const cancelled = cancelMockMediaTask(task2.taskId);
-    expect(cancelled?.status).toBe('cancelled');
   });
 });

@@ -150,9 +150,9 @@ export function PrivacyBudgetTab() {
               )}
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              When enabled, threads, messages, artifacts, drafts, and Studio
-              renders stay strictly in-memory for the active tab without saving
-              to <code>localStorage</code> or DB persistence.
+              When enabled, threads, messages, artifacts, and drafts stay
+              strictly in-memory for the active tab without saving to{' '}
+              <code>localStorage</code> or DB persistence.
             </p>
           </div>
           <button
@@ -351,8 +351,8 @@ export function PrivacyBudgetTab() {
                 Delete All Data
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Permanently wipe your synced and local threads, messages, Studio
-                gallery, compare votes, artifacts, and token counters.
+                Permanently wipe your synced and local threads, messages,
+                compare votes, artifacts, and token counters.
               </p>
             </div>
             {confirmClearAll ? (

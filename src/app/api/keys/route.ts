@@ -21,8 +21,6 @@ function validateProviderKeyPrefix(provider: string, apiKey: string): boolean {
       return apiKey.startsWith('sk-or-') || apiKey.length >= 20;
     case 'tavily':
       return apiKey.startsWith('tvly-') || apiKey.length >= 16;
-    case 'kling':
-      return apiKey.length >= 12;
     default:
       return true;
   }

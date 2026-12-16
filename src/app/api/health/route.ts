@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { isUsableKey } from '@/lib/ai/router';
 import { HealthResponseSchema } from '@/lib/api/contracts';
 import { getOrCreateRequestId, withRequestIdHeader } from '@/lib/api/errors';
@@ -51,7 +50,6 @@ export async function GET(req?: Request) {
     groq: isUsableKey(process.env.GROQ_API_KEY),
     mistral: isUsableKey(process.env.MISTRAL_API_KEY),
     cohere: isUsableKey(process.env.COHERE_API_KEY),
-    kling: hasKlingServerCredentials(),
     tavily: isUsableKey(process.env.TAVILY_API_KEY),
     sentry: Boolean(resolveSentryDsn()),
   };

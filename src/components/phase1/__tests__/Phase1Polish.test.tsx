@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FeatureTour, TOUR_SLIDES } from '@/components/shell/FeatureTour';
 import { TopBar } from '@/components/shell/TopBar';
-import { MediaGeneratorForm } from '@/components/studio/MediaGeneratorForm';
 import {
   Dialog,
   DialogContent,
@@ -80,30 +79,6 @@ describe('Phase 1 Editorial & Z-Index Polish', () => {
 
     const fillBar = screen.getByTestId('thread-context-fill');
     expect(fillBar).toHaveStyle({ width: '0%' });
-  });
-
-  it('gives MediaGeneratorForm unmistakable neutral-gray disabled Generate button & crisp aspect chips', () => {
-    render(
-      <TooltipProvider>
-        <MediaGeneratorForm />
-      </TooltipProvider>
-    );
-
-    const generateBtn = screen.getByRole('button', {
-      name: /generate image/i,
-    });
-    expect(generateBtn).toBeDisabled();
-    expect(generateBtn.className).toContain('disabled:opacity-45');
-    expect(generateBtn.className).toContain('disabled:bg-[var(--bg-subtle)]');
-    expect(generateBtn.className).toContain('disabled:pointer-events-none');
-
-    const ratio16x9 = screen.getByRole('button', { name: '16:9' });
-    const ratio1x1 = screen.getByRole('button', { name: '1:1' });
-    expect(ratio16x9).toHaveAttribute('aria-pressed', 'true');
-    expect(ratio1x1).toHaveAttribute('aria-pressed', 'false');
-    expect(ratio1x1.className).toContain('bg-[var(--bg-subtle)]');
-    fireEvent.click(ratio1x1);
-    expect(ratio1x1).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('enforces single z-index scale and opaque surfaces across Popover, DropdownMenu, Dialog, Sheet, and FeatureTour', () => {

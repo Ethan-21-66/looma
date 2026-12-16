@@ -47,6 +47,7 @@ const RETIRED_MODEL_REMAPS: Record<string, string> = {
   'gpt-4o-mini': DEFAULT_ORCHESTRATOR_MODEL_ID,
   'codestral-latest': 'openai/gpt-oss-120b',
   'deepseek/deepseek-r1': 'deepseek/deepseek-v4-pro',
+  'kling-v1.6': DEFAULT_MODEL_ID,
 };
 
 export function isRetiredModelId(id?: string | null): boolean {
@@ -364,22 +365,6 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     description:
       'Ultra-fast zero-cost 1M NVIDIA Nemotron 3.5 Lightning via OpenRouter.',
   },
-  // Kling Studio (gated behind Kling Bearer or AccessKey+SecretKey credentials)
-  {
-    id: 'kling-v1.6',
-    name: 'Kling v1.6 Studio',
-    provider: 'kling',
-    iconPath: '/icons/kling.svg',
-    contextWindow: 4_096,
-    inputCostPer1M: 0,
-    outputCostPer1M: 0,
-    supportsVision: true,
-    supportsStreaming: false,
-    supportsTools: false,
-    modes: ['studio'],
-    badge: 'Media',
-    description: 'High-fidelity image and cinematic video generation.',
-  },
 ];
 
 export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
@@ -396,7 +381,7 @@ export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
     'nvidia/nemotron-3.5-lightning:free',
   ],
   'gemini-3.5-flash-lite': [
-    'allam-2-7b',
+    'openai/gpt-oss-20b',
     'gemini-3.5-flash',
     'nvidia/nemotron-3.5-lightning:free',
     'gemini-4-hydrogen',
@@ -470,7 +455,6 @@ export const MODEL_FALLBACK_CHAINS: Record<string, string[]> = {
     'gemini-3.5-flash',
     'command-a-03-2025',
   ],
-  'kling-v1.6': [],
 };
 
 export type ProviderFilterKey =
@@ -546,7 +530,6 @@ export function modelSupportsTools(
   model: Pick<ModelDefinition, 'id' | 'provider' | 'supportsTools'>
 ): boolean {
   if (!model.supportsTools) return false;
-  if (model.provider === 'kling') return false;
   if (
     model.id === 'openrouter/free' ||
     (model.provider === 'openrouter' && model.id.endsWith(':free'))
@@ -641,7 +624,6 @@ export function getModelsByMode(
     (model) =>
       model.modes.includes(mode) && !(mode === 'compare' && model.isAutoRoute)
   );
-  if (mode === 'studio') return builtin;
 
   const seen = new Set(builtin.map((m) => m.id));
   const mergedLive = liveModels
@@ -779,7 +761,6 @@ export function selectModelForIntent(params: {
         'nvidia/nemotron-3.5-lightning:free',
       ],
       quick_qa: [
-        'allam-2-7b',
         'openai/gpt-oss-20b',
         'gemini-3.5-flash-lite',
         'nvidia/nemotron-3.5-lightning:free',
@@ -814,8 +795,8 @@ export function selectModelForIntent(params: {
       web_search: [
         'nvidia/nemotron-3.5-lightning:free',
         'openrouter/free',
-        'allam-2-7b',
         'gemini-3.5-flash-lite',
+        'openai/gpt-oss-20b',
       ],
       deep_coding: [
         'nvidia/nemotron-3.5-lightning:free',
@@ -832,14 +813,14 @@ export function selectModelForIntent(params: {
       quick_qa: [
         'nvidia/nemotron-3.5-lightning:free',
         'openrouter/free',
-        'allam-2-7b',
         'gemini-3.5-flash-lite',
+        'openai/gpt-oss-20b',
       ],
       general: [
         'openrouter/free',
         'nvidia/nemotron-3.5-lightning:free',
-        'allam-2-7b',
         'gemini-3.5-flash-lite',
+        'openai/gpt-oss-20b',
       ],
     };
     return {
@@ -936,7 +917,6 @@ export function selectModelForIntent(params: {
       return {
         modelId: pickAvailable(
           [
-            'allam-2-7b',
             'openai/gpt-oss-20b',
             'gemini-3.5-flash-lite',
             'nvidia/nemotron-3.5-lightning:free',
@@ -944,7 +924,7 @@ export function selectModelForIntent(params: {
           ],
           'gemini-3.5-flash-lite'
         ),
-        reason: 'Sub-150ms lightweight Q&A (Groq)',
+        reason: 'Ultra-fast lightweight Q&A (Groq GPT-OSS 20B)',
       };
     default:
       return {

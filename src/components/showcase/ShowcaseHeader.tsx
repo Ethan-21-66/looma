@@ -24,19 +24,18 @@ const emptySubscribe = () => () => {};
 const SECTION_ANCHORS = [
   { id: 'route', href: '#route', label: 'Route', num: '02' },
   { id: 'compare', href: '#compare', label: 'Compare', num: '03' },
-  { id: 'canvas', href: '#canvas', label: 'Build', num: '04–05' },
-  { id: 'control', href: '#control', label: 'Control', num: '06' },
+  { id: 'canvas', href: '#canvas', label: 'Canvas', num: '04' },
+  { id: 'control', href: '#control', label: 'Control', num: '05' },
   {
     id: 'live-console-preview',
     href: '#live-console-preview',
     label: 'Preview',
-    num: '07',
+    num: '06',
   },
 ] as const;
 
 function mapSpySectionToNavId(activeId: string): string {
   if (activeId === 'hero') return '';
-  if (activeId === 'studio') return 'canvas'; // "Build" covers 04 Canvas + 05 Studio cleanly
   return activeId;
 }
 
@@ -531,14 +530,6 @@ export function ShowcaseHeader() {
 
           <div className="mt-8 space-y-3 border-t border-[var(--border-hairline)] pt-5">
             <div className="flex items-center gap-3">
-              <Link
-                href="/studio"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-[44px] flex-1 items-center justify-between rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              >
-                <span>Kling Studio</span>
-                <ArrowUpRight className="size-3.5 text-[var(--text-muted)]" />
-              </Link>
               <Link
                 href="/settings"
                 onClick={() => setMobileMenuOpen(false)}

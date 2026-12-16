@@ -5,5 +5,4 @@ export * from './queries/messages';
 export * from './queries/storage';
 export * from './queries/profile';
 export * from './queries/telemetry';
-export * from './queries/studio';
 export * from './queries/artifacts';

@@ -30,7 +30,6 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
-  Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
@@ -73,7 +72,6 @@ const MODE_OPTIONS: Array<{
 }> = [
   { value: 'chat', label: 'Chat', icon: MessageSquare },
   { value: 'compare', label: 'Compare', icon: Columns2 },
-  { value: 'studio', label: 'Studio', icon: Video },
 ];
 
 const emptySubscribe = () => () => {};
@@ -529,7 +527,7 @@ function TopBarImpl() {
     if (next) {
       toast.success('Demo Preview Mode ON', {
         description:
-          'Instant simulated responses enabled for Chat, Compare, Canvas & Studio — ready for live demo.',
+          'Instant simulated responses enabled for Chat, Compare & Canvas — ready for live demo.',
       });
     } else {
       toast.info('Demo Preview Mode OFF', {
@@ -573,9 +571,7 @@ function TopBarImpl() {
 
   const handleModeChange = (nextMode: ThreadMode) => {
     setMode(nextMode);
-    if (nextMode === 'studio' && pathname !== '/studio') {
-      router.push('/studio');
-    } else if (nextMode !== 'studio' && pathname === '/studio') {
+    if (pathname === '/settings') {
       router.push('/workspace');
     }
   };
@@ -614,32 +610,18 @@ function TopBarImpl() {
           </TooltipContent>
         </Tooltip>
 
-        {pathname === '/studio' || mode === 'studio' ? (
-          <div
-            data-testid="studio-engine-pill"
-            className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] @[640px]/topbar:px-3"
-          >
-            <Video className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
-            <span className="@[640px]/topbar:hidden">Studio</span>
-            <span className="hidden @[640px]/topbar:inline">Studio · Kling Engine</span>
-          </div>
-        ) : (
-          <ModelPickerPopover
-            compact={shouldCompactModelPicker}
-            onSwitchToStudio={() => handleModeChange('studio')}
-          />
-        )}
+        <ModelPickerPopover compact={shouldCompactModelPicker} />
       </div>
 
       {/* Column 2: Segmented Mode Switcher */}
       <nav
         data-tour="mode-toggle"
         aria-label="Workspace mode"
-        className="relative isolate hidden shrink-0 min-w-max grid-cols-3 justify-self-center whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
+        className="relative isolate hidden shrink-0 min-w-max grid-cols-2 justify-self-center whitespace-nowrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 sm:grid"
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.06)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/2)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_1px_2px_rgba(20,20,19,0.06)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{ transform: `translateX(${activeModeIdx * 100}%)` }}
         />
         {MODE_OPTIONS.map((option) => {
@@ -803,7 +785,7 @@ function TopBarImpl() {
                 {demoPreviewMode ? 'ON' : 'OFF'}
               </span>
             </DropdownMenuItem>
-            {activeThreadId && pathname !== '/studio' && pathname !== '/settings' && (
+            {activeThreadId && pathname !== '/settings' && (
               <DropdownMenuItem
                 disabled={updatingShare}
                 onClick={() => void handleCopyShareLink()}

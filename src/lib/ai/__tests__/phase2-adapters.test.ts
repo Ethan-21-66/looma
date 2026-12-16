@@ -9,7 +9,6 @@ import {
   OPENAI_COMPATIBLE_BASE_URLS,
   sanitizeGroqRequestPayload,
 } from '@/lib/ai/adapters';
-import { validateKlingCredentials } from '@/lib/ai/kling';
 import {
   calculateCostUsd,
   formatCostUsd,
@@ -41,8 +40,6 @@ describe('Phase 2 Unified Provider Adapters, Tiered Pricing, Live Discovery & No
     delete process.env.GROQ_API_KEY;
     delete process.env.MISTRAL_API_KEY;
     delete process.env.COHERE_API_KEY;
-    delete process.env.KLING_ACCESS_KEY;
-    delete process.env.KLING_SECRET_KEY;
     mockAuth.mockResolvedValue({ userId: 'user_phase2_test' });
   });
 
@@ -216,40 +213,6 @@ describe('Phase 2 Unified Provider Adapters, Tiered Pricing, Live Discovery & No
     ).json();
     expect(refreshedLive.cacheHit).toBe(false);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('validates Kling JWT credentials against live API rather than checking string presence alone', async () => {
-    const missing = await validateKlingCredentials({ rawApiKey: 'only-access-key' });
-    expect(missing.ok).toBe(false);
-    expect(missing.status).toBe('invalid');
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('{}', { status: 401 })
-    );
-    const rejected = await validateKlingCredentials({
-      rawApiKey: 'ak-test-123:sk-test-456',
-    });
-    expect(rejected.ok).toBe(false);
-    expect(rejected.status).toBe('invalid');
-    expect(rejected.message).toContain('401');
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ data: [] }), { status: 200 })
-    );
-    const accepted = await validateKlingCredentials({
-      rawApiKey: 'ak-test-123:sk-test-456',
-    });
-    expect(accepted.ok).toBe(true);
-    expect(accepted.status).toBe('valid');
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 0, data: [] }), { status: 200 })
-    );
-    const bearerAccepted = await validateKlingCredentials({
-      rawApiKey: 'api-key-kling-test-single-bearer-token',
-    });
-    expect(bearerAccepted.ok).toBe(true);
-    expect(bearerAccepted.status).toBe('valid');
   });
 
   it('normalizes retired model slugs idempotently in 0009 SQL migration', () => {

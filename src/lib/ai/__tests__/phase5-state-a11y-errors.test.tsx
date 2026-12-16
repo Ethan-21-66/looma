@@ -111,16 +111,18 @@ describe('Phase 5: State Hygiene, Error Boundaries, Registry & Disabled Controls
     );
   });
 
-  it('surfaces requestId on ErrorFallbackBanner and keeps unified command registry entries complete', () => {
+  it('keeps requestId inside collapsed Technical Details on ErrorFallbackBanner and keeps unified command registry entries complete', () => {
     render(
       <ErrorFallbackBanner
         errorMessage="Upstream 503 failure"
         requestId="req-phase5-trace-1"
       />
     );
-    expect(screen.getByText('requestId: req-phase5-trace-1')).toBeInTheDocument();
+    expect(screen.queryByText(/req-phase5-trace-1/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /details/i }));
+    expect(screen.getByText(/req-phase5-trace-1/)).toBeInTheDocument();
 
-    expect(WORKSPACE_CORE_COMMANDS.length).toBeGreaterThanOrEqual(8);
+    expect(WORKSPACE_CORE_COMMANDS.length).toBeGreaterThanOrEqual(7);
     expect(WORKSPACE_SETTINGS_COMMANDS.length).toBeGreaterThanOrEqual(4);
     expect(WORKSPACE_SETTINGS_COMMANDS.some((c) => c.href === '/settings?tab=data-privacy')).toBe(true);
   });

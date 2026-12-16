@@ -147,6 +147,7 @@ describe('POST /api/compare', () => {
     expect(typeof colDone?.tokens).toBe('number');
     expect(typeof colDone?.costUsd).toBe('number');
     expect(colErr?.columnId).toBeTruthy();
-    expect(colErr?.error).toContain('429');
+    expect(colErr?.error).toMatch(/too many requests/i);
+    expect(colErr?.error).not.toContain('429');
   });
 });

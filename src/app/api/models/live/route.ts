@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { getProviderAdapter } from '@/lib/ai/adapters';
-import { hasKlingServerCredentials } from '@/lib/ai/kling';
 import { requireApiContext } from '@/lib/api/auth-guard';
 import { normalizeProviderError, withRequestIdHeader } from '@/lib/api/errors';
 import { isUsableKey, resolveProviderApiKey } from '@/lib/ai/router';
@@ -46,7 +45,6 @@ async function runLiveDiscovery(params: {
     cohereKey,
     customProviders,
     byokTavily,
-    byokKling,
   ] = await Promise.all([
     resolveProviderApiKey('gemini', params.userId),
     resolveProviderApiKey('openai', params.userId),
@@ -57,7 +55,6 @@ async function runLiveDiscovery(params: {
     resolveProviderApiKey('cohere', params.userId),
     listCustomProvidersWithModels(params.userId),
     getDecryptedUserApiKey(params.userId, 'tavily'),
-    getDecryptedUserApiKey(params.userId, 'kling'),
   ]);
 
   const resolvedKeys: Record<DiscoveryProvider, { apiKey: string } | null> = {
@@ -134,15 +131,6 @@ async function runLiveDiscovery(params: {
     status: enabledCustom.length > 0 ? 'available' : 'missing_key',
     liveModelsCount: enabledCustom.length,
     verifiedModelIds: enabledCustom.map((m) => m.id),
-    checkedAt,
-  };
-
-  const hasKling = hasKlingServerCredentials(byokKling);
-  providerStatuses.kling = {
-    provider: 'kling',
-    status: hasKling ? 'available' : 'missing_key',
-    liveModelsCount: hasKling ? 1 : 0,
-    verifiedModelIds: hasKling ? ['kling-v1.6'] : [],
     checkedAt,
   };
   void byokTavily;

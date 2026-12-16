@@ -40,7 +40,6 @@ import {
   Settings,
   Sparkles,
   Trash2,
-  Video,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -260,18 +259,19 @@ const ThreadRow = memo(function ThreadRow({
   return (
     <div
       className={cn(
-        'group relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] transition-colors',
+        'group relative flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] transition-colors duration-150',
         isActive
           ? 'border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
           : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]'
       )}
     >
-      {isActive && (
-        <span
-          aria-hidden="true"
-          className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r bg-[var(--accent-primary)]"
-        />
-      )}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-r bg-[var(--accent-primary)] transition-[opacity,transform] duration-150 ease-out',
+          isActive ? 'scale-y-100 opacity-100' : 'scale-y-50 opacity-0'
+        )}
+      />
 
       <Tooltip>
         <TooltipTrigger
@@ -306,140 +306,147 @@ const ThreadRow = memo(function ThreadRow({
         </TooltipContent>
       </Tooltip>
 
-      {/* Idle Timestamp & Pin Marker */}
+      {/* Fixed-Width Trailing Slot: Cross-fades timestamp/pin with actions trigger (zero horizontal shift) */}
       <div
-        className={cn(
-          'shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]',
-          menuOpen
-            ? 'hidden'
-            : 'flex group-focus-within:hidden group-hover:hidden'
-        )}
+        data-testid="thread-row-trailing-slot"
+        className="relative flex h-6 w-9 shrink-0 items-center justify-end"
       >
-        {thread.isPinned && (
-          <Pin
-            className="size-2.5 text-[var(--accent-primary)]"
-            strokeWidth={2}
-          />
-        )}
-        <span>{relativeTime}</span>
-      </div>
+        {/* Idle Timestamp & Pin Marker */}
+        <div
+          aria-hidden={menuOpen}
+          className={cn(
+            'pointer-events-none flex items-center justify-end gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)] transition-opacity duration-150',
+            menuOpen
+              ? 'opacity-0'
+              : 'opacity-100 group-focus-within:opacity-0 group-hover:opacity-0'
+          )}
+        >
+          {thread.isPinned && (
+            <Pin
+              className="size-2.5 shrink-0 text-[var(--accent-primary)]"
+              strokeWidth={2}
+            />
+          )}
+          <span className="whitespace-nowrap">{relativeTime}</span>
+        </div>
 
-      {/* Hover & Keyboard-Reachable Actions Menu */}
-      <div
-        className={cn(
-          'shrink-0 items-center gap-0.5 flex',
-          menuOpen
-            ? 'opacity-100 pointer-events-auto'
-            : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
-        )}
-      >
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                title="Thread actions"
-                aria-label={`Thread actions for ${thread.title}`}
-                className="size-6 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={onStartRename} className="gap-2 text-xs">
-              <Pencil className="size-3.5" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onTogglePin} className="gap-2 text-xs">
-              {thread.isPinned ? (
-                <>
-                  <PinOff className="size-3.5" />
-                  Unpin
-                </>
-              ) : (
-                <>
-                  <Pin className="size-3.5" />
-                  Pin
-                </>
+        {/* Hover & Keyboard-Reachable Actions Menu */}
+        <div
+          className={cn(
+            'absolute inset-y-0 right-0 flex items-center justify-end transition-opacity duration-150',
+            menuOpen
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
+          )}
+        >
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  title="Thread actions"
+                  aria-label={`Thread actions for ${thread.title}`}
+                  className="size-6 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={onStartRename} className="gap-2 text-xs">
+                <Pencil className="size-3.5" />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onTogglePin} className="gap-2 text-xs">
+                {thread.isPinned ? (
+                  <>
+                    <PinOff className="size-3.5" />
+                    Unpin
+                  </>
+                ) : (
+                  <>
+                    <Pin className="size-3.5" />
+                    Pin
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onDuplicate} className="gap-2 text-xs">
+                <Copy className="size-3.5" />
+                Duplicate
+              </DropdownMenuItem>
+              {otherWorkspaces.length > 0 && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="gap-2 text-xs">
+                    <FolderInput className="size-3.5" />
+                    Move to Workspace
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-44">
+                    {otherWorkspaces.map((ws) => (
+                      <DropdownMenuItem
+                        key={ws.id}
+                        onClick={() => onMove(ws.id)}
+                        className="gap-2 text-xs"
+                      >
+                        <span
+                          className="size-2 rounded-[2px]"
+                          style={{ backgroundColor: ws.color }}
+                        />
+                        <span className="truncate">{ws.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               )}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onDuplicate} className="gap-2 text-xs">
-              <Copy className="size-3.5" />
-              Duplicate
-            </DropdownMenuItem>
-            {otherWorkspaces.length > 0 && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 text-xs">
-                  <FolderInput className="size-3.5" />
-                  Move to Workspace
+                  <Download className="size-3.5" />
+                  Export Thread
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-44">
-                  {otherWorkspaces.map((ws) => (
-                    <DropdownMenuItem
-                      key={ws.id}
-                      onClick={() => onMove(ws.id)}
-                      className="gap-2 text-xs"
-                    >
-                      <span
-                        className="size-2 rounded-[2px]"
-                        style={{ backgroundColor: ws.color }}
-                      />
-                      <span className="truncate">{ws.name}</span>
-                    </DropdownMenuItem>
-                  ))}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      triggerThreadMarkdownExport({
+                        title: thread.title,
+                        messages:
+                          useWorkspaceStore.getState().messagesByThread[
+                            thread.id
+                          ] ?? [],
+                      })
+                    }
+                    className="text-xs"
+                  >
+                    Markdown (.md)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      triggerThreadJsonExport({
+                        title: thread.title,
+                        threadId: thread.id,
+                        messages:
+                          useWorkspaceStore.getState().messagesByThread[
+                            thread.id
+                          ] ?? [],
+                      })
+                    }
+                    className="text-xs"
+                  >
+                    JSON (.json)
+                  </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
-            )}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="gap-2 text-xs">
-                <Download className="size-3.5" />
-                Export Thread
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-44">
-                <DropdownMenuItem
-                  onClick={() =>
-                    triggerThreadMarkdownExport({
-                      title: thread.title,
-                      messages:
-                        useWorkspaceStore.getState().messagesByThread[
-                          thread.id
-                        ] ?? [],
-                    })
-                  }
-                  className="text-xs"
-                >
-                  Markdown (.md)
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() =>
-                    triggerThreadJsonExport({
-                      title: thread.title,
-                      threadId: thread.id,
-                      messages:
-                        useWorkspaceStore.getState().messagesByThread[
-                          thread.id
-                        ] ?? [],
-                    })
-                  }
-                  className="text-xs"
-                >
-                  JSON (.json)
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={onDelete}
-              className="gap-2 text-xs text-destructive focus:text-destructive"
-            >
-              <Trash2 className="size-3.5" />
-              Delete (Trash)
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={onDelete}
+                className="gap-2 text-xs text-destructive focus:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+                Delete (Trash)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </div>
   );
@@ -867,71 +874,73 @@ const RailContent = memo(function RailContent({
   );
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-surface)] text-[var(--text-primary)]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
       {/* Top Brand Header */}
-      <div
-        className={cn(
-          'flex h-14 shrink-0 items-center border-b border-[var(--border-hairline)]',
-          collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-        )}
-      >
-        {!collapsed ? (
-          <>
-            <Link
-              href="/workspace"
-              onClick={onNavigate}
-              className="group flex items-center gap-2.5"
-            >
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
-                <LoomaMark className="size-4" />
-              </div>
-              <span className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-                Looma
-              </span>
-            </Link>
+      <div className="flex h-14 shrink-0 items-center justify-between overflow-hidden border-b border-[var(--border-hairline)] px-3">
+        <Link
+          href="/workspace"
+          onClick={onNavigate}
+          tabIndex={collapsed ? -1 : 0}
+          aria-hidden={collapsed}
+          className={cn(
+            'group flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            collapsed
+              ? 'pointer-events-none max-w-0 -translate-x-2 opacity-0'
+              : 'max-w-[180px] translate-x-0 opacity-100'
+          )}
+        >
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] transition-colors group-hover:border-[var(--accent-primary)]">
+            <LoomaMark className="size-4" />
+          </div>
+          <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            Looma
+          </span>
+        </Link>
 
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={toggleLeftRail}
-                    aria-label="Toggle sidebar"
-                    className="hidden size-7 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] lg:inline-flex"
-                  >
-                    <PanelLeftClose className="size-4" strokeWidth={1.75} />
-                  </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={toggleLeftRail}
+                title={
+                  collapsed
+                    ? `Expand sidebar (${formatShortcut('\\')})`
+                    : `Collapse sidebar (${formatShortcut('\\')})`
                 }
-              />
-              <TooltipContent side="bottom" sideOffset={6} className="flex items-center gap-2">
-                <span>{isLeftRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
-                <kbd className="rounded border border-current/20 px-1 py-0.5 font-mono text-[10px]">
-                  {formatShortcut('\\')}
-                </kbd>
-              </TooltipContent>
-            </Tooltip>
-          </>
-        ) : (
-          <RailTooltip enabled label="Expand sidebar" shortcut={formatShortcut('\\')}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={toggleLeftRail}
-              title={`Expand sidebar (${formatShortcut('\\')})`}
-              aria-label="Expand sidebar"
-              className="size-9 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <PanelLeftOpen className="size-4" strokeWidth={1.75} />
-            </Button>
-          </RailTooltip>
-        )}
+                aria-label={collapsed ? 'Expand sidebar' : 'Toggle sidebar'}
+                className={cn(
+                  'shrink-0 rounded-md transition-all duration-200 hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+                  collapsed
+                    ? 'mx-auto inline-flex size-9 text-[var(--text-secondary)]'
+                    : 'hidden size-7 text-[var(--text-muted)] lg:inline-flex'
+                )}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="size-4" strokeWidth={1.75} />
+                ) : (
+                  <PanelLeftClose className="size-4" strokeWidth={1.75} />
+                )}
+              </Button>
+            }
+          />
+          <TooltipContent
+            side={collapsed ? 'right' : 'bottom'}
+            sideOffset={collapsed ? 8 : 6}
+            className="flex items-center gap-2"
+          >
+            <span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+            <kbd className="rounded border border-current/20 px-1 py-0.5 font-mono text-[10px]">
+              {formatShortcut('\\')}
+            </kbd>
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Primary New Thread CTA */}
-      <div className={cn('shrink-0 pt-3 pb-2', collapsed ? 'px-2' : 'px-3.5')}>
+      <div className="shrink-0 px-3 pt-3 pb-2">
         <RailTooltip enabled={collapsed} label="New Thread" shortcut={formatShortcut('N')}>
           <button
             type="button"
@@ -939,112 +948,130 @@ const RailContent = memo(function RailContent({
             title={`New Thread (${formatShortcut('N')})`}
             aria-label={collapsed ? 'New Thread' : undefined}
             className={cn(
-              'flex w-full items-center rounded-lg bg-[var(--accent-fill-strong)] text-[var(--accent-ink)] transition-all duration-150 hover:opacity-95 active:translate-y-0',
+              'flex h-9 w-full items-center overflow-hidden rounded-lg bg-[var(--accent-fill-strong)] text-[var(--accent-ink)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-95 active:scale-[0.98]',
               collapsed
-                ? 'mx-auto size-9 justify-center p-0'
-                : 'min-h-[40px] justify-between px-3 text-[13px] font-medium'
+                ? 'mx-auto justify-center px-0'
+                : 'justify-between px-2.5 text-[13px] font-medium'
             )}
           >
-            <span className="flex items-center gap-2">
+            <span
+              className={cn(
+                'flex min-w-0 items-center overflow-hidden transition-[gap] duration-200',
+                collapsed ? 'gap-0' : 'gap-2'
+              )}
+            >
               <Plus className="size-4 shrink-0" strokeWidth={2.2} />
-              {!collapsed && <span>New Thread</span>}
-            </span>
-            {!collapsed && (
-              <kbd
-                aria-hidden="true"
-                className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-current"
+              <span
+                aria-hidden={collapsed}
+                className={cn(
+                  'whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
+                )}
               >
-                {formatShortcut('N')}
-              </kbd>
-            )}
+                New Thread
+              </span>
+            </span>
+            <kbd
+              aria-hidden="true"
+              className={cn(
+                'shrink-0 overflow-hidden whitespace-nowrap rounded bg-black/15 font-mono text-[10px] font-medium tabular-nums text-current transition-[max-width,opacity,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                collapsed
+                  ? 'max-w-0 px-0 py-0 opacity-0'
+                  : 'max-w-[44px] px-1.5 py-0.5 opacity-100'
+              )}
+            >
+              {formatShortcut('N')}
+            </kbd>
           </button>
         </RailTooltip>
       </div>
 
-      {/* Main Scrollable Navigation */}
-      <ScrollArea className="min-h-0 flex-1">
-        <div className={cn('space-y-4 py-2', collapsed ? 'px-2' : 'px-3.5')}>
-          {/* Section 1: WORKSPACE SWITCHER DROPDOWN */}
-          <div>
-            {collapsed ? (
-              <Tooltip>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
+      {/* Middle Region: Cross-fades Collapsed Icon Rail and Fixed-Header + Scrollable Body */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Collapsed Workspace Icon Layer (uniform size-9 grid centered in 60px rail) */}
+        <div
+          aria-hidden={!collapsed}
+          inert={!collapsed ? true : undefined}
+          className={cn(
+            'absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 px-3 py-2 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            collapsed
+              ? 'pointer-events-auto translate-x-0 opacity-100'
+              : 'pointer-events-none -translate-x-2 opacity-0'
+          )}
+        >
+          <Tooltip>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <TooltipTrigger
                     render={
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={`Switch workspace (${activeWorkspace?.name ?? 'Workspace'})`}
-                            className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)]"
-                          >
-                            <span
-                              className="size-2.5 rounded-[2px]"
-                              style={{
-                                backgroundColor:
-                                  activeWorkspace?.color ?? '#E04422',
-                              }}
-                            />
-                          </button>
-                        }
-                      />
-                    }
-                  />
-                  <DropdownMenuContent side="right" className="w-52">
-                    <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {workspaces.map((ws) => (
-                      <DropdownMenuItem
-                        key={ws.id}
-                        onClick={() => {
-                          setActiveWorkspaceId(ws.id);
-                          setActiveThreadId(null);
-                          if (pathname !== '/workspace') router.push('/workspace');
-                        }}
-                        className="gap-2 text-xs"
+                      <button
+                        type="button"
+                        tabIndex={collapsed ? 0 : -1}
+                        aria-label={`Switch workspace (${activeWorkspace?.name ?? 'Workspace'})`}
+                        className="flex size-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-subtle)] transition-all duration-150 hover:border-[var(--accent-primary)]/50 hover:scale-[1.03] active:scale-[0.97]"
                       >
                         <span
-                          className="size-2 rounded-[2px]"
-                          style={{ backgroundColor: ws.color }}
+                          className="size-2.5 rounded-[2px]"
+                          style={{
+                            backgroundColor:
+                              activeWorkspace?.color ?? '#E04422',
+                          }}
                         />
-                        <span className="flex-1 truncate">{ws.name}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <TooltipContent side="right" sideOffset={8}>
-                  {activeWorkspace?.name ?? 'Workspace'}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Workspaces
-                  </span>
-                  <div className="flex items-center gap-0.5">
-                    {activeWorkspace && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              onClick={() => openEditWsModal(activeWorkspace)}
-                              title={`Edit ${activeWorkspace.name}`}
-                              aria-label={`Edit workspace ${activeWorkspace.name}`}
-                              className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                            >
-                              <Pencil className="size-3" />
-                            </Button>
-                          }
-                        />
-                        <TooltipContent side="bottom">
-                          Edit {activeWorkspace.name}
-                        </TooltipContent>
-                      </Tooltip>
-                    )}
+                      </button>
+                    }
+                  />
+                }
+              />
+              <DropdownMenuContent side="right" className="w-52">
+                <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {workspaces.map((ws) => (
+                  <DropdownMenuItem
+                    key={ws.id}
+                    onClick={() => {
+                      setActiveWorkspaceId(ws.id);
+                      setActiveThreadId(null);
+                      if (pathname !== '/workspace') router.push('/workspace');
+                    }}
+                    className="gap-2 text-xs"
+                  >
+                    <span
+                      className="size-2 rounded-[2px]"
+                      style={{ backgroundColor: ws.color }}
+                    />
+                    <span className="flex-1 truncate">{ws.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <TooltipContent side="right" sideOffset={8}>
+              {activeWorkspace?.name ?? 'Workspace'}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+
+        {/* Expanded Body Layer (min-w-[220px] prevents mid-animation wrapping while <aside> clips smoothly) */}
+        <div
+          aria-hidden={collapsed}
+          inert={collapsed ? true : undefined}
+          className={cn(
+            'flex min-h-0 min-w-[220px] flex-1 flex-col overflow-hidden transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            collapsed
+              ? 'pointer-events-none -translate-x-2 opacity-0'
+              : 'translate-x-0 opacity-100'
+          )}
+        >
+          {/* Fixed (Non-Scrolling) Controls: Workspaces Switcher + Threads Header + Search + Filters */}
+          <div className="shrink-0 space-y-2.5 border-b border-[var(--border-hairline)]/70 px-3 pt-1.5 pb-2.5">
+            {/* Section 1: WORKSPACE SWITCHER DROPDOWN */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Workspaces
+                </span>
+                <div className="flex items-center gap-0.5">
+                  {activeWorkspace && (
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -1052,243 +1079,274 @@ const RailContent = memo(function RailContent({
                             type="button"
                             variant="ghost"
                             size="icon-xs"
-                            onClick={openCreateWsModal}
-                            title="Create workspace"
-                            aria-label="Create workspace"
+                            onClick={() => openEditWsModal(activeWorkspace)}
+                            title={`Edit ${activeWorkspace.name}`}
+                            aria-label={`Edit workspace ${activeWorkspace.name}`}
                             className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           >
-                            <Plus className="size-3.5" />
+                            <Pencil className="size-3" />
                           </Button>
                         }
                       />
                       <TooltipContent side="bottom">
-                        Create workspace
+                        Edit {activeWorkspace.name}
                       </TooltipContent>
                     </Tooltip>
-                  </div>
+                  )}
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={openCreateWsModal}
+                          title="Create workspace"
+                          aria-label="Create workspace"
+                          className="size-5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        >
+                          <Plus className="size-3.5" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent side="bottom">
+                      Create workspace
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
+              </div>
 
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={`${activeWorkspace?.name ?? 'General'} — Workspace switcher`}
+                      className="flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="size-2 shrink-0 rounded-[2px]"
+                          style={{
+                            backgroundColor:
+                              activeWorkspace?.color ?? '#E04422',
+                          }}
+                        />
+                        <span className="truncate">
+                          {activeWorkspace?.name ?? 'General'}
+                        </span>
+                      </span>
+                      <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+                    </button>
+                  }
+                />
+                <DropdownMenuContent align="start" className="w-60">
+                  <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Switch Workspace
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {workspaces.map((ws) => {
+                    const isActive = ws.id === activeWorkspaceId;
+                    return (
+                      <DropdownMenuItem
+                        key={ws.id}
+                        onClick={() => {
+                          setActiveWorkspaceId(ws.id);
+                          setActiveThreadId(null);
+                          if (pathname !== '/workspace') router.push('/workspace');
+                          onNavigate?.();
+                        }}
+                        className="flex items-center gap-2 text-xs"
+                      >
+                        <span
+                          className="size-2 shrink-0 rounded-[2px]"
+                          style={{ backgroundColor: ws.color }}
+                        />
+                        <span className="flex-1 truncate font-medium">
+                          {ws.name}
+                        </span>
+                        {isActive && (
+                          <Check className="size-3.5 text-[var(--accent-primary)]" />
+                        )}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={openCreateWsModal}
+                    className="gap-2 text-xs text-[var(--accent-primary)]"
+                  >
+                    <Plus className="size-3.5" />
+                    New Workspace
+                  </DropdownMenuItem>
+                  {activeWorkspace && activeWorkspace.id !== 'ws-general' && (
+                    <DropdownMenuItem
+                      onClick={() => void deleteWorkspace(activeWorkspace.id)}
+                      className="gap-2 text-xs text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                      Delete “{activeWorkspace.name}”
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="border-t border-[var(--border-hairline)]" />
+
+            {/* Section 2 Header + Search (Pinned above ScrollArea) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Threads
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowFilters((f) => !f)}
+                    aria-expanded={showFilters}
+                    aria-label="Toggle thread search filters"
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors',
+                      showFilters || activeFilterCount > 0
+                        ? 'bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    <Filter className="size-2.5" />
+                    {activeFilterCount > 0 ? activeFilterCount : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllWorkspaces((v) => !v)}
+                    className={cn(
+                      'whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                      showAllWorkspaces
+                        ? 'border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {showAllWorkspaces ? 'All Spaces' : 'Space'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Full-Content Search Input */}
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search titles & messages..."
+                  aria-label="Search threads"
+                  className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-9 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:outline-none"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear thread search"
+                    className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="size-3" />
+                  </button>
+                ) : (
+                  <kbd className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
+                    {formatShortcut('F')}
+                  </kbd>
+                )}
+              </div>
+
+              {/* Expandable Thread Search Filters */}
+              <div
+                aria-hidden={!showFilters}
+                className={cn(
+                  'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                  showFilters
+                    ? 'grid-rows-[1fr] opacity-100'
+                    : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                )}
+              >
+                <div className="overflow-hidden">
+                  <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-2 text-[11px]">
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        aria-label="Filter threads by model"
+                        tabIndex={showFilters ? 0 : -1}
+                        value={filterModel}
+                        onChange={(e) => setFilterModel(e.target.value)}
+                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                      >
+                        <option value="all">All models</option>
+                        {distinctThreadModels.map((mId) => (
+                          <option key={mId} value={mId}>
+                            {getModelById(mId, customModels)?.name ?? mId}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Filter threads by date"
+                        tabIndex={showFilters ? 0 : -1}
+                        value={filterDate}
+                        onChange={(e) =>
+                          setFilterDate(e.target.value as 'all' | 'today' | '7d')
+                        }
+                        className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
+                      >
+                        <option value="all">Any date</option>
+                        <option value="today">Last 24h</option>
+                        <option value="7d">Last 7 days</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
                       <button
                         type="button"
-                        aria-label={`${activeWorkspace?.name ?? 'General'} — Workspace switcher`}
-                        className="flex min-h-[38px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
+                        tabIndex={showFilters ? 0 : -1}
+                        onClick={() => setFilterHasAttachment((v) => !v)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                          filterHasAttachment
+                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        )}
                       >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="size-2 shrink-0 rounded-[2px]"
-                            style={{
-                              backgroundColor:
-                                activeWorkspace?.color ?? '#E04422',
-                            }}
-                          />
-                          <span className="truncate">
-                            {activeWorkspace?.name ?? 'General'}
-                          </span>
-                        </span>
-                        <ChevronDown className="size-3.5 shrink-0 text-[var(--text-muted)]" />
+                        <Paperclip className="size-2.5" />
+                        Attachment
                       </button>
-                    }
-                  />
-                  <DropdownMenuContent align="start" className="w-60">
-                    <DropdownMenuLabel className="text-[11px] font-medium text-[var(--text-muted)]">
-                      Switch Workspace
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {workspaces.map((ws) => {
-                      const isActive = ws.id === activeWorkspaceId;
-                      return (
-                        <DropdownMenuItem
-                          key={ws.id}
-                          onClick={() => {
-                            setActiveWorkspaceId(ws.id);
-                            setActiveThreadId(null);
-                            if (pathname !== '/workspace') router.push('/workspace');
-                            onNavigate?.();
-                          }}
-                          className="flex items-center gap-2 text-xs"
-                        >
-                          <span
-                            className="size-2 shrink-0 rounded-[2px]"
-                            style={{ backgroundColor: ws.color }}
-                          />
-                          <span className="flex-1 truncate font-medium">
-                            {ws.name}
-                          </span>
-                          {isActive && (
-                            <Check className="size-3.5 text-[var(--accent-primary)]" />
-                          )}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={openCreateWsModal}
-                      className="gap-2 text-xs text-[var(--accent-primary)]"
-                    >
-                      <Plus className="size-3.5" />
-                      New Workspace
-                    </DropdownMenuItem>
-                    {activeWorkspace && activeWorkspace.id !== 'ws-general' && (
-                      <DropdownMenuItem
-                        onClick={() => void deleteWorkspace(activeWorkspace.id)}
-                        className="gap-2 text-xs text-destructive focus:text-destructive"
+                      <button
+                        type="button"
+                        tabIndex={showFilters ? 0 : -1}
+                        onClick={() => setFilterHasArtifact((v) => !v)}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
+                          filterHasArtifact
+                            ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        )}
                       >
-                        <Trash2 className="size-3.5" />
-                        Delete “{activeWorkspace.name}”
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-          </div>
-
-          {/* Section 2: THREADS (Expanded only) */}
-          {!collapsed && (
-            <>
-              <div className="border-t border-[var(--border-hairline)]" />
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Threads
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowFilters((f) => !f)}
-                      aria-label="Toggle thread search filters"
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors',
-                        showFilters || activeFilterCount > 0
-                          ? 'bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-                      )}
-                    >
-                      <Filter className="size-2.5" />
-                      {activeFilterCount > 0 ? activeFilterCount : ''}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowAllWorkspaces((v) => !v)}
-                      className={cn(
-                        'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors',
-                        showAllWorkspaces
-                          ? 'border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-                      )}
-                    >
-                      {showAllWorkspaces ? 'All Spaces' : 'Space'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Full-Content Search Input */}
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search titles & messages..."
-                    aria-label="Search threads"
-                    className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pr-9 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-surface)] focus:outline-none"
-                  />
-                  {searchQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear thread search"
-                      className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  ) : (
-                    <kbd className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0.2 font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
-                      {formatShortcut('F')}
-                    </kbd>
-                  )}
-                </div>
-
-                {/* Expandable Thread Search Filters */}
-                <div
-                  aria-hidden={!showFilters}
-                  className={cn(
-                    'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
-                    showFilters
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'pointer-events-none grid-rows-[0fr] opacity-0'
-                  )}
-                >
-                  <div className="overflow-hidden">
-                    <div className="space-y-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-2 text-[11px]">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <select
-                          aria-label="Filter threads by model"
-                          tabIndex={showFilters ? 0 : -1}
-                          value={filterModel}
-                          onChange={(e) => setFilterModel(e.target.value)}
-                          className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
-                        >
-                          <option value="all">All models</option>
-                          {distinctThreadModels.map((mId) => (
-                            <option key={mId} value={mId}>
-                              {getModelById(mId, customModels)?.name ?? mId}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          aria-label="Filter threads by date"
-                          tabIndex={showFilters ? 0 : -1}
-                          value={filterDate}
-                          onChange={(e) =>
-                            setFilterDate(e.target.value as 'all' | 'today' | '7d')
-                          }
-                          className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 text-[10px]"
-                        >
-                          <option value="all">Any date</option>
-                          <option value="today">Last 24h</option>
-                          <option value="7d">Last 7 days</option>
-                        </select>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          tabIndex={showFilters ? 0 : -1}
-                          onClick={() => setFilterHasAttachment((v) => !v)}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
-                            filterHasAttachment
-                              ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          )}
-                        >
-                          <Paperclip className="size-2.5" />
-                          Attachment
-                        </button>
-                        <button
-                          type="button"
-                          tabIndex={showFilters ? 0 : -1}
-                          onClick={() => setFilterHasArtifact((v) => !v)}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]',
-                            filterHasArtifact
-                              ? 'border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          )}
-                        >
-                          <FileCode2 className="size-2.5" />
-                          Artifact
-                        </button>
-                      </div>
+                        <FileCode2 className="size-2.5" />
+                        Artifact
+                      </button>
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
 
+          {/* Scrollable Threads, Trash, and Prompt Presets with subtle top/bottom edge fades */}
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 h-3 bg-gradient-to-b from-[var(--bg-surface)] to-transparent"
+            />
+            <ScrollArea
+              data-testid="sidebar-scroll-area"
+              className="min-h-0 flex-1"
+            >
+              <div className="space-y-3.5 px-3 py-2.5">
                 {visibleThreads.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-3.5 text-center">
                     <p className="text-[11px] text-[var(--text-secondary)]">
@@ -1349,6 +1407,7 @@ const RailContent = memo(function RailContent({
                     <button
                       type="button"
                       onClick={() => setTrashExpanded((v) => !v)}
+                      aria-expanded={trashExpanded}
                       className="flex w-full items-center justify-between rounded px-1 py-1 text-left font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
                       <span className="flex items-center gap-1">
@@ -1357,7 +1416,7 @@ const RailContent = memo(function RailContent({
                       </span>
                       <ChevronDown
                         className={cn(
-                          'size-3 transition-transform',
+                          'size-3 transition-transform duration-200 ease-out',
                           !trashExpanded && '-rotate-90'
                         )}
                       />
@@ -1420,113 +1479,82 @@ const RailContent = memo(function RailContent({
                     </div>
                   </div>
                 )}
-              </div>
 
-              <div className="border-t border-[var(--border-hairline)]" />
+                <div className="border-t border-[var(--border-hairline)]" />
 
-              {/* Section 3: Collapsible PROMPT PRESETS */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between px-1">
-                  <button
-                    type="button"
-                    onClick={() => setPresetsExpanded((v) => !v)}
-                    aria-expanded={presetsExpanded}
-                    className="flex flex-1 items-center justify-between text-left transition-colors hover:text-[var(--text-primary)]"
+                {/* Section 3: Collapsible PROMPT PRESETS */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <button
+                      type="button"
+                      onClick={() => setPresetsExpanded((v) => !v)}
+                      aria-expanded={presetsExpanded}
+                      className="flex flex-1 items-center justify-between text-left transition-colors hover:text-[var(--text-primary)]"
+                    >
+                      <span className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Prompt Presets
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          'size-3.5 text-[var(--text-muted)] transition-transform duration-200 ease-out',
+                          !presetsExpanded && '-rotate-90'
+                        )}
+                      />
+                    </button>
+                    <Link
+                      href="/settings?tab=general"
+                      title="Manage Prompt Presets"
+                      aria-label="Edit prompt presets in settings"
+                      className="ml-1.5 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <Pencil className="size-3" />
+                    </Link>
+                  </div>
+
+                  <div
+                    aria-hidden={!presetsExpanded}
+                    className={cn(
+                      'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                      presetsExpanded
+                        ? 'grid-rows-[1fr] opacity-100'
+                        : 'pointer-events-none grid-rows-[0fr] opacity-0'
+                    )}
                   >
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Prompt Presets
-                    </span>
-                    <ChevronDown
-                      className={cn(
-                        'size-3.5 text-[var(--text-muted)] transition-transform duration-150',
-                        !presetsExpanded && '-rotate-90'
-                      )}
-                    />
-                  </button>
-                  <Link
-                    href="/settings?tab=general"
-                    title="Manage Prompt Presets"
-                    aria-label="Edit prompt presets in settings"
-                    className="ml-1.5 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    <Pencil className="size-3" />
-                  </Link>
-                </div>
-
-                <div
-                  aria-hidden={!presetsExpanded}
-                  className={cn(
-                    'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
-                    presetsExpanded
-                      ? 'grid-rows-[1fr] opacity-100'
-                      : 'pointer-events-none grid-rows-[0fr] opacity-0'
-                  )}
-                >
-                  <div className="overflow-hidden">
-                    <div className="space-y-1">
-                      {(promptPresets ?? []).map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          tabIndex={presetsExpanded ? 0 : -1}
-                          onClick={() => handlePresetClick(preset)}
-                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                        >
-                          <span className="truncate font-medium">
-                            {preset.title}
-                          </span>
-                          <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]">
-                            {preset.command}
-                          </kbd>
-                        </button>
-                      ))}
+                    <div className="overflow-hidden">
+                      <div className="space-y-1">
+                        {(promptPresets ?? []).map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            tabIndex={presetsExpanded ? 0 : -1}
+                            onClick={() => handlePresetClick(preset)}
+                            className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                          >
+                            <span className="truncate font-medium">
+                              {preset.title}
+                            </span>
+                            <kbd className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--text-primary)] shadow-[0_1px_0_var(--border-hairline)]">
+                              {preset.command}
+                            </kbd>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </>
-          )}
+            </ScrollArea>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-3 bg-gradient-to-t from-[var(--bg-surface)] to-transparent"
+            />
+          </div>
         </div>
-      </ScrollArea>
+      </div>
 
-      {/* Unified Studio Utility Footer */}
-      <div
-        className={cn(
-          'mt-auto shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40',
-          collapsed ? 'p-2' : 'p-2.5'
-        )}
-      >
+      {/* Unified Utility Footer (Pinned at bottom, uniform size-9 collapsed icon grid) */}
+      <div className="mt-auto shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 px-3 py-2.5">
         <nav aria-label="Secondary navigation" className="space-y-1">
-          <RailTooltip enabled={collapsed} label="Media Studio">
-            <Link
-              href="/studio"
-              onClick={() => {
-                setMode('studio');
-                onNavigate?.();
-              }}
-              title="Media Studio"
-              className={cn(
-                'flex items-center rounded-md text-[12.5px] transition-colors',
-                collapsed
-                  ? 'mx-auto size-9 justify-center p-0'
-                  : 'min-h-[36px] gap-2.5 px-2.5 py-1.5',
-                pathname === '/studio'
-                  ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
-                  : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              <Video className="size-4 shrink-0" strokeWidth={1.75} />
-              {!collapsed && (
-                <>
-                  <span className="flex-1 truncate">Media Studio</span>
-                  <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                    KLING
-                  </span>
-                </>
-              )}
-            </Link>
-          </RailTooltip>
-
           <RailTooltip
             enabled={collapsed}
             label={`Settings & BYOK (${hasLiveApi ? 'BYOK' : 'Ready'})`}
@@ -1536,37 +1564,55 @@ const RailContent = memo(function RailContent({
               onClick={onNavigate}
               title="Settings & BYOK"
               className={cn(
-                'relative flex items-center rounded-md text-[12.5px] transition-colors',
-                collapsed
-                  ? 'mx-auto size-9 justify-center p-0'
-                  : 'min-h-[36px] gap-2.5 px-2.5 py-1.5',
+                'relative flex h-9 items-center overflow-hidden rounded-md text-[12.5px] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                collapsed ? 'mx-auto w-9 justify-center gap-0 px-0' : 'w-full gap-2.5 px-2.5',
                 pathname === '/settings'
                   ? 'border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
                   : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               )}
             >
               <Settings className="size-4 shrink-0" strokeWidth={1.75} />
-              {collapsed ? (
+              <span
+                aria-hidden={!collapsed}
+                className={cn(
+                  'pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full transition-opacity duration-200',
+                  collapsed ? 'opacity-100' : 'opacity-0'
+                )}
+                style={{ backgroundColor: 'var(--status-live)' }}
+              />
+              <span
+                aria-hidden={collapsed}
+                className={cn(
+                  'overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  collapsed ? 'max-w-0 opacity-0' : 'flex-1 max-w-[160px] truncate opacity-100'
+                )}
+              >
+                Settings &amp; BYOK
+              </span>
+              <span
+                aria-hidden={collapsed}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] font-mono text-[10px] tabular-nums text-[var(--text-secondary)] transition-[max-width,opacity,padding,border-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  collapsed
+                    ? 'max-w-0 border-0 px-0 py-0 opacity-0'
+                    : 'max-w-[72px] px-1.5 py-0.5 opacity-100'
+                )}
+              >
                 <span
-                  className="absolute top-1.5 right-1.5 size-1.5 rounded-full"
+                  className="size-1.5 shrink-0 rounded-full"
                   style={{ backgroundColor: 'var(--status-live)' }}
                 />
-              ) : (
-                <>
-                  <span className="flex-1 truncate">Settings & BYOK</span>
-                  <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-secondary)]">
-                    <span
-                      className="size-1.5 rounded-full"
-                      style={{ backgroundColor: 'var(--status-live)' }}
-                    />
-                    {hasLiveApi ? 'BYOK' : 'Ready'}
-                  </span>
-                </>
-              )}
+                {hasLiveApi ? 'BYOK' : 'Ready'}
+              </span>
             </Link>
           </RailTooltip>
 
-          <div className="flex items-center gap-1">
+          <div
+            className={cn(
+              'flex items-center transition-[gap] duration-200',
+              collapsed ? 'justify-center gap-0' : 'gap-1'
+            )}
+          >
             <RailTooltip enabled={collapsed} label="Feature Tour">
               <button
                 type="button"
@@ -1577,40 +1623,53 @@ const RailContent = memo(function RailContent({
                 }}
                 title="Feature Tour"
                 className={cn(
-                  'flex items-center rounded-md text-[12.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+                  'flex h-9 items-center overflow-hidden rounded-md text-[12.5px] text-[var(--text-secondary)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
                   collapsed
-                    ? 'mx-auto size-9 justify-center p-0'
-                    : 'min-h-[36px] flex-1 gap-2.5 px-2.5 py-1.5'
+                    ? 'mx-auto w-9 justify-center gap-0 px-0'
+                    : 'flex-1 gap-2.5 px-2.5'
                 )}
               >
                 <HelpCircle className="size-4 shrink-0" strokeWidth={1.75} />
-                {!collapsed && <span>Feature Tour</span>}
+                <span
+                  aria-hidden={collapsed}
+                  className={cn(
+                    'overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
+                  )}
+                >
+                  Feature Tour
+                </span>
               </button>
             </RailTooltip>
 
-            {!collapsed && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      onClick={() => setShortcutsModalOpen(true)}
-                      aria-label="Keyboard shortcuts"
-                      title="Keyboard shortcuts (?)"
-                      className="flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                    >
-                      <Keyboard className="size-3.5" />
-                      <kbd className="font-mono text-[10px]">?</kbd>
-                    </button>
-                  }
-                />
-                <TooltipContent side="right">Keyboard shortcuts (?)</TooltipContent>
-              </Tooltip>
-            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    tabIndex={collapsed ? -1 : 0}
+                    aria-hidden={collapsed}
+                    onClick={() => setShortcutsModalOpen(true)}
+                    aria-label="Keyboard shortcuts"
+                    title="Keyboard shortcuts (?)"
+                    className={cn(
+                      'flex h-9 shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap rounded-md text-xs text-[var(--text-muted)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
+                      collapsed
+                        ? 'pointer-events-none max-w-0 px-0 opacity-0'
+                        : 'max-w-[56px] px-2 opacity-100'
+                    )}
+                  >
+                    <Keyboard className="size-3.5 shrink-0" />
+                    <kbd className="font-mono text-[10px]">?</kbd>
+                  </button>
+                }
+              />
+              <TooltipContent side="right">Keyboard shortcuts (?)</TooltipContent>
+            </Tooltip>
           </div>
         </nav>
 
-        {/* Compact Account Row */}
+        {/* Compact Account Row (UserButton stays mounted smoothly across collapse/expand) */}
         <div className="mt-2 border-t border-[var(--border-hairline)] pt-2">
           <Suspense
             fallback={
@@ -1623,43 +1682,33 @@ const RailContent = memo(function RailContent({
             }
           >
             <Show when="signed-in">
-              {collapsed ? (
-                <div className="flex justify-center py-0.5">
-                  <UserButton
-                    appearance={{
-                      elements: {
-                        userButtonPopoverCard:
-                          'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-md z-40',
-                      },
-                    }}
-                  />
-                </div>
-              ) : (
-                <SignedInAccountCard hasLiveApi={hasLiveApi} />
-              )}
+              <SignedInAccountCard
+                hasLiveApi={hasLiveApi}
+                collapsed={collapsed}
+              />
             </Show>
 
             <Show when="signed-out">
-              {collapsed ? (
-                <RailTooltip enabled label="Sign in">
-                  <SignInButton mode="modal">
-                    <button
-                      type="button"
-                      title="Sign in"
-                      aria-label="Sign in"
-                      className="mx-auto flex size-9 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-                    >
-                      <LogIn className="size-4" strokeWidth={1.75} />
-                    </button>
-                  </SignInButton>
-                </RailTooltip>
-              ) : (
+              <RailTooltip enabled={collapsed} label="Sign in">
                 <SignInButton mode="modal">
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--border-strong)]"
+                    title={collapsed ? 'Sign in' : undefined}
+                    aria-label={collapsed ? 'Sign in' : undefined}
+                    className={cn(
+                      'flex items-center overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-left transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--border-strong)]',
+                      collapsed
+                        ? 'mx-auto size-9 justify-center px-0 py-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        : 'w-full justify-between px-2.5 py-1.5'
+                    )}
                   >
-                    <div className="min-w-0">
+                    <div
+                      aria-hidden={collapsed}
+                      className={cn(
+                        'min-w-0 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                        collapsed ? 'max-w-0 opacity-0' : 'max-w-[180px] opacity-100'
+                      )}
+                    >
                       <div className="truncate text-xs font-medium text-[var(--text-primary)]">
                         Sign in to Looma
                       </div>
@@ -1668,12 +1717,17 @@ const RailContent = memo(function RailContent({
                       </div>
                     </div>
                     <LogIn
-                      className="size-3.5 shrink-0 text-[var(--accent-primary)]"
+                      className={cn(
+                        'shrink-0',
+                        collapsed
+                          ? 'size-4 text-[var(--text-secondary)]'
+                          : 'size-3.5 text-[var(--accent-primary)]'
+                      )}
                       strokeWidth={1.75}
                     />
                   </button>
                 </SignInButton>
-              )}
+              </RailTooltip>
             </Show>
           </Suspense>
         </div>
@@ -1777,7 +1831,13 @@ const RailContent = memo(function RailContent({
   );
 });
 
-function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
+function SignedInAccountCard({
+  hasLiveApi,
+  collapsed,
+}: {
+  hasLiveApi: boolean;
+  collapsed: boolean;
+}) {
   const { user, isLoaded } = useUser();
   const primaryEmail = user?.primaryEmailAddress?.emailAddress ?? '';
   const displayName =
@@ -1788,16 +1848,31 @@ function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
     (isLoaded ? 'Account' : 'Loading…');
 
   return (
-    <div className="flex items-center gap-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
-      <UserButton
-        appearance={{
-          elements: {
-            userButtonPopoverCard:
-              'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
-          },
-        }}
-      />
-      <div className="min-w-0 flex-1">
+    <div
+      className={cn(
+        'flex items-center overflow-hidden rounded-md border transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        collapsed
+          ? 'mx-auto size-9 justify-center gap-0 border-transparent bg-transparent p-0'
+          : 'gap-2.5 border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5'
+      )}
+    >
+      <div className="flex shrink-0 items-center justify-center">
+        <UserButton
+          appearance={{
+            elements: {
+              userButtonPopoverCard:
+                'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-2xl z-40',
+            },
+          }}
+        />
+      </div>
+      <div
+        aria-hidden={collapsed}
+        className={cn(
+          'min-w-0 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          collapsed ? 'max-w-0 opacity-0' : 'flex-1 max-w-[240px] opacity-100'
+        )}
+      >
         <div className="flex items-center justify-between gap-1.5">
           <span className="truncate text-xs font-medium text-[var(--text-primary)]">
             {displayName}
@@ -1828,11 +1903,16 @@ function SignedInAccountCard({ hasLiveApi }: { hasLiveApi: boolean }) {
   );
 }
 
+const LEFT_RAIL_MIN_PX = 220;
+const LEFT_RAIL_MAX_PX = 380;
+const LEFT_RAIL_COLLAPSED_PX = 60;
+
 function LeftRailImpl() {
   const {
     isLeftRailCollapsed,
     leftRailWidthPx,
     isMobileRailOpen,
+    reducedMotionOverride,
     setMobileRailOpen,
     setLeftRailWidthPx,
   } = useWorkspaceStore(
@@ -1840,32 +1920,73 @@ function LeftRailImpl() {
       isLeftRailCollapsed: s.isLeftRailCollapsed,
       leftRailWidthPx: s.leftRailWidthPx,
       isMobileRailOpen: s.isMobileRailOpen,
+      reducedMotionOverride: s.reducedMotionOverride,
       setMobileRailOpen: s.setMobileRailOpen,
       setLeftRailWidthPx: s.setLeftRailWidthPx,
     }))
   );
   const isCompactViewport = useMediaQuery('(max-width: 1023px)');
+  const prefersReducedMotion = useMediaQuery(
+    '(prefers-reduced-motion: reduce)'
+  );
   const [isResizing, setIsResizing] = useState(false);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  const clampedWidthPx = Math.min(
+    LEFT_RAIL_MAX_PX,
+    Math.max(LEFT_RAIL_MIN_PX, Math.round(leftRailWidthPx || 264))
+  );
+  const disableWidthTransition =
+    isResizing || reducedMotionOverride || prefersReducedMotion;
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
 
   const handleResizePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
+      resizeCleanupRef.current?.();
       setIsResizing(true);
       const startX = e.clientX;
-      const startWidth = leftRailWidthPx || 264;
+      const startWidth = clampedWidthPx;
+      const prevUserSelect = document.body.style.userSelect;
+      const prevCursor = document.body.style.cursor;
+
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'col-resize';
 
       const onMove = (ev: PointerEvent) => {
-        setLeftRailWidthPx(startWidth + (ev.clientX - startX));
+        const nextWidth = Math.min(
+          LEFT_RAIL_MAX_PX,
+          Math.max(LEFT_RAIL_MIN_PX, Math.round(startWidth + (ev.clientX - startX)))
+        );
+        setLeftRailWidthPx(nextWidth);
       };
-      const onUp = () => {
-        setIsResizing(false);
+
+      const cleanup = () => {
+        document.body.style.userSelect = prevUserSelect;
+        document.body.style.cursor = prevCursor;
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        resizeCleanupRef.current = null;
       };
+
+      const onUp = () => {
+        cleanup();
+        setIsResizing(false);
+      };
+
+      resizeCleanupRef.current = cleanup;
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     },
-    [leftRailWidthPx, setLeftRailWidthPx]
+    [clampedWidthPx, setLeftRailWidthPx]
   );
 
   return (
@@ -1873,16 +1994,19 @@ function LeftRailImpl() {
       {/* Desktop Collapsible & Resizable Rail */}
       <aside
         aria-label="Workspace navigation"
-        style={
-          isLeftRailCollapsed
-            ? undefined
-            : { width: `${leftRailWidthPx || 264}px` }
-        }
+        style={{
+          width: isLeftRailCollapsed
+            ? `${LEFT_RAIL_COLLAPSED_PX}px`
+            : `${clampedWidthPx}px`,
+        }}
         className={cn(
-          'relative hidden h-full shrink-0 border-r border-[var(--border-hairline)] lg:block',
+          'relative hidden h-full shrink-0 overflow-hidden border-r will-change-[width] lg:block',
           isResizing
+            ? 'border-[var(--accent-primary)]/60'
+            : 'border-[var(--border-hairline)]',
+          disableWidthTransition
             ? 'transition-none'
-            : 'transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            : 'transition-[width] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
           isLeftRailCollapsed && 'w-[60px]'
         )}
       >
@@ -1893,21 +2017,25 @@ function LeftRailImpl() {
             tabIndex={0}
             aria-orientation="vertical"
             aria-label="Resize sidebar"
-            aria-valuemin={220}
-            aria-valuemax={380}
-            aria-valuenow={leftRailWidthPx || 264}
+            aria-valuemin={LEFT_RAIL_MIN_PX}
+            aria-valuemax={LEFT_RAIL_MAX_PX}
+            aria-valuenow={clampedWidthPx}
             onPointerDown={handleResizePointerDown}
             onKeyDown={(e) => {
-              const cur = leftRailWidthPx || 264;
               if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                setLeftRailWidthPx(Math.min(380, cur + 16));
+                setLeftRailWidthPx(Math.min(LEFT_RAIL_MAX_PX, clampedWidthPx + 16));
               } else if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                setLeftRailWidthPx(Math.max(220, cur - 16));
+                setLeftRailWidthPx(Math.max(LEFT_RAIL_MIN_PX, clampedWidthPx - 16));
               }
             }}
-            className="absolute top-0 -right-1 bottom-0 z-20 w-2 cursor-col-resize transition-colors hover:bg-[var(--accent-primary)]/35 focus-visible:bg-[var(--accent-primary)]/45"
+            className={cn(
+              'absolute top-0 -right-1 bottom-0 z-20 w-2 cursor-col-resize transition-colors',
+              isResizing
+                ? 'bg-[var(--accent-primary)]/45'
+                : 'hover:bg-[var(--accent-primary)]/35 focus-visible:bg-[var(--accent-primary)]/45'
+            )}
           />
         )}
       </aside>

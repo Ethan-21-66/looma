@@ -21,7 +21,6 @@ export interface RateLimitResult {
 export type RateLimitBucket =
   | 'chat'
   | 'compare'
-  | 'studio'
   | 'upload'
   | 'keys/test'
   | 'enhance'
@@ -56,7 +55,6 @@ export const RATE_LIMIT_BUDGETS: Record<
 > = {
   chat: { maxRequestsPerWindow: 30, maxTokensPerWindow: 250_000, windowMs: 60_000 },
   compare: { maxRequestsPerWindow: 12, maxTokensPerWindow: 400_000, windowMs: 60_000 },
-  studio: { maxRequestsPerWindow: 10, maxTokensPerWindow: 100_000, windowMs: 60_000 },
   upload: { maxRequestsPerWindow: 20, maxTokensPerWindow: 100_000, windowMs: 60_000 },
   'keys/test': { maxRequestsPerWindow: 12, maxTokensPerWindow: 50_000, windowMs: 60_000 },
   enhance: { maxRequestsPerWindow: 25, maxTokensPerWindow: 100_000, windowMs: 60_000 },

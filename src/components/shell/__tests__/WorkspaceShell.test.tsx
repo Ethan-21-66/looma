@@ -1,13 +1,22 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
+import StudioRedirectPage from '@/app/(workspace)/studio/page';
+import { DEFAULT_MODEL_ID } from '@/lib/ai/registry';
+import {
+  migrateWorkspaceStoreState,
+  useWorkspaceStore,
+} from '@/stores/useWorkspaceStore';
+import type { ThreadMode } from '@/types/database';
 import { WorkspaceShell } from '../WorkspaceShell';
+
+const mockRedirect = vi.fn();
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useRouter: () => ({
     push: vi.fn(),
   }),
+  redirect: (...args: unknown[]) => mockRedirect(...args),
 }));
 
 vi.mock('next-themes', () => ({
@@ -59,6 +68,9 @@ describe('WorkspaceShell', () => {
       drafts: {},
       sessionTokens: 0,
       sessionCostUsd: 0,
+      streamingThreadId: null,
+      ambientMotion: true,
+      reducedMotionOverride: false,
     });
   });
 
@@ -278,5 +290,145 @@ describe('WorkspaceShell', () => {
     });
     expect(wsSwitcher).toHaveTextContent('General');
     expect(wsSwitcher.textContent?.trim()).toBe('General');
+  });
+
+  it('removes all Media Studio entry points, normalizes legacy studio mode/model, and redirects /studio to /workspace', () => {
+    render(
+      <WorkspaceShell>
+        <div>Stage</div>
+      </WorkspaceShell>
+    );
+
+    const modeNav = screen.getByRole('navigation', { name: /workspace mode/i });
+    expect(within(modeNav).getByRole('button', { name: /^chat$/i })).toBeInTheDocument();
+    expect(within(modeNav).getByRole('button', { name: /^compare$/i })).toBeInTheDocument();
+    expect(within(modeNav).queryByRole('button', { name: /studio/i })).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('link', { name: /media studio/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('studio-engine-pill')).not.toBeInTheDocument();
+
+    const mobileNav = screen.getByRole('navigation', { name: /mobile workspace bar/i });
+    expect(within(mobileNav).queryByRole('button', { name: /studio/i })).not.toBeInTheDocument();
+
+    // Runtime & persisted state guards normalize any incoming 'studio' mode to 'chat'
+    useWorkspaceStore.getState().setMode('studio' as unknown as ThreadMode);
+    expect(useWorkspaceStore.getState().mode).toBe('chat');
+
+    const migrated = migrateWorkspaceStoreState({
+      mode: 'studio',
+      activeModel: 'kling-v1.6',
+      studioItems: [{ taskId: 'legacy-1' }],
+      threads: [{ id: 't-old', mode: 'studio', activeModel: 'kling-v1.6' }],
+    });
+    expect(migrated.mode).toBe('chat');
+    expect(migrated.activeModel).toBe(DEFAULT_MODEL_ID);
+    expect(migrated.studioItems).toBeUndefined();
+    expect((migrated.threads as Array<{ mode: string; activeModel: string }>)[0]).toEqual({
+      id: 't-old',
+      mode: 'chat',
+      activeModel: DEFAULT_MODEL_ID,
+    });
+
+    // Direct /studio route redirects to /workspace
+    mockRedirect.mockClear();
+    StudioRedirectPage();
+    expect(mockRedirect).toHaveBeenCalledWith('/workspace');
+  });
+
+  it('toggles AmbientBackground data-streaming, visibility pause, pointer spotlight, and reducedMotionOverride', () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const cafSpy = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+
+    try {
+      render(
+        <WorkspaceShell>
+          <div>Stage</div>
+        </WorkspaceShell>
+      );
+
+      const mesh = screen.getByTestId('ambient-mesh');
+      expect(mesh).toHaveAttribute('data-streaming', 'false');
+      expect(mesh).toHaveAttribute('data-paused', 'false');
+      expect(mesh).toHaveAttribute('data-motion', 'active');
+      expect(screen.getByTestId('ambient-cursor-grid')).toBeInTheDocument();
+      expect(screen.getByTestId('ambient-scanner-sweep')).toBeInTheDocument();
+
+      // Streaming state toggles data-streaming="true"
+      act(() => {
+        useWorkspaceStore.setState({ streamingThreadId: 'thread-live-1' });
+      });
+      expect(mesh).toHaveAttribute('data-streaming', 'true');
+
+      act(() => {
+        useWorkspaceStore.setState({ streamingThreadId: null });
+      });
+      expect(mesh).toHaveAttribute('data-streaming', 'false');
+
+      // Pointer tracking updates CSS custom properties via rAF and resets on pointerleave
+      fireEvent(
+        window,
+        new MouseEvent('pointermove', { clientX: 320, clientY: 180 })
+      );
+      expect(rafCallbacks.length).toBe(1);
+      rafCallbacks.shift()?.(16);
+      expect(mesh.style.getPropertyValue('--mx')).toBe('320px');
+      expect(mesh.style.getPropertyValue('--my')).toBe('180px');
+      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('1');
+
+      fireEvent(document.documentElement, new Event('pointerleave'));
+      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('0');
+
+      // Tab hidden toggles data-paused directly on the DOM node
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => true,
+      });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(mesh).toHaveAttribute('data-paused', 'true');
+
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => false,
+      });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(mesh).toHaveAttribute('data-paused', 'false');
+
+      // reducedMotionOverride stops orb animations and hides scanner + cursor grid while keeping static grid
+      act(() => {
+        useWorkspaceStore.setState({ reducedMotionOverride: true });
+      });
+      expect(mesh).toHaveAttribute('data-motion', 'reduced');
+      expect(mesh.querySelectorAll('[class*="studio-sweep-"]').length).toBe(0);
+      expect(
+        screen.queryByTestId('ambient-cursor-grid')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('ambient-scanner-sweep')
+      ).not.toBeInTheDocument();
+      expect(mesh.querySelector('#studio-coord-grid')).toBeInTheDocument();
+
+      // Pointer moves are ignored while reducedMotionOverride is active
+      fireEvent(
+        window,
+        new MouseEvent('pointermove', { clientX: 500, clientY: 250 })
+      );
+      expect(rafCallbacks.length).toBe(0);
+      expect(mesh.style.getPropertyValue('--cursor-grid-opacity')).toBe('0');
+    } finally {
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => false,
+      });
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
   });
 });

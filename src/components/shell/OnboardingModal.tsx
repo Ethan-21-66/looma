@@ -27,9 +27,9 @@ const STEPS = [
     icon: Columns2,
   },
   {
-    title: 'Living Canvas, Studio & BYOK',
+    title: 'Living Canvas & BYOK Vault',
     description:
-      'Render versioned code, diagrams, and HTML widgets in Living Canvas, generate media in Kling Studio, and encrypt BYOK keys in Settings.',
+      'Render versioned code, diagrams, and HTML widgets in Living Canvas, and encrypt BYOK provider keys in Settings.',
     icon: Layers,
   },
 ];

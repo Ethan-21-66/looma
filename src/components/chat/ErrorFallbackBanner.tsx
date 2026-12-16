@@ -19,10 +19,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  classifyStreamError,
   formatFriendlyFallbackMessage,
   parseRawErrorMessage,
   stripJsonAndStackTraces,
+  toUserFriendlyError,
 } from '@/lib/ai/error-classify';
 import { getModelById } from '@/lib/ai/registry';
 import { cn } from '@/lib/utils';
@@ -75,7 +75,7 @@ export function ErrorFallbackBanner({
       ? fallbackInfo.reason
       : undefined);
 
-  const classified = errorMessage ? classifyStreamError(errorMessage) : null;
+  const classified = errorMessage ? toUserFriendlyError(errorMessage) : null;
   const errorRawDetails = rawErrorDetails || classified?.rawDetails || undefined;
 
   // Report raw provider errors / fallback failures to Sentry once per unique payload
@@ -108,10 +108,18 @@ export function ErrorFallbackBanner({
   if (!fallbackInfo && !errorMessage) return null;
 
   const displayRequestId = requestId ?? fallbackInfo?.requestId ?? null;
+  const technicalErrorDetails = [
+    displayRequestId ? `Reference ID: ${displayRequestId}` : null,
+    errorRawDetails ?? null,
+  ]
+    .filter(Boolean)
+    .join('\n');
   const ErrorIcon =
     classified?.kind === 'network'
       ? WifiOff
-      : classified?.kind === 'auth_invalid' || classified?.kind === 'quota_exceeded'
+      : classified?.kind === 'key_missing' ||
+          classified?.kind === 'auth_invalid' ||
+          classified?.kind === 'quota_exceeded'
         ? KeyRound
         : classified?.kind === 'content_filter'
           ? ShieldBan
@@ -128,8 +136,14 @@ export function ErrorFallbackBanner({
     fallbackInfo?.resolvedModelId ??
     'Fallback model';
 
+  const hasTechnicalFallbackReason = Boolean(
+    fallbackInfo?.reason &&
+      /\{|\\n|\n|upstream|5xx|\b(400|401|402|403|404|429|500|502|503|504)\b|\bBYOK\b|\bJWT\b|\bSSE\b|requestId/i.test(
+        fallbackInfo.reason
+      )
+  );
   const friendlyFallbackText = fallbackInfo
-    ? fallbackInfo.reason && !/\{|\\n|\n|upstream 5xx error \(/i.test(fallbackInfo.reason)
+    ? fallbackInfo.reason && !hasTechnicalFallbackReason
       ? stripJsonAndStackTraces(fallbackInfo.reason)
       : formatFriendlyFallbackMessage({
           failedModelName,
@@ -247,16 +261,11 @@ export function ErrorFallbackBanner({
                     )}
                 </div>
                 <p className="break-words text-[11px] opacity-90">
-                  {stripJsonAndStackTraces(classified.description)}
+                  {classified.description}
                 </p>
-                {displayRequestId && (
-                  <p className="font-mono text-[10px] tabular-nums opacity-75">
-                    requestId: {displayRequestId}
-                  </p>
-                )}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {errorRawDetails && (
+                {technicalErrorDetails && (
                   <button
                     type="button"
                     aria-expanded={showErrorDetails}
@@ -304,7 +313,7 @@ export function ErrorFallbackBanner({
               </div>
             </div>
 
-            {showErrorDetails && errorRawDetails && (
+            {showErrorDetails && technicalErrorDetails && (
               <div className="mt-2 rounded-lg border border-destructive/25 bg-[var(--bg-canvas)]/90 p-2">
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -312,7 +321,9 @@ export function ErrorFallbackBanner({
                   </span>
                   <button
                     type="button"
-                    onClick={() => void copyRawText('error', errorRawDetails)}
+                    onClick={() =>
+                      void copyRawText('error', technicalErrorDetails)
+                    }
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                   >
                     {copiedKey === 'error' ? (
@@ -324,7 +335,7 @@ export function ErrorFallbackBanner({
                   </button>
                 </div>
                 <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-[var(--text-secondary)]">
-                  {errorRawDetails}
+                  {technicalErrorDetails}
                 </pre>
               </div>
             )}

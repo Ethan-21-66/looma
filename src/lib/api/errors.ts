@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { resolveSentryDsn, scrubSensitiveString } from '@/lib/security/sentry-scrub';
 
 export type ApiErrorCode =
@@ -19,6 +20,7 @@ export type ApiErrorCode =
 export interface ApiErrorPayload {
   code: ApiErrorCode;
   message: string;
+  technicalDetails?: string;
   retryable: boolean;
   provider?: string;
   status: number;
@@ -100,6 +102,44 @@ export function withRequestIdHeader<T extends Response>(
   return res;
 }
 
+const RAW_TECHNICAL_RE =
+  /[{}]|requestId|\bBYOK\b|\bJWT\b|\bSSE\b|\b(400|401|402|403|404|429|500|502|503|504)\b|UPSTREAM_5XX|code["']?:\s*\d+|\bat\s+\S+\s*\(/i;
+
+function toCleanApiMessage(
+  err: unknown,
+  code: ApiErrorCode,
+  provider?: string
+): { message: string; technicalDetails?: string } {
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : 'Unexpected error';
+  const scrubbedRaw = scrubSensitiveString(rawMsg).trim();
+  const friendly = toUserFriendlyError(
+    { code, message: scrubbedRaw },
+    provider ? { providerName: provider } : undefined
+  );
+  const friendlySentence = `${friendly.title}. ${friendly.description}`;
+
+  // If caller explicitly constructed a clean plain-English LoomaApiError (e.g., validation field message), preserve it
+  if (
+    err instanceof LoomaApiError &&
+    scrubbedRaw.length > 0 &&
+    !RAW_TECHNICAL_RE.test(scrubbedRaw)
+  ) {
+    return { message: scrubbedRaw };
+  }
+
+  return {
+    message: friendlySentence,
+    ...(scrubbedRaw && scrubbedRaw !== friendlySentence
+      ? { technicalDetails: scrubbedRaw }
+      : {}),
+  };
+}
+
 export function normalizeProviderError(
   err: unknown,
   options: {
@@ -112,11 +152,16 @@ export function normalizeProviderError(
   const provider = options.provider;
 
   if (err instanceof LoomaApiError) {
+    const resolvedProvider = err.provider ?? provider;
+    const cleaned = toCleanApiMessage(err, err.code, resolvedProvider);
     return {
       code: err.code,
-      message: scrubSensitiveString(err.message),
+      message: cleaned.message,
+      ...(cleaned.technicalDetails
+        ? { technicalDetails: cleaned.technicalDetails }
+        : {}),
       retryable: err.retryable,
-      ...(err.provider || provider ? { provider: err.provider ?? provider } : {}),
+      ...(resolvedProvider ? { provider: resolvedProvider } : {}),
       status: err.status,
       requestId: err.requestId ?? requestId,
     };
@@ -139,135 +184,90 @@ export function normalizeProviderError(
       ? (err as { status: number }).status
       : undefined;
 
+  let code: ApiErrorCode;
+  let status: number;
+
   if (
     err instanceof Error &&
     (err.name === 'MissingApiKeyError' ||
       err.name === 'MissingKlingKeyError' ||
       /no .*api key configured|missing[_ -]?api[_ -]?key/i.test(lower))
   ) {
-    return {
-      code: 'KEY_MISSING',
-      message: safeMsg || 'No API key configured for this provider.',
-      retryable: false,
-      ...(provider ? { provider } : {}),
-      status: 400,
-      requestId,
-    };
-  }
-
-  if (
+    code = 'KEY_MISSING';
+    status = 400;
+  } else if (
+    statusProp === 402 ||
+    /\b1102\b|account balance not enough|insufficient[_ ]balance|insufficient_quota|quota[_ ]exceeded|billing|credit balance|out of credits|exceeded your current quota/i.test(
+      lower
+    )
+  ) {
+    code = 'QUOTA_EXCEEDED';
+    status = 429;
+  } else if (
+    statusProp === 429 ||
+    /\b429\b|rate[_ -]?limit|too many requests|resource_exhausted/i.test(lower)
+  ) {
+    code = 'RATE_LIMITED';
+    status = 429;
+  } else if (
     statusProp === 401 ||
     statusProp === 403 ||
     /\b(401|403)\b|invalid[_ -]?api[_ -]?key|incorrect api key|authentication_error|permission_denied|unauthorized/i.test(
       lower
     )
   ) {
-    return {
-      code: 'KEY_INVALID',
-      message: safeMsg || 'Provider rejected API key.',
-      retryable: false,
-      ...(provider ? { provider } : {}),
-      status: 401,
-      requestId,
-    };
-  }
-
-  if (
-    statusProp === 402 ||
-    /insufficient_quota|quota[_ ]exceeded|billing|credit balance|out of credits|exceeded your current quota/i.test(
+    code = 'KEY_INVALID';
+    status = 401;
+  } else if (
+    statusProp === 404 ||
+    /\b404\b|\bnot_found\b|\b1203\b|discontinued|deprecated|model.*not found|does not exist/i.test(
       lower
     )
   ) {
-    return {
-      code: 'QUOTA_EXCEEDED',
-      message: safeMsg || 'Provider quota or billing limit exceeded.',
-      retryable: false,
-      ...(provider ? { provider } : {}),
-      status: 429,
-      requestId,
-    };
-  }
-
-  if (
-    statusProp === 429 ||
-    /\b429\b|rate[_ -]?limit|too many requests|resource_exhausted/i.test(lower)
-  ) {
-    return {
-      code: 'RATE_LIMITED',
-      message: safeMsg || 'Provider rate limit exceeded. Please retry shortly.',
-      retryable: true,
-      ...(provider ? { provider } : {}),
-      status: 429,
-      requestId,
-    };
-  }
-
-  if (
+    code = 'NOT_FOUND';
+    status = 404;
+  } else if (
     /context[_ -]?length|context[_ -]?too[_ -]?long|maximum context|max_tokens|prompt is too long|token limit/i.test(
       lower
     )
   ) {
-    return {
-      code: 'CONTEXT_TOO_LONG',
-      message: safeMsg || 'Prompt exceeds model context window.',
-      retryable: false,
-      ...(provider ? { provider } : {}),
-      status: 400,
-      requestId,
-    };
-  }
-
-  if (
+    code = 'CONTEXT_TOO_LONG';
+    status = 400;
+  } else if (
     /content[_ -]?filter|safety|blocked by|policy violation|recitation|prohibited_content/i.test(
       lower
     )
   ) {
-    return {
-      code: 'CONTENT_FILTERED',
-      message: safeMsg || 'Request or output was blocked by provider safety filters.',
-      retryable: false,
-      ...(provider ? { provider } : {}),
-      status: 400,
-      requestId,
-    };
-  }
-
-  if (
+    code = 'CONTENT_FILTERED';
+    status = 400;
+  } else if (
     (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) ||
     /timeout|timed out|etimedout|aborted/i.test(lower)
   ) {
-    return {
-      code: 'TIMEOUT',
-      message: safeMsg || 'Upstream request timed out.',
-      retryable: true,
-      ...(provider ? { provider } : {}),
-      status: 504,
-      requestId,
-    };
-  }
-
-  if (
+    code = 'TIMEOUT';
+    status = 504;
+  } else if (
     (typeof statusProp === 'number' && statusProp >= 500) ||
     /\b50[0234]\b|upstream|bad gateway|service unavailable|econnreset|econnrefused/i.test(
       lower
     )
   ) {
-    return {
-      code: 'UPSTREAM_5XX',
-      message: safeMsg || 'Upstream provider temporarily unavailable.',
-      retryable: true,
-      ...(provider ? { provider } : {}),
-      status: 502,
-      requestId,
-    };
+    code = 'UPSTREAM_5XX';
+    status = 502;
+  } else {
+    code = options.fallbackCode ?? 'UPSTREAM_5XX';
+    status = defaultStatusForCode(code);
   }
 
-  const code = options.fallbackCode ?? 'UPSTREAM_5XX';
-  const status = defaultStatusForCode(code);
+  const cleaned = toCleanApiMessage(safeMsg, code, provider);
   return {
     code,
-    message: safeMsg || 'Unexpected request failure.',
-    retryable: code === 'UPSTREAM_5XX' || code === 'TIMEOUT' || code === 'RATE_LIMITED',
+    message: cleaned.message,
+    ...(cleaned.technicalDetails
+      ? { technicalDetails: cleaned.technicalDetails }
+      : {}),
+    retryable:
+      code === 'UPSTREAM_5XX' || code === 'TIMEOUT' || code === 'RATE_LIMITED',
     ...(provider ? { provider } : {}),
     status,
     requestId,
@@ -279,7 +279,7 @@ export function jsonErrorResponse(
   extraHeaders?: Record<string, string>
 ): NextResponse {
   if (payload.status >= 500 && resolveSentryDsn()) {
-    Sentry.captureMessage(payload.message, {
+    Sentry.captureMessage(payload.technicalDetails ?? payload.message, {
       level: 'error',
       tags: {
         code: payload.code,

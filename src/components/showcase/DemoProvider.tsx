@@ -25,7 +25,7 @@ import type { StreamBlock } from '@/lib/showcase/stream-tokens';
 export const SCENE_DURATION_MS = 6800;
 
 export interface DemoSceneDefinition {
-  id: 'route' | 'compare' | 'canvas' | 'studio';
+  id: 'route' | 'compare' | 'canvas';
   tabLabel: string;
   sidebarLabel: string;
   shortLabel: string;
@@ -236,22 +236,6 @@ export const DEMO_SCENES: readonly DemoSceneDefinition[] = [
 </section>`,
     srSummary:
       'Scene 03 complete: Living Canvas rendered a weekly Q2 Launch HTML status card inside a sealed CSP sandbox with v2 and v3 snapshots.',
-  },
-  {
-    id: 'studio',
-    tabLabel: 'Media Studio and BYOK Telemetry',
-    sidebarLabel: 'Studio & BYOK',
-    shortLabel: 'Studio & BYOK',
-    policyLabel: 'Kling Studio · kling-v1.6 · BYOK Vault',
-    mode: 'studio',
-    defaultPrompt:
-      'Storyboard a sunlit Kyoto timber pavilion at dusk with slow tracking motion and warm architectural shadows.',
-    illustrativeModels: ['kling-v1.6'],
-    simLatencyMs: 31,
-    simTokens: 72,
-    streamBlocks: [],
-    srSummary:
-      'Scene 04 complete: Media Studio queued two architectural storyboard frames alongside the server-side AES-256-GCM BYOK key vault and daily USD spend cap.',
   },
 ] as const;
 

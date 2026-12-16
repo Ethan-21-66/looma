@@ -10,7 +10,6 @@ import {
   Eye,
   EyeOff,
   GitBranch,
-  KeyRound,
   Loader2,
   Lock,
   MousePointer2,
@@ -23,14 +22,12 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
-  Video,
 } from 'lucide-react';
 import { LoomaMark } from '@/components/shell/LoomaMark';
 import {
   IndexLabelDecode,
   LoomDivider,
 } from '@/components/showcase/ShowcaseSystemPrimitives';
-import { StudioStoryboardThumb } from '@/components/showcase/StudioStoryboardThumb';
 import { TokenizedStreamView } from '@/components/showcase/TokenizedStreamView';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -291,7 +288,7 @@ function StaticScene01Poster() {
       {/* Progress Rail */}
       <div
         aria-hidden="true"
-        className="grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
+        className="grid grid-cols-3 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
       >
         {DEMO_SCENES.map((scene, idx) => (
           <div
@@ -1129,11 +1126,11 @@ function StageViewportContent({
         </div>
       </div>
 
-      {/* Segmented 4-Scene Progress Rail (single unified progress system paired with sliding tab underline) */}
+      {/* Segmented 3-Scene Progress Rail (single unified progress system paired with sliding tab underline) */}
       <div
         aria-hidden="true"
         data-scroll-synced={scrollSynced ? 'true' : 'false'}
-        className="grid grid-cols-4 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
+        className="grid grid-cols-3 gap-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 sm:px-4"
       >
         {scenes.map((scene, idx) => {
           const fillPct =
@@ -1237,9 +1234,6 @@ function StageViewportContent({
               )}
               {activeScene.id === 'canvas' && (
                 <PanelRight className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
-              )}
-              {activeScene.id === 'studio' && (
-                <Video className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
               )}
               <span className="truncate font-semibold text-[var(--text-primary)]">
                 {subheaderTitle}
@@ -1669,107 +1663,6 @@ function StageViewportContent({
                       </div>
                     </div>
                   )}
-
-                  {activeScene.id === 'studio' && (
-                    <div className="grid gap-2.5 md:grid-cols-2">
-                      <div className="min-w-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
-                        <div className="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            Kling Queue · kling-v1.6
-                          </span>
-                          <span className="text-[var(--text-muted)]">
-                            Storyboard
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                          {[
-                            {
-                              label: 'Frame 01 · T2I',
-                              variant: 0 as const,
-                              readyAt: 0.25,
-                            },
-                            {
-                              label: 'Frame 02 · I2V',
-                              variant: 1 as const,
-                              readyAt: 0.65,
-                            },
-                          ].map((item) => {
-                            const ready = streamRatio >= item.readyAt;
-                            return (
-                              <div
-                                key={item.label}
-                                className="min-w-0 space-y-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2"
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="truncate text-[var(--text-primary)]">
-                                    {item.label}
-                                  </span>
-                                  <span
-                                    className={
-                                      ready
-                                        ? 'shrink-0 text-[var(--status-live)]'
-                                        : 'shrink-0 text-[var(--text-muted)]'
-                                    }
-                                  >
-                                    {ready ? 'Ready' : 'Queued'}
-                                  </span>
-                                </div>
-                                <StudioStoryboardThumb
-                                  variant={item.variant}
-                                  className="aspect-[2/1] w-full"
-                                  showTimecode={false}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex min-w-0 flex-col justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-hairline)] pb-1.5 font-mono text-xs">
-                          <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                            <KeyRound className="size-3.5 text-[var(--accent-primary)]" />
-                            BYOK Vault
-                          </span>
-                          <span className="flex items-center gap-1 text-[var(--status-live)]">
-                            <ShieldCheck className="size-3.5" />
-                            AES-256-GCM
-                          </span>
-                        </div>
-
-                        <div className="space-y-2 font-mono text-xs">
-                          <div className="flex items-center justify-between gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
-                            <span className="tabular-nums text-[var(--text-primary)]">
-                              gsk_••••••••4a9f
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-xs font-semibold text-[var(--status-live)]">
-                              <Check className="size-3" />
-                              Tested
-                            </span>
-                          </div>
-
-                          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="text-[var(--text-secondary)]">
-                                Daily USD Cap
-                              </span>
-                              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
-                                $1.42 / $10.00
-                              </span>
-                            </div>
-                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                              <div
-                                className="h-full origin-left bg-[var(--accent-fill-strong)] transition-transform duration-150"
-                                style={{
-                                  transform: `scaleX(${Math.max(0.14, 0.142 * streamRatio)})`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </>
               )}
             </div>
@@ -2034,9 +1927,8 @@ export function LiveConsolePreview() {
               data-readable="true"
               className="max-w-[52ch] text-balance text-sm leading-[1.52] text-[var(--text-secondary)] lg:text-right"
             >
-              Try routing, blind compare, Living Canvas, and Media Studio right
-              here. Click inside to test your own prompt before opening the live
-              workspace.
+              Try routing, blind compare, and Living Canvas right here. Click
+              inside to test your own prompt before opening the live workspace.
             </p>
           </div>
 

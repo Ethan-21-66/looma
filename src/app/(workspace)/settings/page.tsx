@@ -32,7 +32,7 @@ type SettingsTabId =
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; keywords: string }> = [
   { id: 'general', label: 'General', keywords: 'health database presets prompt slash tour demo' },
   { id: 'models', label: 'Models', keywords: 'default orchestrator custom ollama openrouter live' },
-  { id: 'keys', label: 'Keys', keywords: 'api byok aes-256-gcm gemini openai anthropic kling tavily test' },
+  { id: 'keys', label: 'Keys', keywords: 'api byok aes-256-gcm gemini openai anthropic tavily test' },
   { id: 'usage', label: 'Usage', keywords: 'cost tokens daily monthly spend budget alert csv' },
   { id: 'appearance', label: 'Appearance', keywords: 'dark light theme ambient motion reduced tour' },
   {

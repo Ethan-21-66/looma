@@ -111,9 +111,8 @@ export function GeneralTab({ hasSavedKeys }: GeneralTabProps) {
                 Demo Preview Mode (Optional · Zero API Keys Configured)
               </div>
               <p className="text-[var(--text-secondary)]">
-                Explore streaming chat, Compare Arena, Living Canvas, and Kling
-                Studio with clearly labeled local sample responses until you add
-                a BYOK key.
+                Explore streaming chat, Compare Arena, and Living Canvas with
+                clearly labeled local sample responses until you add a BYOK key.
               </p>
             </div>
             <button

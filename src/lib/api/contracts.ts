@@ -171,7 +171,6 @@ export const ApiKeyProviderSchema = z.enum([
   'groq',
   'mistral',
   'cohere',
-  'kling',
   'tavily',
 ]);
 
@@ -190,7 +189,6 @@ export const TestProviderSchema = z.object({
     'mistral',
     'cohere',
     'tavily',
-    'kling',
     'custom',
   ]),
   rawApiKey: z.string().max(500).optional(),
@@ -218,7 +216,7 @@ export const UpdateThreadSchema = z.object({
   isPinned: z.boolean().optional(),
   workspaceId: z.string().max(128).nullable().optional(),
   activeModel: z.string().max(160).optional(),
-  mode: z.enum(['chat', 'compare', 'studio']).optional(),
+  mode: z.enum(['chat', 'compare']).optional(),
   restore: z.boolean().optional(),
   systemPrompt: z.string().max(16000).nullable().optional(),
   pinnedContext: z.array(PinnedContextSchema).max(25).optional(),
@@ -310,53 +308,6 @@ export const SearchRequestSchema = z.object({
   demoPreviewMode: z.boolean().default(false),
 });
 
-export const StudioJobCreateSchema = z.object({
-  prompt: z.string().trim().min(1).max(2000),
-  mediaType: z.enum(['image', 'video']).default('image'),
-  mode: z.enum(['t2i', 'i2v', 'i2i']).optional(),
-  aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:3', '21:9']).default('16:9'),
-  sourceImageUrl: z
-    .string()
-    .max(200_000)
-    .refine(
-      (val) =>
-        val === '' ||
-        val.startsWith('https://') ||
-        val.startsWith('http://') ||
-        val.startsWith('data:image/'),
-      'Reference image must be an HTTP(S) URL or data:image URI'
-    )
-    .optional(),
-  modelVersion: z
-    .enum([
-      'kling-v3',
-      'kling-v2-1',
-      'kling-v2-master',
-      'kling-v1.5',
-      'kling-v1.6',
-    ])
-    .optional(),
-  count: z.number().int().min(1).max(4).optional(),
-  negativePrompt: z.string().max(1000).optional(),
-  seed: z.number().int().min(0).max(2147483647).optional(),
-  stylePreset: z
-    .enum(['none', 'cinematic', 'photoreal', 'editorial', 'anime', '3d_render'])
-    .optional(),
-  duration: z.enum(['5', '10']).optional(),
-  resolution: z.enum(['720p', '1080p', '4k']).optional(),
-  cameraMotion: z
-    .enum(['static', 'pan_left', 'pan_right', 'tilt_up', 'zoom_in', 'orbit'])
-    .optional(),
-  idempotencyKey: z.string().min(1).max(128).optional(),
-  demoPreviewMode: z.boolean().default(false),
-});
-
-export const PatchStudioJobSchema = z.object({
-  action: z.enum(['retry', 'cancel', 'favorite']),
-  isFavorite: z.boolean().optional(),
-  demoPreviewMode: z.boolean().default(false),
-});
-
 export const SaveArenaEvalSchema = z.object({
   threadId: z.string().max(128).nullable().optional(),
   compareGroupId: z.string().min(1).max(128),
@@ -432,7 +383,6 @@ export const HealthResponseSchema = z.object({
     groq: z.boolean(),
     mistral: z.boolean(),
     cohere: z.boolean(),
-    kling: z.boolean(),
     tavily: z.boolean(),
     sentry: z.boolean(),
   }),

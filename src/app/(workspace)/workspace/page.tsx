@@ -145,7 +145,7 @@ export default function WorkspaceHomePage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-8 sm:py-6">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center py-4 text-center sm:py-6">
           {mode === 'compare' ? (
             <>
@@ -220,8 +220,11 @@ export default function WorkspaceHomePage() {
         </div>
       </div>
 
-      {/* Floating Dock Composer */}
-      <div className="relative z-20 shrink-0 px-4 pb-4 pt-2 sm:px-8 sm:pb-6">
+      {/* Pinned Composer Dock */}
+      <div
+        data-testid="composer-dock"
+        className="relative z-20 shrink-0 border-t border-[var(--border-hairline)]/60 bg-[var(--bg-canvas)]/90 px-4 pb-4 pt-2 backdrop-blur-md sm:px-6 sm:pb-5"
+      >
         <UnifiedComposer threadKey="new" />
       </div>
     </div>

@@ -40,7 +40,7 @@ describe('ModelPickerPopover', () => {
   it('renders wide 480px catalog with Fast badges and relative price tiers', () => {
     render(
       <TooltipProvider>
-        <ModelPickerPopover onSwitchToStudio={vi.fn()} />
+        <ModelPickerPopover />
       </TooltipProvider>
     );
 
@@ -56,7 +56,7 @@ describe('ModelPickerPopover', () => {
     useWorkspaceStore.setState({ mode: 'compare' });
     render(
       <TooltipProvider>
-        <ModelPickerPopover onSwitchToStudio={vi.fn()} />
+        <ModelPickerPopover />
       </TooltipProvider>
     );
 
@@ -80,7 +80,7 @@ describe('ModelPickerPopover', () => {
     });
     render(
       <TooltipProvider>
-        <ModelPickerPopover onSwitchToStudio={vi.fn()} />
+        <ModelPickerPopover />
       </TooltipProvider>
     );
 

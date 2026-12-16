@@ -5,7 +5,6 @@ export type ShowcaseSectionId =
   | 'route'
   | 'compare'
   | 'canvas'
-  | 'studio'
   | 'control'
   | 'live-console-preview';
 
@@ -53,14 +52,6 @@ export const SHOWCASE_SECTIONS: readonly ShowcaseSectionMeta[] = [
   },
   {
     index: '05',
-    id: 'studio',
-    headingId: 'section-studio-heading',
-    name: 'STUDIO',
-    state: 'FILMSTRIP',
-    navLabel: 'Studio',
-  },
-  {
-    index: '06',
     id: 'control',
     headingId: 'section-control-heading',
     name: 'CONTROL',
@@ -68,7 +59,7 @@ export const SHOWCASE_SECTIONS: readonly ShowcaseSectionMeta[] = [
     navLabel: 'Control',
   },
   {
-    index: '07',
+    index: '06',
     id: 'live-console-preview',
     headingId: 'section-console-preview-heading',
     name: 'PREVIEW',

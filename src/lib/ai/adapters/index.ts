@@ -29,7 +29,7 @@ export {
   openrouterAdapter,
 };
 
-const ADAPTERS: Record<Exclude<AIProvider, 'kling'>, ProviderAdapter> = {
+const ADAPTERS: Record<AIProvider, ProviderAdapter> = {
   gemini: geminiAdapter,
   openai: openaiAdapter,
   anthropic: anthropicAdapter,
@@ -41,8 +41,5 @@ const ADAPTERS: Record<Exclude<AIProvider, 'kling'>, ProviderAdapter> = {
 };
 
 export function getProviderAdapter(provider: AIProvider): ProviderAdapter {
-  if (provider === 'kling') {
-    throw new Error('Kling Media Studio uses startKlingGeneration/validateKlingCredentials directly.');
-  }
   return ADAPTERS[provider];
 }

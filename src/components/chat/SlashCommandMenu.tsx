@@ -15,7 +15,6 @@ export const SLASH_COMMANDS: SlashCommandOption[] = [
   { cmd: '/translate', hint: 'Translate text accurately into a target language' },
   { cmd: '/explain', hint: 'Break down code or concepts step-by-step' },
   { cmd: '/search', hint: 'Ground answer with live Tavily web citations' },
-  { cmd: '/image', hint: 'Generate visual media in Kling Studio' },
 ];
 
 function fuzzyMatch(query: string, target: string): boolean {

@@ -76,7 +76,6 @@ const PROVIDER_GROUP_ORDER: Array<{
   { key: 'anthropic', label: 'Anthropic' },
   { key: 'openai', label: 'OpenAI' },
   { key: 'custom', label: 'Local & Custom' },
-  { key: 'kling', label: 'Media Studio' },
 ];
 
 function formatCompactContext(contextWindow: number): string {
@@ -155,10 +154,8 @@ function ProviderStatusBadge({
 }
 
 function ModelPickerPopoverImpl({
-  onSwitchToStudio,
   compact = false,
 }: {
-  onSwitchToStudio: () => void;
   compact?: boolean;
 }) {
   const [modelSearch, setModelSearch] = useState('');
@@ -231,13 +228,7 @@ function ModelPickerPopoverImpl({
     () => getModelsByMode('chat', customModels, liveFetchedModels),
     [customModels, liveFetchedModels]
   );
-  const allSelectableModels = useMemo(
-    () => [
-      ...allChatModels,
-      ...getModelsByMode('studio', customModels, liveFetchedModels),
-    ],
-    [allChatModels, customModels, liveFetchedModels]
-  );
+  const allSelectableModels = allChatModels;
   const compareEligibleModels = useMemo(
     () => allChatModels.filter((m) => !m.isAutoRoute),
     [allChatModels]
@@ -385,12 +376,6 @@ function ModelPickerPopoverImpl({
           onClick={() => {
             if (!isSelectable) return;
             void switchModelWithHandoff(model.id);
-            if (
-              model.modes.includes('studio') &&
-              !model.modes.includes('chat')
-            ) {
-              onSwitchToStudio();
-            }
             setModelPopoverOpen(false);
           }}
           className={cn(
@@ -846,7 +831,7 @@ function ModelPickerPopoverImpl({
                     <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                       {group.label}
                     </span>
-                    {group.key !== 'auto' && group.key !== 'kling' && (
+                    {group.key !== 'auto' && (
                       <ProviderStatusBadge status={getProviderStatus(group.key)} />
                     )}
                   </div>

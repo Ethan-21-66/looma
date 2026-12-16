@@ -36,11 +36,6 @@ import {
   POST as keysPost,
 } from '@/app/api/keys/route';
 import {
-  DELETE as mediaDelete,
-  GET as mediaGet,
-  POST as mediaPost,
-} from '@/app/api/media/route';
-import {
   DELETE as messagesDelete,
   GET as messagesGet,
   PATCH as messagesPatch,
@@ -65,17 +60,6 @@ import {
 import { POST as providerTestPost } from '@/app/api/providers/test/route';
 import { GET as routingLogsGet } from '@/app/api/routing-logs/route';
 import { POST as searchPost } from '@/app/api/search/route';
-import {
-  DELETE as studioJobDelete,
-  GET as studioJobGet,
-  PATCH as studioJobPatch,
-} from '@/app/api/studio/jobs/[id]/route';
-import {
-  GET as studioJobsGet,
-  POST as studioJobsPost,
-} from '@/app/api/studio/jobs/route';
-import { POST as studioReaperPost } from '@/app/api/studio/reaper/route';
-import { POST as klingWebhookPost } from '@/app/api/studio/webhooks/kling/route';
 import {
   DELETE as threadsDelete,
   GET as threadsGet,
@@ -133,8 +117,6 @@ describe('Phase 6 Security Audit Matrix', () => {
   it('enforces 401 AUTH_REQUIRED + x-request-id + unified error envelope across every protected route', async () => {
     mockAuth.mockResolvedValue({ userId: null });
 
-    const jobParams = { params: Promise.resolve({ id: 'job-nonexistent-1' }) };
-
     const checks: Array<{ label: string; run: () => Promise<Response> }> = [
       { label: 'GET /api/artifacts', run: () => artifactsGet(makeReq('GET', '/api/artifacts')) },
       { label: 'POST /api/artifacts', run: () => artifactsPost(makeReq('POST', '/api/artifacts', {})) },
@@ -149,9 +131,6 @@ describe('Phase 6 Security Audit Matrix', () => {
       { label: 'GET /api/keys', run: () => keysGet(makeReq('GET', '/api/keys')) },
       { label: 'POST /api/keys', run: () => keysPost(makeReq('POST', '/api/keys', {})) },
       { label: 'DELETE /api/keys', run: () => keysDelete(makeReq('DELETE', '/api/keys?provider=openai')) },
-      { label: 'GET /api/media', run: () => mediaGet(makeReq('GET', '/api/media')) },
-      { label: 'POST /api/media', run: () => mediaPost(makeReq('POST', '/api/media', {})) },
-      { label: 'DELETE /api/media', run: () => mediaDelete(makeReq('DELETE', '/api/media?id=m1')) },
       { label: 'GET /api/messages', run: () => messagesGet(makeReq('GET', '/api/messages?threadId=t1')) },
       { label: 'PATCH /api/messages', run: () => messagesPatch(makeReq('PATCH', '/api/messages', {})) },
       { label: 'DELETE /api/messages', run: () => messagesDelete(makeReq('DELETE', '/api/messages?id=msg1')) },
@@ -169,12 +148,6 @@ describe('Phase 6 Security Audit Matrix', () => {
       { label: 'POST /api/providers/test', run: () => providerTestPost(makeReq('POST', '/api/providers/test', {})) },
       { label: 'GET /api/routing-logs', run: () => routingLogsGet(makeReq('GET', '/api/routing-logs')) },
       { label: 'POST /api/search', run: () => searchPost(makeReq('POST', '/api/search', {})) },
-      { label: 'GET /api/studio/jobs', run: () => studioJobsGet(makeReq('GET', '/api/studio/jobs')) },
-      { label: 'POST /api/studio/jobs', run: () => studioJobsPost(makeReq('POST', '/api/studio/jobs', {})) },
-      { label: 'GET /api/studio/jobs/[id]', run: () => studioJobGet(makeReq('GET', '/api/studio/jobs/job-1'), jobParams) },
-      { label: 'PATCH /api/studio/jobs/[id]', run: () => studioJobPatch(makeReq('PATCH', '/api/studio/jobs/job-1', {}), jobParams) },
-      { label: 'DELETE /api/studio/jobs/[id]', run: () => studioJobDelete(makeReq('DELETE', '/api/studio/jobs/job-1'), jobParams) },
-      { label: 'POST /api/studio/reaper', run: () => studioReaperPost(makeReq('POST', '/api/studio/reaper')) },
       { label: 'GET /api/threads', run: () => threadsGet(makeReq('GET', '/api/threads')) },
       { label: 'POST /api/threads', run: () => threadsPost(makeReq('POST', '/api/threads', {})) },
       { label: 'PATCH /api/threads', run: () => threadsPatch(makeReq('PATCH', '/api/threads', {})) },
@@ -226,13 +199,6 @@ describe('Phase 6 Security Audit Matrix', () => {
           body: JSON.stringify({ full_name: 'Hacked' }),
         })
       ),
-      studioJobsPost(
-        new Request('http://localhost:3000/api/studio/jobs', {
-          method: 'POST',
-          headers: crossOriginHeaders,
-          body: JSON.stringify({ jobType: 'text-to-image', prompt: 'test' }),
-        })
-      ),
     ];
 
     const responses = await Promise.all(mutated);
@@ -245,7 +211,7 @@ describe('Phase 6 Security Audit Matrix', () => {
     }
   });
 
-  it('rejects forged or missing Svix headers on /api/webhooks/clerk and invalid HMAC on /api/studio/webhooks/kling', async () => {
+  it('rejects forged or missing Svix headers on /api/webhooks/clerk', async () => {
     vi.stubEnv('CLERK_WEBHOOK_SIGNING_SECRET', 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw');
 
     const forgedClerkReq = new NextRequest('http://localhost:3000/api/webhooks/clerk', {
@@ -262,22 +228,6 @@ describe('Phase 6 Security Audit Matrix', () => {
     const clerkRes = await clerkWebhookPost(forgedClerkReq);
     expect(clerkRes.status).toBe(400);
     expect(clerkRes.headers.get('x-request-id')).toBeTruthy();
-
-    vi.stubEnv('KLING_WEBHOOK_SECRET', 'kling_test_secret_123');
-    const forgedKlingReq = new Request('http://localhost:3000/api/studio/webhooks/kling', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-kling-signature': 'deadbeef0000',
-      },
-      body: JSON.stringify({ task_id: 'task_forged', task_status: 'succeed' }),
-    });
-
-    const klingRes = await klingWebhookPost(forgedKlingReq);
-    expect(klingRes.status).toBe(401);
-    expect(klingRes.headers.get('x-request-id')).toBeTruthy();
-    const klingBody = (await klingRes.json()) as { code: string };
-    expect(klingBody.code).toBe('AUTH_REQUIRED');
   });
 
   it('blocks loopback, RFC1918, cloud metadata IPs, and DNS rebinding in SSRF strict URL guard', async () => {
@@ -349,7 +299,7 @@ describe('Phase 6 Security Audit Matrix', () => {
   it('distinguishes Looma session AUTH_REQUIRED from provider invalid API key errors', () => {
     expect(classifyStreamError('Unauthorized').kind).toBe('auth_required');
     expect(classifyStreamError('AUTH_REQUIRED: Sign in to Looma').title).toBe(
-      'Sign in required'
+      'Please sign in to continue'
     );
     expect(classifyStreamError('401 Invalid API key').kind).toBe('auth_invalid');
   });

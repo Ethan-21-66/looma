@@ -26,6 +26,7 @@ import {
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { cn } from '@/lib/utils';
 import type { ChatSSEEvent } from '@/types/ai';
 import { Badge } from '@/components/ui/badge';
@@ -215,9 +216,10 @@ const MERMAID_DEMO_TEMPLATE = `flowchart LR
   User["User Prompt"] --> Router["Looma Smart Router"]
   Router -->|Simple / Fast| Flash["Gemini 3.5 Flash"]
   Router -->|Deep Reasoning| Hydrogen["Gemini 4 Hydrogen"]
-  Router -->|Visual / Video| Kling["Kling Media Studio"]
+  Router -->|Multi-Model Eval| Arena["Split Compare Arena"]
   Flash --> Canvas["Living Canvas Sandbox"]
   Hydrogen --> Canvas
+  Arena --> Canvas
   Canvas --> Export["Export · Share · Versioning"]`;
 
 const MARKDOWN_DEMO_TEMPLATE = `# Looma Architecture Brief
@@ -235,7 +237,7 @@ const MARKDOWN_DEMO_TEMPLATE = `# Looma Architecture Brief
 | --- | --- | --- |
 | **Chat Stream** | \`< 250ms TTFT\` | Server SSE + RLS |
 | **Living Canvas** | \`Instant\` | \`sandbox="allow-scripts"\` |
-| **Kling Studio** | \`Async Queue\` | BYOK Encrypted Vault |`;
+| **Split Compare** | \`Parallel SSE\` | BYOK Encrypted Vault |`;
 
 type CanvasStageTab = 'preview' | 'edit' | 'history';
 
@@ -380,7 +382,8 @@ function CanvasBody({
         toast.success('Applied AI error fix to Canvas');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to fix error');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setFixingConsoleError(false);
     }

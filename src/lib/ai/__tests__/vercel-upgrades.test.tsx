@@ -14,7 +14,6 @@ vi.mock('@clerk/nextjs/server', () => ({
 
 import { POST as chatPost } from '@/app/api/chat/route';
 import { POST as comparePost } from '@/app/api/compare/route';
-import { GET as reaperGet } from '@/app/api/studio/reaper/route';
 import { POST as uploadPost } from '@/app/api/upload/route';
 
 async function readSse(res: Response) {
@@ -37,24 +36,6 @@ describe('Vercel production & UI/UX upgrades', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
-  });
-
-  it('supports GET /api/studio/reaper for Vercel Cron with CRON_SECRET', async () => {
-    vi.stubEnv('CRON_SECRET', 'cron-secret-test-1234');
-    mockAuth.mockResolvedValue({ userId: null });
-
-    const req = new Request('http://localhost:3000/api/studio/reaper?staleMinutes=15', {
-      method: 'GET',
-      headers: {
-        authorization: 'Bearer cron-secret-test-1234',
-      },
-    });
-    const res = await reaperGet(req);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('x-request-id')).toBeTruthy();
-    const json = (await res.json()) as { ok: boolean; staleMinutes: number };
-    expect(json.ok).toBe(true);
-    expect(json.staleMinutes).toBe(15);
   });
 
   it('supports JSON signed upload preparation on POST /api/upload', async () => {
@@ -134,7 +115,7 @@ describe('Vercel production & UI/UX upgrades', () => {
       isCanvasOpen: false,
     });
     const id = useWorkspaceStore.getState().openOrCreateArtifact({
-      threadId: 'studio',
+      threadId: 'canvas',
       title: 'Debounced Widget',
       artifactType: 'code',
       language: 'ts',
@@ -162,7 +143,7 @@ describe('Vercel production & UI/UX upgrades', () => {
       isCanvasOpen: false,
     });
     const id = useWorkspaceStore.getState().openOrCreateArtifact({
-      threadId: 'studio',
+      threadId: 'canvas',
       title: 'XSS Print Guard',
       artifactType: 'html',
       language: 'html',

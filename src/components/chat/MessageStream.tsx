@@ -1,6 +1,15 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   Check,
@@ -159,8 +168,19 @@ const StreamingBubble = memo(function StreamingBubble({
   );
 });
 
-export function MessageStream({ threadId }: { threadId: string }) {
+const UNPIN_THRESHOLD_PX = 120;
+
+export function MessageStream({
+  threadId,
+  scrollContainerRef,
+  jumpOverlayContainer,
+}: {
+  threadId: string;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
+  jumpOverlayContainer?: HTMLDivElement | null;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const contentListRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const [handoffExpanded, setHandoffExpanded] = useState(false);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -218,101 +238,298 @@ export function MessageStream({ threadId }: { threadId: string }) {
     }))
   );
 
-  const lastMessageContent = messages[messages.length - 1]?.content;
+  const lastMessage = messages[messages.length - 1];
+  const lastMessageContent = lastMessage?.content;
+  const lastMessageRole = lastMessage?.role;
+  const hasMessages = messages.length > 0;
 
   const scrollParentRef = useRef<HTMLElement | null>(null);
   const pinnedToBottomRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const isSmoothScrollingRef = useRef(false);
+  const smoothScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const userScrollPauseUntilRef = useRef(0);
+  const prevStreamingRef = useRef(false);
+  const prevMessageCountRef = useRef(messages.length);
+  const prevThreadIdRef = useRef(threadId);
 
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
-    const parent = scrollParentRef.current;
-    if (parent) {
-      if (behavior === 'smooth' && typeof parent.scrollTo === 'function') {
-        parent.scrollTo({ top: parent.scrollHeight, behavior: 'smooth' });
-      } else {
-        parent.scrollTop = parent.scrollHeight;
-      }
-      return;
+  const resolveScrollParent = useCallback((): HTMLElement | null => {
+    if (scrollContainerRef?.current) {
+      return scrollContainerRef.current;
     }
-    endRef.current?.scrollIntoView({ behavior, block: 'end' });
-  }, []);
+    let node = containerRef.current?.parentElement ?? null;
+    while (node) {
+      const style = window.getComputedStyle(node);
+      if (/(auto|scroll)/.test(style.overflowY)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }, [scrollContainerRef]);
 
-  // Re-pin to bottom automatically when a new stream starts
+  const scrollToBottom = useCallback(
+    (behavior: ScrollBehavior = 'auto') => {
+      const parent = scrollParentRef.current ?? resolveScrollParent();
+      if (parent) {
+        scrollParentRef.current = parent;
+        if (smoothScrollTimeoutRef.current !== null) {
+          clearTimeout(smoothScrollTimeoutRef.current);
+          smoothScrollTimeoutRef.current = null;
+        }
+        if (behavior === 'smooth' && typeof parent.scrollTo === 'function') {
+          isSmoothScrollingRef.current = true;
+          parent.scrollTo({ top: parent.scrollHeight, behavior: 'smooth' });
+          smoothScrollTimeoutRef.current = setTimeout(() => {
+            isSmoothScrollingRef.current = false;
+            smoothScrollTimeoutRef.current = null;
+            if (pinnedToBottomRef.current) {
+              parent.scrollTop = parent.scrollHeight;
+              lastScrollTopRef.current = parent.scrollTop;
+            }
+          }, 700);
+        } else {
+          isSmoothScrollingRef.current = false;
+          parent.scrollTop = parent.scrollHeight;
+          lastScrollTopRef.current = parent.scrollTop;
+        }
+        return;
+      }
+      if (typeof endRef.current?.scrollIntoView === 'function') {
+        endRef.current.scrollIntoView({ behavior, block: 'end' });
+      }
+    },
+    [resolveScrollParent]
+  );
+
+  // Reset scroll state cleanly when switching threads
   useEffect(() => {
-    if (isThreadStreaming) {
+    if (prevThreadIdRef.current !== threadId) {
+      prevThreadIdRef.current = threadId;
+      prevStreamingRef.current = false;
+      prevMessageCountRef.current = messages.length;
       pinnedToBottomRef.current = true;
+      isSmoothScrollingRef.current = false;
+      userScrollPauseUntilRef.current = 0;
+      lastScrollTopRef.current = 0;
       setPinnedToBottom(true);
       setShowJumpToLatest(false);
       scrollToBottom('auto');
     }
-  }, [isThreadStreaming, scrollToBottom]);
+  }, [threadId, messages.length, scrollToBottom]);
 
-  // Show Jump-to-Latest only when user is scrolled > 120px from the bottom
+  // Attach scroll listener + ResizeObserver cleanly (never tears down on every message/token update)
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || messages.length === 0) {
+    if (!container || !hasMessages) {
       setShowJumpToLatest(false);
       return;
     }
-    const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
-      let node = el?.parentElement ?? null;
-      while (node) {
-        const style = window.getComputedStyle(node);
-        if (/(auto|scroll)/.test(style.overflowY)) return node;
-        node = node.parentElement;
-      }
-      return null;
-    };
-    const scrollParent = findScrollParent(container);
+
+    const scrollParent = resolveScrollParent();
     scrollParentRef.current = scrollParent;
 
-    const evaluateDistance = () => {
+    if (scrollParent && pinnedToBottomRef.current) {
+      scrollParent.scrollTop = scrollParent.scrollHeight;
+      lastScrollTopRef.current = scrollParent.scrollTop;
+    } else if (scrollParent) {
+      lastScrollTopRef.current = scrollParent.scrollTop;
+    }
+
+    const handleScroll = () => {
       if (scrollParent) {
+        const currentTop = scrollParent.scrollTop;
         const distanceFromBottom =
-          scrollParent.scrollHeight -
-          scrollParent.scrollTop -
-          scrollParent.clientHeight;
-        const away = distanceFromBottom > 120;
-        setShowJumpToLatest(away);
-        pinnedToBottomRef.current = !away;
-        setPinnedToBottom(!away);
+          scrollParent.scrollHeight - currentTop - scrollParent.clientHeight;
+        const scrolledUp = currentTop < lastScrollTopRef.current - 2;
+        lastScrollTopRef.current = currentTop;
+
+        if (isSmoothScrollingRef.current) {
+          if (distanceFromBottom <= 24) {
+            isSmoothScrollingRef.current = false;
+            if (smoothScrollTimeoutRef.current !== null) {
+              clearTimeout(smoothScrollTimeoutRef.current);
+              smoothScrollTimeoutRef.current = null;
+            }
+            pinnedToBottomRef.current = true;
+            setPinnedToBottom(true);
+            setShowJumpToLatest(false);
+            return;
+          }
+          if (!scrolledUp) {
+            // Downward smooth scroll animation in flight — keep Jump-to-Latest hidden
+            return;
+          }
+          // User interrupted smooth scroll by scrolling upward
+          isSmoothScrollingRef.current = false;
+          if (smoothScrollTimeoutRef.current !== null) {
+            clearTimeout(smoothScrollTimeoutRef.current);
+            smoothScrollTimeoutRef.current = null;
+          }
+        }
+
+        if (distanceFromBottom <= UNPIN_THRESHOLD_PX) {
+          if (scrolledUp && distanceFromBottom > 4) {
+            userScrollPauseUntilRef.current = performance.now() + 250;
+          }
+          if (!pinnedToBottomRef.current) {
+            pinnedToBottomRef.current = true;
+            setPinnedToBottom(true);
+          }
+          setShowJumpToLatest(false);
+          return;
+        }
+
+        // Only unpin when the user actually scrolled up (or was already unpinned).
+        // Never unpin merely because streaming content expanded scrollHeight.
+        if (scrolledUp || !pinnedToBottomRef.current) {
+          pinnedToBottomRef.current = false;
+          setPinnedToBottom(false);
+          setShowJumpToLatest(true);
+        }
         return;
       }
+
       if (endRef.current) {
         const rect = endRef.current.getBoundingClientRect();
-        const away = rect.bottom - window.innerHeight > 120;
+        const away = rect.bottom - window.innerHeight > UNPIN_THRESHOLD_PX;
         setShowJumpToLatest(away);
         pinnedToBottomRef.current = !away;
         setPinnedToBottom(!away);
       }
     };
 
-    evaluateDistance();
+    let lastTouchY: number | null = null;
+    const handleTouchStart = (e: TouchEvent) => {
+      lastTouchY = e.touches[0]?.clientY ?? null;
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      const currentY = e.touches[0]?.clientY ?? null;
+      if (lastTouchY !== null && currentY !== null && currentY > lastTouchY + 4) {
+        // Finger dragging downward scrolls the message pane upward
+        userScrollPauseUntilRef.current = performance.now() + 250;
+        if (isSmoothScrollingRef.current) {
+          isSmoothScrollingRef.current = false;
+        }
+      }
+      lastTouchY = currentY;
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0) {
+        userScrollPauseUntilRef.current = performance.now() + 250;
+        if (isSmoothScrollingRef.current) {
+          isSmoothScrollingRef.current = false;
+        }
+      }
+    };
+
+    const handleScrollEnd = () => {
+      if (isSmoothScrollingRef.current) {
+        isSmoothScrollingRef.current = false;
+        if (smoothScrollTimeoutRef.current !== null) {
+          clearTimeout(smoothScrollTimeoutRef.current);
+          smoothScrollTimeoutRef.current = null;
+        }
+        if (scrollParent && pinnedToBottomRef.current) {
+          scrollParent.scrollTop = scrollParent.scrollHeight;
+          lastScrollTopRef.current = scrollParent.scrollTop;
+        }
+      }
+    };
+
+    const handleWindowResize = () => {
+      if (pinnedToBottomRef.current && !isSmoothScrollingRef.current) {
+        scrollToBottom('auto');
+      } else {
+        handleScroll();
+      }
+    };
+
     const target: EventTarget = scrollParent ?? window;
-    target.addEventListener('scroll', evaluateDistance, { passive: true });
-    window.addEventListener('resize', evaluateDistance, { passive: true });
+    target.addEventListener('scroll', handleScroll, { passive: true });
+    target.addEventListener('scrollend', handleScrollEnd, { passive: true });
+    if (scrollParent) {
+      scrollParent.addEventListener('wheel', handleWheel, { passive: true });
+      scrollParent.addEventListener('touchstart', handleTouchStart, {
+        passive: true,
+      });
+      scrollParent.addEventListener('touchmove', handleTouchMove, {
+        passive: true,
+      });
+    }
+    window.addEventListener('resize', handleWindowResize, { passive: true });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        if (pinnedToBottomRef.current) {
+        if (
+          pinnedToBottomRef.current &&
+          !isSmoothScrollingRef.current &&
+          performance.now() >= userScrollPauseUntilRef.current
+        ) {
           scrollToBottom('auto');
         }
       });
       resizeObserver.observe(container);
+      if (contentListRef.current) {
+        resizeObserver.observe(contentListRef.current);
+      }
     }
 
     return () => {
-      target.removeEventListener('scroll', evaluateDistance);
-      window.removeEventListener('resize', evaluateDistance);
+      target.removeEventListener('scroll', handleScroll);
+      target.removeEventListener('scrollend', handleScrollEnd);
+      if (scrollParent) {
+        scrollParent.removeEventListener('wheel', handleWheel);
+        scrollParent.removeEventListener('touchstart', handleTouchStart);
+        scrollParent.removeEventListener('touchmove', handleTouchMove);
+      }
+      window.removeEventListener('resize', handleWindowResize);
       resizeObserver?.disconnect();
+      if (smoothScrollTimeoutRef.current !== null) {
+        clearTimeout(smoothScrollTimeoutRef.current);
+        smoothScrollTimeoutRef.current = null;
+      }
     };
-  }, [messages.length, lastMessageContent, scrollToBottom]);
+  }, [threadId, hasMessages, resolveScrollParent, scrollToBottom]);
 
+  // Immediately re-pin & scroll to bottom when a new stream starts or a new user message is sent,
+  // and keep locked to bottom on message updates when pinned.
   useEffect(() => {
-    if (pinnedToBottom) {
+    const startedStreaming = isThreadStreaming && !prevStreamingRef.current;
+    const appendedUserMessage =
+      messages.length > prevMessageCountRef.current &&
+      lastMessageRole === 'user';
+
+    prevStreamingRef.current = isThreadStreaming;
+    prevMessageCountRef.current = messages.length;
+
+    if (startedStreaming || appendedUserMessage) {
+      userScrollPauseUntilRef.current = 0;
+      isSmoothScrollingRef.current = false;
+      pinnedToBottomRef.current = true;
+      setPinnedToBottom(true);
+      setShowJumpToLatest(false);
+      scrollToBottom('auto');
+      return;
+    }
+
+    if (
+      pinnedToBottomRef.current &&
+      pinnedToBottom &&
+      !isSmoothScrollingRef.current
+    ) {
       scrollToBottom('auto');
     }
-  }, [messages.length, lastMessageContent, pinnedToBottom, scrollToBottom]);
+  }, [
+    isThreadStreaming,
+    messages.length,
+    lastMessageContent,
+    lastMessageRole,
+    pinnedToBottom,
+    scrollToBottom,
+  ]);
 
   // Selection popover detection within message stream
   const handleSelectionCheck = useCallback(() => {
@@ -420,6 +637,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
   }, [messages]);
 
   const jumpToLatest = () => {
+    userScrollPauseUntilRef.current = 0;
     pinnedToBottomRef.current = true;
     setPinnedToBottom(true);
     setShowJumpToLatest(false);
@@ -447,7 +665,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
       ref={containerRef}
       onMouseUp={handleSelectionCheck}
       onKeyUp={handleSelectionCheck}
-      className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 pb-6"
+      className="relative mx-auto flex w-full min-w-0 max-w-4xl flex-1 flex-col gap-4 pb-6"
     >
       {/* Text-Selection Contextual Popover */}
       {selectionMenu && (
@@ -631,7 +849,7 @@ export function MessageStream({ threadId }: { threadId: string }) {
           </div>
         )
       ) : (
-        <div className="space-y-4">
+        <div ref={contentListRef} className="space-y-4">
           {blocks.map((block, idx) => {
             const showDateHeader =
               idx === 0 || blocks[idx - 1].dateKey !== block.dateKey;
@@ -718,22 +936,38 @@ export function MessageStream({ threadId }: { threadId: string }) {
         </div>
       )}
 
-      {/* Floating Jump-to-Latest Button */}
-      {showJumpToLatest && (
-        <div className="pointer-events-none sticky bottom-3 z-20 mx-auto flex justify-center">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={jumpToLatest}
-            aria-label="Jump to latest message"
-            className="pointer-events-auto h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)]/90 px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md hover:bg-[var(--bg-subtle)]"
-          >
-            <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
-            <span>Jump to latest</span>
-          </Button>
-        </div>
-      )}
+      {/* Floating Jump-to-Latest Pill — portaled above pinned composer when overlay slot is provided */}
+      {showJumpToLatest &&
+        (jumpOverlayContainer ? (
+          createPortal(
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={jumpToLatest}
+              aria-label="Jump to latest message"
+              className="pointer-events-auto h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md hover:bg-[var(--bg-subtle)]"
+            >
+              <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
+              <span>Jump to latest</span>
+            </Button>,
+            jumpOverlayContainer
+          )
+        ) : (
+          <div className="pointer-events-none sticky bottom-3 z-20 mx-auto flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={jumpToLatest}
+              aria-label="Jump to latest message"
+              className="pointer-events-auto h-8 gap-1.5 rounded-full border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md hover:bg-[var(--bg-subtle)]"
+            >
+              <ArrowDown className="size-3.5 text-[var(--accent-primary)]" />
+              <span>Jump to latest</span>
+            </Button>
+          </div>
+        ))}
 
       <div ref={endRef} />
     </div>

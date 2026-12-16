@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
   Check,
@@ -42,6 +42,10 @@ import { MessageStream } from '@/components/chat/MessageStream';
 import { UnifiedComposer } from '@/components/chat/UnifiedComposer';
 
 export function ThreadStage({ threadId }: { threadId: string }) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [jumpOverlayEl, setJumpOverlayEl] = useState<HTMLDivElement | null>(
+    null
+  );
   const {
     activeModel,
     customModels,
@@ -104,11 +108,14 @@ export function ThreadStage({ threadId }: { threadId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <div
-        style={{ scrollbarGutter: 'stable' }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-4 pt-4 sm:px-6 sm:pt-6"
-      >
-        <div className="mx-auto mb-4 w-full max-w-3xl shrink-0">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={scrollContainerRef}
+          data-testid="thread-scroll-container"
+          style={{ scrollbarGutter: 'stable' }}
+          className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-4 pt-4 sm:px-6 sm:pt-6"
+        >
+          <div className="mx-auto mb-4 w-full max-w-3xl shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <MessageSquare className="size-4 shrink-0 text-[var(--accent-primary)]" />
@@ -314,10 +321,24 @@ export function ThreadStage({ threadId }: { threadId: string }) {
         </div>
       </div>
 
-        <MessageStream threadId={threadId} />
+          <MessageStream
+            threadId={threadId}
+            scrollContainerRef={scrollContainerRef}
+            jumpOverlayContainer={jumpOverlayEl}
+          />
+        </div>
+
+        {/* Non-scrolling overlay slot anchored cleanly just above the pinned composer */}
+        <div
+          ref={setJumpOverlayEl}
+          className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-4"
+        />
       </div>
 
-      <div className="relative z-20 shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
+      <div
+        data-testid="composer-dock"
+        className="relative z-20 shrink-0 border-t border-[var(--border-hairline)]/60 bg-[var(--bg-canvas)]/90 px-4 pb-4 pt-2 backdrop-blur-md sm:px-6 sm:pb-5"
+      >
         <UnifiedComposer threadKey={threadId} />
       </div>
     </div>

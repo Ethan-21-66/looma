@@ -9,7 +9,6 @@ import {
   Compass,
   FileCode2,
   Folder,
-  ImageIcon,
   Keyboard,
   Layers,
   MessageSquare,
@@ -20,7 +19,6 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Video,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { getModelsByMode } from '@/lib/ai/registry';
@@ -53,8 +51,7 @@ interface PaletteAction {
     | 'Models'
     | 'Threads'
     | 'Messages'
-    | 'Artifacts'
-    | 'Media';
+    | 'Artifacts';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -102,7 +99,6 @@ function CommandPaletteImpl() {
     threads,
     messagesByThread,
     artifactsById,
-    studioItems,
     workspaces,
     customModels,
     liveFetchedModels,
@@ -125,7 +121,6 @@ function CommandPaletteImpl() {
       threads: s.threads,
       messagesByThread: s.messagesByThread,
       artifactsById: s.artifactsById,
-      studioItems: s.studioItems,
       workspaces: s.workspaces,
       customModels: s.customModels,
       liveFetchedModels: s.liveFetchedModels,
@@ -162,8 +157,6 @@ function CommandPaletteImpl() {
           return Columns2;
         case 'layers':
           return Layers;
-        case 'video':
-          return Video;
         case 'keyboard':
           return Keyboard;
         case 'compass':
@@ -189,10 +182,6 @@ function CommandPaletteImpl() {
         router.push('/workspace');
       },
       'act-canvas': () => toggleCanvas(),
-      'act-studio': () => {
-        setMode('studio');
-        router.push('/studio');
-      },
       'act-shortcuts': () => setShortcutsModalOpen(true),
       'act-tour': () => {
         router.push('/workspace');
@@ -309,26 +298,12 @@ function CommandPaletteImpl() {
       })
     );
 
-    const mediaActions: PaletteAction[] = studioItems.map((item) => ({
-      id: `media-${item.taskId}`,
-      group: 'Media',
-      title: item.prompt.slice(0, 72) || 'Studio Render',
-      subtitle: `${item.mediaType.toUpperCase()} · ${item.aspectRatio} · ${item.status}`,
-      badge: 'Studio',
-      icon: ImageIcon,
-      run: closeAnd(`media-${item.taskId}`, () => {
-        setMode('studio');
-        router.push('/studio');
-      }),
-    }));
-
     return [
       ...actions,
       ...settingsActions,
       ...workspaceActions,
       ...threadActions,
       ...artifactActions,
-      ...mediaActions,
       ...modelActions,
       ...messageActions,
     ];
@@ -350,7 +325,6 @@ function CommandPaletteImpl() {
     setShortcutsModalOpen,
     setTheme,
     startFeatureTour,
-    studioItems,
     switchModelWithHandoff,
     threads,
     toggleCanvas,
@@ -410,7 +384,7 @@ function CommandPaletteImpl() {
         <DialogHeader className="sr-only">
           <DialogTitle>Looma Command Palette</DialogTitle>
           <DialogDescription>
-            Quickly search threads, messages, artifacts, media, settings, and models.
+            Quickly search threads, messages, artifacts, settings, and models.
           </DialogDescription>
         </DialogHeader>
 
@@ -424,7 +398,7 @@ function CommandPaletteImpl() {
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Search threads, messages, artifacts, media, settings, or models..."
+            placeholder="Search threads, messages, artifacts, settings, or models..."
             className="h-8 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0"
           />
           <kbd className="rounded border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">

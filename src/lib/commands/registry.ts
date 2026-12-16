@@ -4,7 +4,6 @@ export type WorkspaceCommandIconKey =
   | 'plus'
   | 'columns'
   | 'layers'
-  | 'video'
   | 'keyboard'
   | 'compass'
   | 'theme'
@@ -50,15 +49,6 @@ export const WORKSPACE_CORE_COMMANDS: WorkspaceCommandDescriptor[] = [
     subtitle: 'Inspect or refine HTML, Markdown, Code & Diagrams',
     keywords: ['canvas', 'artifact', 'drawer', 'preview', 'code'],
     icon: 'layers',
-  },
-  {
-    id: 'act-studio',
-    group: 'Actions',
-    title: 'Open Kling Media Studio',
-    subtitle: 'Generate images & videos asynchronously',
-    keywords: ['studio', 'kling', 'image', 'video', 'media'],
-    icon: 'video',
-    href: '/studio',
   },
   {
     id: 'act-shortcuts',

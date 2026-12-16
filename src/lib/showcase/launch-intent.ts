@@ -3,7 +3,6 @@ export const MAX_SHOWCASE_PROMPT_LENGTH = 2000;
 export const ALLOWED_LAUNCH_MODES = [
   'chat',
   'compare',
-  'studio',
   'canvas',
 ] as const;
 
@@ -193,7 +192,6 @@ export function sanitizeClerkRedirectUrl(
       });
     }
     if (
-      parsed.pathname === '/studio' ||
       parsed.pathname === '/settings' ||
       parsed.pathname.startsWith('/c/')
     ) {

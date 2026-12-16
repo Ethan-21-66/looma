@@ -46,19 +46,19 @@ export const metadata: Metadata = {
     template: '%s · Looma',
   },
   description:
-    'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+    'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and BYOK key control.',
   openGraph: {
     type: 'website',
     siteName: 'Looma',
     title: 'Looma — Every model. One loom.',
     description:
-      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and BYOK key control.',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Looma — Every model. One loom.',
     description:
-      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and Kling Media Studio.',
+      'Multi-model AI workspace and console uniting adaptive routing, side-by-side comparison, Living Canvas, and BYOK key control.',
   },
 };
 

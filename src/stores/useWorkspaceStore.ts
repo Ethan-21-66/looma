@@ -4,17 +4,11 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { extractArtifactFromContent } from '@/lib/ai/artifacts';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import type {
   ChatRequestInput,
   CompareRequestInput,
 } from '@/lib/api/contracts';
-import type {
-  KlingCameraMotion,
-  KlingModelVersion,
-  KlingStylePreset,
-  MediaGenerationTask,
-  MediaResolution,
-} from '@/lib/ai/kling';
 import {
   DEFAULT_COMPARE_MODELS,
   DEFAULT_MODEL_ID,
@@ -243,6 +237,10 @@ export function createSafeLocalStorage(
   };
 }
 
+export function normalizeWorkspaceMode(mode: unknown): ThreadMode {
+  return mode === 'compare' ? 'compare' : 'chat';
+}
+
 export function migrateWorkspaceStoreState(
   persistedState: unknown
 ): Record<string, unknown> {
@@ -250,6 +248,11 @@ export function migrateWorkspaceStoreState(
     return {};
   }
   const s = { ...(persistedState as Record<string, unknown>) };
+
+  s.mode = normalizeWorkspaceMode(s.mode);
+  delete s.studioMode;
+  delete s.studioItems;
+  delete s.studioReuseDraft;
 
   if (typeof s.activeModel === 'string') {
     s.activeModel = resolveActiveModelId(s.activeModel);
@@ -287,6 +290,7 @@ export function migrateWorkspaceStoreState(
       const thread = t as Record<string, unknown>;
       return {
         ...thread,
+        mode: normalizeWorkspaceMode(thread.mode),
         activeModel:
           typeof thread.activeModel === 'string'
             ? resolveActiveModelId(thread.activeModel)
@@ -397,26 +401,6 @@ export interface PendingRetryPayload {
   modelIdOverride?: string;
 }
 
-export type StudioMediaItem = MediaGenerationTask & {
-  isFavorite?: boolean;
-};
-
-export interface StudioReuseSettings {
-  draftKey: string;
-  prompt: string;
-  mediaType: 'image' | 'video';
-  aspectRatio: string;
-  sourceImageUrl?: string;
-  modelVersion?: KlingModelVersion;
-  count?: number;
-  negativePrompt?: string;
-  seed?: number;
-  stylePreset?: KlingStylePreset;
-  duration?: '5' | '10';
-  resolution?: MediaResolution;
-  cameraMotion?: KlingCameraMotion;
-}
-
 export interface CanvasConsoleEntry {
   id: string;
   level: 'log' | 'warn' | 'error';
@@ -513,7 +497,6 @@ export interface WorkspaceState {
 
   // Appearance & Custom Providers
   ambientMotion: boolean;
-  studioMode: 't2i' | 'i2v' | 'i2i';
   connectedProviders: string[];
   customProviders: CustomProviderItem[];
   customModels: CustomModelItem[];
@@ -541,13 +524,11 @@ export interface WorkspaceState {
   lastRetryPayload: PendingRetryPayload | null;
   activeAbortController: AbortController | null;
 
-  // Living Canvas & Studio state
+  // Living Canvas state
   artifactsById: Record<string, UnifiedArtifact>;
   activeArtifactId: string | null;
   canvasSelectedSnippet: string | null;
   canvasConsoleLogs: CanvasConsoleEntry[];
-  studioItems: StudioMediaItem[];
-  studioReuseDraft: StudioReuseSettings | null;
 
   // Smart Routing & Compare Sprint 2 state
   routingPolicy: RoutingPolicy;
@@ -621,7 +602,6 @@ export interface WorkspaceState {
   setPrivacyMode: (enabled: boolean) => void;
   setDemoPreviewMode: (enabled: boolean) => void;
   setReducedMotionOverride: (enabled: boolean) => void;
-  setStudioMode: (mode: 't2i' | 'i2v' | 'i2i') => void;
   clearAllWorkspaceData: () => void;
   markOnboardingCompleted: () => void;
   dismissSetupChecklist: () => void;
@@ -703,11 +683,6 @@ export interface WorkspaceState {
     message: string
   ) => void;
   clearCanvasConsoleLogs: () => void;
-  upsertStudioItem: (task: StudioMediaItem) => void;
-  toggleFavoriteStudioItem: (taskId: string) => void;
-  cancelStudioJob: (taskId: string) => Promise<void>;
-  reuseStudioSettings: (task: MediaGenerationTask) => void;
-  consumeStudioReuseDraft: () => void;
 
   applyCompareLineup: (lineupId: string) => void;
   saveCompareLineup: (name: string, models?: string[]) => void;
@@ -891,7 +866,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       promptPresets: DEFAULT_PROMPT_PRESETS,
 
       ambientMotion: true,
-      studioMode: 't2i',
       connectedProviders: [],
       customProviders: [],
       customModels: [],
@@ -922,8 +896,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       activeArtifactId: null,
       canvasSelectedSnippet: null,
       canvasConsoleLogs: [],
-      studioItems: [],
-      studioReuseDraft: null,
 
       routingPolicy: 'best_quality',
       routingLogs: [],
@@ -1347,7 +1319,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
-      setMode: (mode) => set({ mode }),
+      setMode: (mode) => set({ mode: normalizeWorkspaceMode(mode) }),
 
       toggleLeftRail: () =>
         set((state) => ({ isLeftRailCollapsed: !state.isLeftRailCollapsed })),
@@ -1504,8 +1476,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         broadcastPrefsChange({ reducedMotionOverride: enabled });
       },
 
-      setStudioMode: (studioMode) => set({ studioMode }),
-
       clearAllWorkspaceData: () => {
         set({
           threads: [],
@@ -1516,7 +1486,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           pinnedContextByThread: {},
           artifactsById: {},
           activeArtifactId: null,
-          studioItems: [],
           routingLogs: [],
           usageEvents: [],
           sessionTokens: 0,
@@ -1637,7 +1606,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             routingRes,
             evalsRes,
             presetsRes,
-            studioJobsRes,
           ] = await Promise.all([
             fetch('/api/workspaces').catch(() => null),
             fetch('/api/models').catch(() => null),
@@ -1646,7 +1614,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             fetch('/api/routing-logs').catch(() => null),
             fetch('/api/compare/eval').catch(() => null),
             fetch('/api/presets').catch(() => null),
-            fetch('/api/studio/jobs').catch(() => null),
           ]);
 
           if (profileRes?.ok) {
@@ -1747,8 +1714,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                       workspaceId:
                         remote.workspace_id ?? prev.activeWorkspaceId,
                       title: remote.title,
-                      activeModel: remote.active_model,
-                      mode: remote.mode,
+                      activeModel: resolveActiveModelId(remote.active_model),
+                      mode: normalizeWorkspaceMode(remote.mode),
                       isPinned: remote.is_pinned,
                       updatedAt: remote.updated_at,
                     });
@@ -1761,8 +1728,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                       workspaceId:
                         remote.workspace_id ?? existing.workspaceId,
                       title: remote.title || existing.title,
-                      activeModel: remote.active_model || existing.activeModel,
-                      mode: remote.mode || existing.mode,
+                      activeModel: resolveActiveModelId(
+                        remote.active_model || existing.activeModel
+                      ),
+                      mode: normalizeWorkspaceMode(remote.mode || existing.mode),
                       isPinned: remote.is_pinned,
                       updatedAt: remote.updated_at,
                     });
@@ -1839,69 +1808,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   prompt: p.prompt ?? p.prompt_template ?? '',
                   mode: p.mode === 'compare' ? 'compare' : 'chat',
                 })),
-              });
-            }
-          }
-
-          if (studioJobsRes?.ok) {
-            const sjData = (await studioJobsRes.json()) as {
-              jobs?: Array<{
-                id: string;
-                mode: 't2i' | 'i2v' | 'i2i';
-                prompt: string;
-                settings: Record<string, unknown> | null;
-                status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-                progress: number;
-                result_url: string | null;
-                is_favorite?: boolean;
-                error_message: string | null;
-                created_at: string;
-              }>;
-            };
-            if (Array.isArray(sjData.jobs) && sjData.jobs.length > 0) {
-              set((prev) => {
-                const byId = new Map(prev.studioItems.map((i) => [i.taskId, i]));
-                for (const job of sjData.jobs!) {
-                  const cfg = (job.settings ?? {}) as Record<string, unknown>;
-                  const mappedStatus =
-                    job.status === 'done'
-                      ? 'succeed'
-                      : job.status === 'running'
-                        ? 'processing'
-                        : job.status === 'queued'
-                          ? 'submitted'
-                          : job.status;
-                  const item: StudioMediaItem = {
-                    taskId: job.id,
-                    mediaType:
-                      cfg.mediaType === 'video' || job.mode === 'i2v'
-                        ? 'video'
-                        : 'image',
-                    prompt: job.prompt,
-                    aspectRatio:
-                      typeof cfg.aspectRatio === 'string'
-                        ? cfg.aspectRatio
-                        : '16:9',
-                    status: mappedStatus,
-                    progress: job.progress,
-                    etaSeconds:
-                      typeof cfg.etaSeconds === 'number' ? cfg.etaSeconds : 0,
-                    mediaUrl: job.result_url ?? byId.get(job.id)?.mediaUrl,
-                    mediaUrls: Array.isArray(cfg.mediaUrls)
-                      ? (cfg.mediaUrls as string[])
-                      : job.result_url
-                        ? [job.result_url]
-                        : undefined,
-                    source: cfg.source === 'live' ? 'live' : 'mock',
-                    createdAt: job.created_at,
-                    error: job.error_message ?? undefined,
-                    isFavorite:
-                      byId.get(job.id)?.isFavorite ??
-                      Boolean(job.is_favorite),
-                  };
-                  byId.set(job.id, item);
-                }
-                return { studioItems: Array.from(byId.values()) };
               });
             }
           }
@@ -2462,7 +2368,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
         const artifact: UnifiedArtifact = {
           id,
-          threadId: params.threadId ?? get().activeThreadId ?? 'studio',
+          threadId: params.threadId ?? get().activeThreadId ?? 'canvas',
           title: params.title,
           artifactType: params.artifactType,
           language: params.language ?? null,
@@ -2497,7 +2403,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (
           !get().privacyMode &&
           typeof fetch === 'function' &&
-          artifact.threadId !== 'studio'
+          artifact.threadId !== 'canvas'
         ) {
           void fetch('/api/artifacts', {
             method: 'POST',
@@ -2559,7 +2465,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           persistedSnapshot &&
           !get().privacyMode &&
           typeof fetch === 'function' &&
-          (persistedSnapshot as UnifiedArtifact).threadId !== 'studio'
+          (persistedSnapshot as UnifiedArtifact).threadId !== 'canvas'
         ) {
           const snap = persistedSnapshot as UnifiedArtifact;
           void fetch('/api/artifacts', {
@@ -2631,80 +2537,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           };
         }),
 
-      upsertStudioItem: (task) =>
-        set((prev) => {
-          const index = prev.studioItems.findIndex(
-            (i) => i.taskId === task.taskId
-          );
-          if (index === -1) {
-            return { studioItems: [task, ...prev.studioItems] };
-          }
-          const copy = [...prev.studioItems];
-          copy[index] = {
-            ...copy[index],
-            ...task,
-            isFavorite:
-              task.isFavorite !== undefined
-                ? task.isFavorite
-                : copy[index].isFavorite,
-          };
-          return { studioItems: copy };
-        }),
-
-      toggleFavoriteStudioItem: (taskId) => {
-        let nextFav = false;
-        set((prev) => ({
-          studioItems: prev.studioItems.map((item) => {
-            if (item.taskId !== taskId) return item;
-            nextFav = !item.isFavorite;
-            return { ...item, isFavorite: nextFav };
-          }),
-        }));
-        if (!get().privacyMode && typeof fetch === 'function') {
-          void fetch(`/api/studio/jobs/${encodeURIComponent(taskId)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'favorite', isFavorite: nextFav }),
-          }).catch(() => {});
-        }
-      },
-
-      cancelStudioJob: async (taskId) => {
-        set((prev) => ({
-          studioItems: prev.studioItems.map((item) =>
-            item.taskId === taskId
-              ? { ...item, status: 'cancelled', progress: 0, etaSeconds: 0 }
-              : item
-          ),
-        }));
-        if (typeof fetch === 'function') {
-          await fetch(`/api/studio/jobs/${encodeURIComponent(taskId)}`, {
-            method: 'DELETE',
-          }).catch(() => {});
-        }
-      },
-
-      reuseStudioSettings: (task) =>
-        set({
-          studioReuseDraft: {
-            draftKey: generateClientUuid(),
-            prompt: task.prompt,
-            mediaType: task.mediaType,
-            aspectRatio: task.aspectRatio,
-            sourceImageUrl: task.sourceImageUrl,
-            modelVersion: task.modelVersion,
-            count: task.count,
-            negativePrompt: task.negativePrompt,
-            seed: task.seed,
-            stylePreset: task.stylePreset,
-            duration: task.duration,
-            resolution: task.resolution,
-            cameraMotion: task.cameraMotion,
-          },
-        }),
-
-      consumeStudioReuseDraft: () => set({ studioReuseDraft: null }),
-
       setArtifactFiles: (artifactId, files, activeFilePath) =>
         set((prev) => {
           const existing = prev.artifactsById[artifactId];
@@ -2773,7 +2605,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ? truncateOnWordBoundary(params.title, 56)
             : 'New Conversation',
           activeModel: params?.modelId ?? state.activeModel,
-          mode: state.mode,
+          mode: normalizeWorkspaceMode(state.mode),
           isPinned: false,
           updatedAt: now,
         };
@@ -3953,9 +3785,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             }
           }
         } catch (err) {
-          toast.error(
-            err instanceof Error ? err.message : 'Judge evaluation failed'
-          );
+          const friendly = toUserFriendlyError(err);
+          toast.error(friendly.title, { description: friendly.description });
         } finally {
           set({ synthesizingGroupId: null });
         }
@@ -4455,6 +4286,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const safeNum = (v: unknown) =>
           typeof v === 'number' && Number.isFinite(v) ? v : 0;
 
+        rehydrated.mode = normalizeWorkspaceMode(rehydrated.mode);
         rehydrated.activeModel = resolveActiveModelId(
           rehydrated.activeModel || DEFAULT_MODEL_ID
         );
@@ -4472,6 +4304,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         rehydrated.threads = Array.isArray(rehydrated.threads)
           ? rehydrated.threads.map((t) => ({
               ...t,
+              mode: normalizeWorkspaceMode(t.mode),
               activeModel: resolveActiveModelId(
                 t.activeModel || DEFAULT_MODEL_ID
               ),
@@ -4599,7 +4432,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeModel: state.activeModel,
           orchestratorModel: state.orchestratorModel,
           compareModels: state.compareModels,
-          mode: state.mode,
+          mode: normalizeWorkspaceMode(state.mode),
           isLeftRailCollapsed: state.isLeftRailCollapsed,
           leftRailWidthPx: state.leftRailWidthPx,
           isCanvasOpen: state.isCanvasOpen,
@@ -4615,7 +4448,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           budgetCapUsd: state.budgetCapUsd,
           dailyBudgetCapUsd: state.dailyBudgetCapUsd,
           workspaceBudgetCaps: state.workspaceBudgetCaps,
-          studioMode: state.studioMode,
           usageEvents: state.usageEvents,
           recentPaletteIds: state.recentPaletteIds,
           promptPresets: state.promptPresets,
@@ -4644,7 +4476,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             : state.compareJudgeByGroup,
           artifactsById: state.privacyMode ? {} : state.artifactsById,
           activeArtifactId: state.privacyMode ? null : state.activeArtifactId,
-          studioItems: state.privacyMode ? [] : state.studioItems,
         };
       },
     }

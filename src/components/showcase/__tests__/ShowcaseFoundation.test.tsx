@@ -152,8 +152,6 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     expect(screen.getByText('03 · COMPARE')).toBeInTheDocument();
     expect(screen.getByTestId('compare-caption')).toBeInTheDocument();
     expect(screen.getByText('04 · CANVAS')).toBeInTheDocument();
-    expect(screen.getByText('05 · STUDIO')).toBeInTheDocument();
-    expect(screen.getByTestId('studio-caption')).toBeInTheDocument();
     expect(screen.getByText('06 · CONTROL')).toBeInTheDocument();
     expect(
       screen.getByText('07 · LIVE CONSOLE PREVIEW / QUICK LAUNCH')
@@ -176,11 +174,6 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
 
     fireEvent.click(screen.getByTestId('canvas-copy-btn'));
     expect(screen.getByTestId('canvas-copy-btn')).toHaveTextContent(/Copied/i);
-
-    fireEvent.click(screen.getByTestId('studio-send-to-chat'));
-    expect(screen.getByTestId('studio-chat-badge')).toHaveTextContent(
-      /Attached to Thread/i
-    );
 
     fireEvent.click(screen.getByTestId('control-privacy-toggle'));
     expect(
@@ -214,10 +207,6 @@ describe('Stage B.2 + Stage C Showcase (/)', () => {
     fireEvent.click(screen.getByTestId('demo-scene-tab-canvas'));
     expect(launchLink.getAttribute('href')).toContain('mode=canvas');
     expect(launchLink.getAttribute('href')).toContain('weekly');
-
-    fireEvent.click(screen.getByTestId('demo-scene-tab-studio'));
-    expect(launchLink.getAttribute('href')).toContain('mode=studio');
-    expect(launchLink.getAttribute('href')).toContain('pavilion');
 
     // Takeover upgrades Open in Live Console to primary filled vermilion and reveals Resume Auto-Tour
     fireEvent.focus(screen.getByTestId('stage-c-composer-input'));

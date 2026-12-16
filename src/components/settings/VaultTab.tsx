@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -91,13 +92,6 @@ const PROVIDERS: Array<{
     keyUrl: 'https://console.mistral.ai/api-keys',
   },
   {
-    id: 'kling',
-    label: 'Kling AI (Image & Video)',
-    placeholder: 'accessKey:secretKey',
-    guide: 'Copy your Access Key & Secret Key as accessKey:secretKey',
-    keyUrl: 'https://app.klingai.com/global/dev/api-key',
-  },
-  {
     id: 'tavily',
     label: 'Tavily Web Search',
     placeholder: 'tvly-...',
@@ -167,9 +161,12 @@ export function VaultTab({
       ) {
         await fetchLiveModels();
       }
-      toast.success(`Encrypted and saved ${provider} BYOK key`);
+      toast.success(`Encrypted and saved ${provider} key`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to save key');
+      const label =
+        PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
+      const friendly = toUserFriendlyError(err, { providerName: label });
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setSavingProvider(null);
     }
@@ -192,9 +189,10 @@ export function VaultTab({
       });
       await refreshModelsAndProviders();
       await fetchLiveModels();
-      toast.success(`Removed ${provider} BYOK key`);
+      toast.success(`Removed ${provider} key`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Delete failed');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setSavingProvider(null);
     }
@@ -203,6 +201,8 @@ export function VaultTab({
   const handleTestProvider = async (provider: ApiKeyProvider) => {
     setTestingProvider(provider);
     onTouchNowMs();
+    const providerLabel =
+      PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
     try {
       const rawApiKey = (keyInputs[provider] ?? '').trim() || undefined;
       const res = await fetch('/api/providers/test', {
@@ -211,21 +211,50 @@ export function VaultTab({
         body: JSON.stringify({ provider, rawApiKey }),
       });
       const result = (await res.json()) as TestConnectionResult;
-      setTestResults((prev) => ({ ...prev, [provider]: result }));
       if (result.ok) {
-        toast.success(`${provider}: Connected (${result.latencyMs}ms)`);
+        setTestResults((prev) => ({ ...prev, [provider]: result }));
+        toast.success(`${providerLabel}: Connected (${result.latencyMs}ms)`);
       } else {
-        toast.error(`${provider}: ${result.message}`);
+        const friendly = toUserFriendlyError(
+          {
+            code:
+              result.status === 'rate_limited'
+                ? 'RATE_LIMITED'
+                : result.status === 'invalid'
+                  ? 'KEY_INVALID'
+                  : undefined,
+            message: result.message,
+          },
+          { providerName: providerLabel }
+        );
+        const plainMessage =
+          friendly.kind === 'rate_limit'
+            ? `${providerLabel} is busy right now — wait a moment and try again.`
+            : friendly.kind === 'quota_exceeded'
+              ? `${providerLabel} has no credits remaining — check your provider account.`
+              : `Couldn't connect to ${providerLabel} — double-check your key and try again.`;
+        setTestResults((prev) => ({
+          ...prev,
+          [provider]: {
+            ...result,
+            message: plainMessage,
+          },
+        }));
+        toast.error(plainMessage);
       }
     } catch (err) {
+      const friendly = toUserFriendlyError(err, {
+        providerName: providerLabel,
+      });
       setTestResults((prev) => ({
         ...prev,
         [provider]: {
           ok: false,
           latencyMs: 0,
-          message: err instanceof Error ? err.message : 'Connection failed',
+          message: friendly.description,
         },
       }));
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setTestingProvider(null);
     }

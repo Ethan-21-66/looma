@@ -9,6 +9,7 @@ import {
   getModelsByMode,
   matchesProviderFilter,
   normalizeModelId,
+  selectSmartRouteModel,
 } from '../registry';
 
 describe('AI Model Registry', () => {
@@ -20,7 +21,7 @@ describe('AI Model Registry', () => {
     expect(model?.contextWindow).toBe(1_000_000);
   });
 
-  it('includes verified live Gemini, Groq, Cohere, OpenRouter free + gated Kling models and excludes retired/unfunded IDs', () => {
+  it('includes verified live Gemini, Groq, Cohere, and OpenRouter free models and excludes retired/unfunded IDs', () => {
     const activeIds = [
       'gemini-4-hydrogen',
       'gemini-3.5-flash',
@@ -38,7 +39,6 @@ describe('AI Model Registry', () => {
       'nvidia/nemotron-3-ultra-550b-a55b:free',
       'nvidia/nemotron-3.5-super-vl:free',
       'nvidia/nemotron-3.5-lightning:free',
-      'kling-v1.6',
     ];
     for (const id of activeIds) {
       expect(getModelById(id)).toBeDefined();
@@ -80,13 +80,13 @@ describe('AI Model Registry', () => {
 
   it('filters models by workspace mode', () => {
     const chatModels = getModelsByMode('chat');
-    const studioModels = getModelsByMode('studio');
+    const compareModels = getModelsByMode('compare');
 
     expect(chatModels.some((m) => m.id === 'gemini-4-hydrogen')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-3.5-flash')).toBe(true);
     expect(chatModels.some((m) => m.id === 'gemini-3.5-flash-lite')).toBe(true);
-    expect(chatModels.some((m) => m.id === 'kling-v1.6')).toBe(false);
-    expect(studioModels.map((m) => m.id)).toEqual(['kling-v1.6']);
+    expect(chatModels.some((m) => m.id === 'auto')).toBe(true);
+    expect(compareModels.some((m) => m.id === 'auto')).toBe(false);
   });
 
   it('resolves non-empty fallback chains for chat models', () => {
@@ -137,5 +137,50 @@ describe('AI Model Registry', () => {
     expect(matchesProviderFilter(mistral, 'openrouter')).toBe(true);
     expect(matchesProviderFilter(localOllama, 'local')).toBe(true);
     expect(matchesProviderFilter(gemini, 'anthropic')).toBe(false);
+  });
+
+  it('never selects allam-2-7b via Auto-Route or flash-lite fallback for non-Arabic prompts', () => {
+    const defaultQuick = selectSmartRouteModel({
+      promptText: "Hi, I'm Ethan",
+    });
+    expect(defaultQuick.intent).toBe('quick_qa');
+    expect(defaultQuick.modelId).not.toBe('allam-2-7b');
+    expect(defaultQuick.modelId).toBe('openai/gpt-oss-20b');
+
+    for (const routingPolicy of [
+      'best_quality',
+      'fastest',
+      'cheapest',
+      'privacy_first',
+    ] as const) {
+      const routed = selectSmartRouteModel({
+        promptText: "Hi, I'm Ethan",
+        routingPolicy,
+        availableProviders: new Set(['groq']),
+      });
+      expect(routed.modelId).not.toBe('allam-2-7b');
+
+      const generalRouted = selectSmartRouteModel({
+        promptText:
+          'Tell me an interesting historical fact about ancient Mediterranean trade routes and maritime navigation in the Bronze Age.',
+        routingPolicy,
+        availableProviders: new Set(['groq']),
+      });
+      expect(generalRouted.modelId).not.toBe('allam-2-7b');
+
+      const webRouted = selectSmartRouteModel({
+        promptText: 'Latest weather in Seattle',
+        tavilyEnabled: true,
+        routingPolicy,
+        availableProviders: new Set(['groq']),
+      });
+      expect(webRouted.modelId).not.toBe('allam-2-7b');
+    }
+
+    const flashLiteChain = getFallbackChain('gemini-3.5-flash-lite').map(
+      (m) => m.id
+    );
+    expect(flashLiteChain).not.toContain('allam-2-7b');
+    expect(flashLiteChain[0]).toBe('openai/gpt-oss-20b');
   });
 });

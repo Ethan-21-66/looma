@@ -5,9 +5,6 @@ import { CanvasEditor } from '@/components/canvas/CanvasEditor';
 import { VersionSlider } from '@/components/canvas/VersionSlider';
 import { MessageCard } from '@/components/chat/MessageCard';
 import { SplitArenaView } from '@/components/compare/SplitArenaView';
-import { TopBar } from '@/components/shell/TopBar';
-import { MediaGallery } from '@/components/studio/MediaGallery';
-import { MediaGeneratorForm } from '@/components/studio/MediaGeneratorForm';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 import type { UnifiedArtifact, UnifiedMessage } from '@/types/ai';
 
@@ -54,8 +51,6 @@ describe('Sprint 2 Workspace UI Integrations', () => {
       routingPolicy: 'best_quality',
       routingLogs: [],
       canvasSelectedSnippet: null,
-      studioItems: [],
-      studioReuseDraft: null,
     });
   });
 
@@ -91,22 +86,6 @@ describe('Sprint 2 Workspace UI Integrations', () => {
       'msg-auto-1',
       'gemini-3.5-flash'
     );
-  });
-
-  it('replaces chat model selector with Studio Kling pill when mode is studio', () => {
-    useWorkspaceStore.setState({ mode: 'studio' });
-    render(
-      <TooltipProvider>
-        <TopBar />
-      </TooltipProvider>
-    );
-
-    expect(screen.getByTestId('studio-engine-pill')).toHaveTextContent(
-      'Studio · Kling Engine'
-    );
-    expect(
-      screen.queryByRole('button', { name: /select ai model/i })
-    ).not.toBeInTheDocument();
   });
 
   it('renders up to 4 Arena columns, Blind Mode toggle, Voting Leaderboard, and Diff View', () => {
@@ -229,62 +208,5 @@ describe('Sprint 2 Workspace UI Integrations', () => {
     expect(screen.getByText(/v1 → v2/)).toBeInTheDocument();
     expect(screen.getByText(/v1 content/)).toBeInTheDocument();
     expect(screen.getAllByText(/v2 content/).length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('disables Studio Generate when prompt empty, marks active aspect ratio, filters gallery & reuses settings', () => {
-    useWorkspaceStore.setState({
-      studioItems: [
-        {
-          taskId: 'job-done-1',
-          mediaType: 'image',
-          prompt: 'Cyberpunk greenhouse rain',
-          aspectRatio: '21:9',
-          status: 'succeed',
-          mediaUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
-          source: 'mock',
-          isFavorite: true,
-          createdAt: '2026-12-04T11:00:00.000Z',
-        },
-        {
-          taskId: 'job-active-2',
-          mediaType: 'video',
-          prompt: 'Aerial drone coastline',
-          aspectRatio: '16:9',
-          status: 'processing',
-          progress: 65,
-          etaSeconds: 4,
-          source: 'mock',
-          createdAt: '2026-12-04T11:05:00.000Z',
-        },
-      ],
-    });
-
-    render(
-      <>
-        <MediaGeneratorForm />
-        <MediaGallery />
-      </>
-    );
-
-    const genBtn = screen.getByRole('button', { name: /generate image/i });
-    expect(genBtn).toBeDisabled();
-
-    const ratio219 = screen.getByRole('button', { name: '21:9' });
-    fireEvent.click(ratio219);
-    expect(ratio219).toHaveAttribute('aria-pressed', 'true');
-
-    // Queue renders active job progress & Cancel
-    expect(screen.getByLabelText('Generation job queue')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-
-    // Filter gallery to Favorites -> shows Cybersecurity greenhouse rain
-    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
-    expect(screen.getAllByText('Cyberpunk greenhouse rain').length).toBeGreaterThan(0);
-
-    // Reuse settings -> loads prompt into form
-    fireEvent.click(screen.getByRole('button', { name: 'Reuse' }));
-    expect(screen.getByLabelText('Media generation prompt')).toHaveValue(
-      'Cyberpunk greenhouse rain'
-    );
   });
 });

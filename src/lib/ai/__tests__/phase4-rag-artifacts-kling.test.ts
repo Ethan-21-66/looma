@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSandboxedSrcDoc } from '@/lib/security/sanitize';
 import { resetMockDbForTests } from '@/lib/db/queries';
@@ -10,26 +9,17 @@ vi.mock('@clerk/nextjs/server', () => ({
   auth: () => mockAuth(),
 }));
 
-import {
-  resolveKlingStatusEndpoint,
-  verifyKlingWebhookSignature,
-} from '@/lib/ai/kling';
 import { getPdfExtractionLimits } from '@/lib/ai/rag';
 import { GET as getArtifacts, PATCH as patchArtifacts, POST as postArtifacts } from '@/app/api/artifacts/route';
 import { POST as chatPost } from '@/app/api/chat/route';
-import { POST as postStudioJob } from '@/app/api/studio/jobs/route';
-import { PATCH as patchStudioJobById } from '@/app/api/studio/jobs/[id]/route';
-import { POST as klingWebhookPost } from '@/app/api/studio/webhooks/kling/route';
-import { POST as studioReaperPost } from '@/app/api/studio/reaper/route';
 import {
   DELETE as deleteThreads,
   GET as getThreads,
   PATCH as patchThreads,
   POST as postDuplicateThread,
 } from '@/app/api/threads/route';
-import { createStudioJob, updateStudioJob } from '@/lib/db/queries';
 
-describe('Phase 4: RAG Limits, Artifact Persistence/Sharing, Thread Integrity & Kling Fixes', () => {
+describe('Phase 4: RAG Limits, Artifact Persistence/Sharing & Thread Integrity', () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
@@ -40,7 +30,6 @@ describe('Phase 4: RAG Limits, Artifact Persistence/Sharing, Thread Integrity & 
     process.env = {
       ...originalEnv,
       SUPABASE_MOCK_MODE: 'true',
-      KLING_WEBHOOK_SECRET: 'test-kling-webhook-secret',
     };
     mockAuth.mockResolvedValue({ userId: 'user-phase4-test' });
   });
@@ -234,143 +223,5 @@ describe('Phase 4: RAG Limits, Artifact Persistence/Sharing, Thread Integrity & 
       threads: Array<{ id: string }>;
     };
     expect(threadsList.threads.some((t) => t.id === 'thread-p4-copy')).toBe(false);
-  });
-
-  it('routes Kling image2video vs text2video correctly, deduplicates Studio jobs, verifies webhooks, and reaps stuck jobs', async () => {
-    expect(
-      resolveKlingStatusEndpoint({
-        taskId: 'k-1',
-        mediaType: 'video',
-        mode: 'i2v',
-        hasSourceImage: true,
-      })
-    ).toBe('https://api.klingai.com/v1/videos/image2video/k-1');
-
-    expect(
-      resolveKlingStatusEndpoint({
-        taskId: 'k-2',
-        mediaType: 'video',
-        mode: 'i2v',
-        hasSourceImage: false,
-      })
-    ).toBe('https://api.klingai.com/v1/videos/text2video/k-2');
-
-    // Idempotent Studio creation
-    const job1Res = await postStudioJob(
-      new Request('http://localhost:3000/api/studio/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: 'Volcanic basalt monolith at dusk',
-          mediaType: 'image',
-          idempotencyKey: 'studio-idem-key-1',
-          demoPreviewMode: true,
-        }),
-      })
-    );
-    expect(job1Res.status).toBe(201);
-    const job1Json = (await job1Res.json()) as { job: { id: string } };
-
-    const job2Res = await postStudioJob(
-      new Request('http://localhost:3000/api/studio/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: 'Volcanic basalt monolith at dusk',
-          mediaType: 'image',
-          idempotencyKey: 'studio-idem-key-1',
-          demoPreviewMode: true,
-        }),
-      })
-    );
-    expect(job2Res.status).toBe(200);
-    const job2Json = (await job2Res.json()) as {
-      job: { id: string };
-      deduplicated?: boolean;
-    };
-    expect(job2Json.deduplicated).toBe(true);
-    expect(job2Json.job.id).toBe(job1Json.job.id);
-
-    // Toggle favorite
-    const favRes = await patchStudioJobById(
-      new Request(`http://localhost:3000/api/studio/jobs/${job1Json.job.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'favorite', isFavorite: true }),
-      }),
-      { params: Promise.resolve({ id: job1Json.job.id }) }
-    );
-    const favJson = (await favRes.json()) as { job: { is_favorite?: boolean } };
-    expect(favJson.job.is_favorite).toBe(true);
-
-    // Webhook signature verification & update
-    const webhookBody = JSON.stringify({
-      task_id: job1Json.job.id,
-      task_status: 'succeed',
-      task_result: { images: [{ url: 'data:image/png;base64,iVBOR' }] },
-    });
-    const badWebhook = await klingWebhookPost(
-      new Request('http://localhost:3000/api/studio/webhooks/kling', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-kling-signature': 'deadbeef',
-        },
-        body: webhookBody,
-      })
-    );
-    expect(badWebhook.status).toBe(401);
-
-    const validSig = createHmac('sha256', 'test-kling-webhook-secret')
-      .update(webhookBody, 'utf8')
-      .digest('hex');
-    expect(
-      verifyKlingWebhookSignature({
-        rawBody: webhookBody,
-        signatureHeader: `sha256=${validSig}`,
-        secretKey: 'test-kling-webhook-secret',
-      })
-    ).toBe(true);
-
-    const goodWebhook = await klingWebhookPost(
-      new Request('http://localhost:3000/api/studio/webhooks/kling', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-kling-signature': validSig,
-        },
-        body: webhookBody,
-      })
-    );
-    expect(goodWebhook.status).toBe(200);
-    const goodWebhookJson = (await goodWebhook.json()) as { status: string };
-    expect(goodWebhookJson.status).toBe('done');
-
-    // Reaper marks old stuck jobs as failed
-    const stuckJob = await createStudioJob({
-      userId: 'user-phase4-test',
-      mode: 'i2v',
-      prompt: 'Stuck render',
-      status: 'running',
-      progress: 40,
-    });
-    // Backdate updated_at directly by mutating row in mock db through update or direct ref
-    const updatedStuck = await updateStudioJob({
-      userId: 'user-phase4-test',
-      jobId: stuckJob.id,
-      status: 'running',
-    });
-    if (updatedStuck) {
-      updatedStuck.updated_at = new Date(Date.now() - 45 * 60_000).toISOString();
-    }
-
-    const reaperRes = await studioReaperPost(
-      new Request('http://localhost:3000/api/studio/reaper?staleMinutes=30', {
-        method: 'POST',
-      })
-    );
-    expect(reaperRes.status).toBe(200);
-    const reaperJson = (await reaperRes.json()) as { reapedCount: number };
-    expect(reaperJson.reapedCount).toBe(1);
   });
 });

@@ -4,7 +4,6 @@ import { CanvasSection } from './sections/CanvasSection';
 import { CompareSection } from './sections/CompareSection';
 import { ControlSection } from './sections/ControlSection';
 import { RouteSection } from './sections/RouteSection';
-import { StudioSection } from './sections/StudioSection';
 
 export function ShowcaseNarrative() {
   return (
@@ -12,7 +11,6 @@ export function ShowcaseNarrative() {
       <RouteSection />
       <CompareSection />
       <CanvasSection />
-      <StudioSection />
       <ControlSection />
     </div>
   );

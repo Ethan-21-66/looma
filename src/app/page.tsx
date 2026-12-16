@@ -239,12 +239,6 @@ export default function ShowcasePage() {
               Workspace
             </Link>
             <Link
-              href="/studio"
-              className="rounded-sm transition-colors hover:text-[var(--text-primary)]"
-            >
-              Studio
-            </Link>
-            <Link
               href="/settings"
               className="rounded-sm transition-colors hover:text-[var(--text-primary)]"
             >

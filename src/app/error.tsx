@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import * as Sentry from '@sentry/nextjs';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ChevronDown, RotateCcw } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { LoomaMark } from '@/components/shell/LoomaMark';
 
 export default function RouteError({
@@ -13,9 +14,18 @@ export default function RouteError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const [showDetails, setShowDetails] = useState(false);
+
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
+
+  const technicalDetails = [
+    error.digest ? `Reference: ${error.digest}` : null,
+    error.message ? error.message : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -33,21 +43,13 @@ export default function RouteError({
 
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
         <div className="w-full rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-8">
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] tabular-nums text-[var(--text-muted)]">
-            ERROR · RECOVERABLE VIEW
-          </p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Something interrupted this view.
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Something went wrong
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-            The incident was captured safely without exposing credentials. Try
-            reloading this view or return to the homepage.
+            This section ran into a snag — click Reload to try again, or return
+            to the homepage.
           </p>
-          {error.digest && (
-            <p className="mt-3 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-              Ref: {error.digest}
-            </p>
-          )}
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -56,7 +58,7 @@ export default function RouteError({
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-fill-strong)] px-4 text-sm font-medium text-[var(--accent-ink)] transition-opacity hover:opacity-95"
             >
               <RotateCcw className="size-4" />
-              <span>Try Again</span>
+              <span>Reload</span>
             </button>
             <Link
               href="/"
@@ -66,6 +68,32 @@ export default function RouteError({
               <span>Back to Home</span>
             </Link>
           </div>
+
+          {technicalDetails && (
+            <div className="mt-5 text-left">
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  aria-expanded={showDetails}
+                  onClick={() => setShowDetails((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                >
+                  <span>Technical Details</span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3 transition-transform',
+                      !showDetails && '-rotate-90'
+                    )}
+                  />
+                </button>
+              </div>
+              {showDetails && (
+                <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] whitespace-pre-wrap break-all text-[var(--text-secondary)]">
+                  {technicalDetails}
+                </pre>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>

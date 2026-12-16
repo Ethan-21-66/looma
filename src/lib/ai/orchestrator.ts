@@ -80,10 +80,13 @@ const ClassificationSchema = z.object({
   reason: z.string().min(1).max(160),
 });
 
+const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+
 async function getCandidateOrchestratorModels(params: {
   requestedOrchestratorId?: string | null;
   fallbackModelId?: string | null;
   userId?: string | null;
+  promptText?: string;
 }): Promise<{
   requestedId: string;
   candidates: ModelDefinition[];
@@ -119,8 +122,13 @@ async function getCandidateOrchestratorModels(params: {
   const seen = new Set<string>();
   const candidates: ModelDefinition[] = [];
 
+  const allowArabicFirstModel =
+    normalizedRequested === 'allam-2-7b' ||
+    ARABIC_SCRIPT_RE.test(params.promptText ?? '');
+
   for (const id of candidateIds) {
     if (!id || seen.has(id)) continue;
+    if (id === 'allam-2-7b' && !allowArabicFirstModel) continue;
     const def = getModelById(id, customModels) ?? inferLiveModelFromSlug(id);
     if (!def || def.isAutoRoute || !def.modes.includes('chat')) continue;
     seen.add(id);
@@ -128,7 +136,12 @@ async function getCandidateOrchestratorModels(params: {
   }
 
   for (const def of [
-    ...MODEL_CATALOG.filter((m) => m.modes.includes('chat') && !m.isAutoRoute),
+    ...MODEL_CATALOG.filter(
+      (m) =>
+        m.modes.includes('chat') &&
+        !m.isAutoRoute &&
+        (m.id !== 'allam-2-7b' || allowArabicFirstModel)
+    ),
     ...customModels.map(customModelToDefinition),
   ]) {
     if (seen.has(def.id)) continue;
@@ -151,12 +164,14 @@ export async function resolveOrchestratorCandidates(params: {
   orchestratorModelId?: string | null;
   fallbackModelId?: string | null;
   userId?: string | null;
+  promptText?: string;
 }): Promise<OrchestratorResolution[]> {
   const { requestedId, candidates } =
     await getCandidateOrchestratorModels({
       requestedOrchestratorId: params.orchestratorModelId,
       fallbackModelId: params.fallbackModelId,
       userId: params.userId,
+      promptText: params.promptText,
     });
 
   const keyRequests = new Map<
@@ -210,6 +225,7 @@ export async function resolveOrchestratorExecution(params: {
   orchestratorModelId?: string | null;
   fallbackModelId?: string | null;
   userId?: string | null;
+  promptText?: string;
 }): Promise<OrchestratorResolution | null> {
   const candidates = await resolveOrchestratorCandidates(params);
   return candidates[0] ?? null;
@@ -281,6 +297,7 @@ export async function runOrchestratorText(params: {
     orchestratorModelId: params.orchestratorModelId,
     fallbackModelId: params.fallbackModelId,
     userId: params.userId,
+    promptText: params.prompt,
   });
   if (candidates.length === 0) {
     return null;
@@ -355,6 +372,7 @@ export async function runOrchestratorJson<T>(params: {
     orchestratorModelId: params.orchestratorModelId,
     fallbackModelId: params.fallbackModelId,
     userId: params.userId,
+    promptText: params.prompt,
   });
   if (candidates.length === 0) {
     return null;
@@ -452,6 +470,7 @@ export async function classifyPromptWithOrchestrator(params: {
   const candidates = await resolveOrchestratorCandidates({
     orchestratorModelId: configuredOrchestrator,
     userId: params.userId,
+    promptText: params.promptText,
   });
   // Fail over across distinct orchestrator candidates, or retry once when only a single provider is configured.
   const attemptPlan =
@@ -560,6 +579,7 @@ export async function enhancePromptWithOrchestrator(params: {
     orchestratorModelId: configuredId,
     fallbackModelId: params.fallbackModelId,
     userId: params.userId,
+    promptText: trimmed,
   });
 
   if (!resolution) {

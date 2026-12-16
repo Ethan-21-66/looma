@@ -1,7 +1,8 @@
 'use client';
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ChevronDown, RotateCcw } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button } from './button';
 
 interface LocalErrorBoundaryProps {
@@ -12,7 +13,8 @@ interface LocalErrorBoundaryProps {
 
 interface LocalErrorBoundaryState {
   hasError: boolean;
-  message: string | null;
+  technicalDetails: string | null;
+  showDetails: boolean;
 }
 
 export class LocalErrorBoundary extends Component<
@@ -21,13 +23,15 @@ export class LocalErrorBoundary extends Component<
 > {
   state: LocalErrorBoundaryState = {
     hasError: false,
-    message: null,
+    technicalDetails: null,
+    showDetails: false,
   };
 
   static getDerivedStateFromError(error: Error): LocalErrorBoundaryState {
     return {
       hasError: true,
-      message: error.message || 'Panel failed to render safely.',
+      technicalDetails: error?.message || null,
+      showDetails: false,
     };
   }
 
@@ -36,7 +40,11 @@ export class LocalErrorBoundary extends Component<
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, message: null });
+    this.setState({
+      hasError: false,
+      technicalDetails: null,
+      showDetails: false,
+    });
   };
 
   render() {
@@ -48,23 +56,47 @@ export class LocalErrorBoundary extends Component<
         >
           <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-300">
             <AlertTriangle className="size-4 shrink-0" />
-            <span>{this.props.title ?? 'Preview Render Error'}</span>
+            <span>{this.props.title ?? 'Something went wrong'}</span>
           </div>
           <p className="text-muted-foreground">
             {this.props.description ??
-              this.state.message ??
-              'This panel hit a syntax or rendering issue without crashing your workspace.'}
+              'This section ran into a snag — click Reload to try again.'}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={this.handleReset}
-            className="h-7 gap-1.5 text-xs"
-          >
-            <RotateCcw className="size-3" />
-            Retry Panel
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={this.handleReset}
+              className="h-7 gap-1.5 text-xs"
+            >
+              <RotateCcw className="size-3" />
+              Reload
+            </Button>
+            {this.state.technicalDetails && (
+              <button
+                type="button"
+                aria-expanded={this.state.showDetails}
+                onClick={() =>
+                  this.setState((prev) => ({ showDetails: !prev.showDetails }))
+                }
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 font-mono text-[10px] font-medium text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+              >
+                <span>Details</span>
+                <ChevronDown
+                  className={cn(
+                    'size-3 transition-transform',
+                    !this.state.showDetails && '-rotate-90'
+                  )}
+                />
+              </button>
+            )}
+          </div>
+          {this.state.showDetails && this.state.technicalDetails && (
+            <pre className="w-full max-h-28 overflow-auto rounded-lg border border-amber-500/25 bg-[var(--bg-canvas)]/90 p-2 font-mono text-[10px] whitespace-pre-wrap break-all text-[var(--text-secondary)]">
+              {this.state.technicalDetails}
+            </pre>
+          )}
         </div>
       );
     }

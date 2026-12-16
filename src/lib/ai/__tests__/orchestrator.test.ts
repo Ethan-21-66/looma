@@ -7,6 +7,7 @@ import {
   classifyPromptWithOrchestrator,
   enhancePromptWithOrchestrator,
   generateThreadTitleWithOrchestrator,
+  resolveOrchestratorCandidates,
   resolveOrchestratorExecution,
 } from '../orchestrator';
 
@@ -102,5 +103,23 @@ describe('Orchestration Layer Model', () => {
     });
     expect(titled.text.length).toBeGreaterThan(5);
     expect(titled.text).toContain('Implement distributed rate limiting');
+  });
+
+  it('excludes allam-2-7b from orchestrator candidates for non-Arabic prompts but permits it for Arabic script', async () => {
+    process.env.GROQ_API_KEY = 'gsk_test_groq_key_12345';
+
+    const englishCandidates = await resolveOrchestratorCandidates({
+      orchestratorModelId: 'gemini-3.5-flash-lite',
+      promptText: "Hi, I'm Ethan",
+    });
+    expect(englishCandidates.map((c) => c.modelDef.id)).not.toContain(
+      'allam-2-7b'
+    );
+
+    const arabicCandidates = await resolveOrchestratorCandidates({
+      orchestratorModelId: 'gemini-3.5-flash-lite',
+      promptText: 'مرحبا، اسمي إيثان',
+    });
+    expect(arabicCandidates.map((c) => c.modelDef.id)).toContain('allam-2-7b');
   });
 });

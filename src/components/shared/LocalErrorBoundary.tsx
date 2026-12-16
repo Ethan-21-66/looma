@@ -53,11 +53,6 @@ export class LocalErrorBoundary extends Component<
           <div className="flex items-center gap-2">
             <AlertTriangle className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
             <span className="font-medium">{label}</span>
-            {this.state.errorMessage && (
-              <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                ({this.state.errorMessage.slice(0, 96)})
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-1.5">
             {typeof rawText === 'string' && rawText.length > 0 && (

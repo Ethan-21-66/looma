@@ -32,7 +32,6 @@ import {
   createOpenAICompatibleProviderClient,
   getProviderAdapter,
 } from './adapters';
-import { validateKlingCredentials } from './kling';
 import {
   AUTO_ROUTE_MODEL_ID,
   customModelToDefinition,
@@ -1058,7 +1057,6 @@ export async function testProviderConnection(params: {
     | 'mistral'
     | 'cohere'
     | 'tavily'
-    | 'kling'
     | 'custom';
   rawApiKey?: string;
   customProviderId?: string;
@@ -1112,13 +1110,6 @@ export async function testProviderConnection(params: {
         latencyMs: Date.now() - startedAt,
         message: 'Tavily web search verified.',
       };
-    }
-
-    if (params.provider === 'kling') {
-      return validateKlingCredentials({
-        userId: params.userId,
-        rawApiKey: params.rawApiKey,
-      });
     }
 
     if (params.provider === 'custom') {

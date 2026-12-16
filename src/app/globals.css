@@ -244,30 +244,6 @@
   --shadow-popover: 0 18px 48px -6px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-@keyframes studio-sweep-a {
-  0% {
-    transform: translate3d(-4%, -3%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(5%, 4%, 0) scale(1.06);
-  }
-  100% {
-    transform: translate3d(-2%, 6%, 0) scale(0.98);
-  }
-}
-
-@keyframes studio-sweep-b {
-  0% {
-    transform: translate3d(4%, 3%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-5%, -4%, 0) scale(1.05);
-  }
-  100% {
-    transform: translate3d(3%, -5%, 0) scale(0.97);
-  }
-}
-
 @keyframes voice-wave {
   0%,
   100% {
@@ -1074,62 +1050,182 @@ html.theme-crossfade [data-theme-surface] {
   }
 }
 
-@keyframes studio-sweep-c {
+/* ============================================================================
+   AMBIENT AUTO-ROUTE CONSOLE BACKDROP
+   Tweakable custom properties live on [data-testid="ambient-mesh"].
+   All motion is GPU-composited (transform-only) with prime/non-divisible
+   durations so the combined drift never visibly loops.
+   ============================================================================ */
+[data-testid="ambient-mesh"] {
+  --ambient-grid-size: 48px;
+  --ambient-orb-coral-opacity: 0.35;
+  --ambient-orb-indigo-opacity: 0.30;
+  --ambient-orb-violet-opacity: 0.14;
+  --ambient-orb-a-duration: 38s;
+  --ambient-orb-b-duration: 46s;
+  --ambient-orb-c-duration: 55s;
+  --ambient-sweep-duration: 14s;
+  --ambient-cursor-grid-color: rgba(240, 102, 63, 0.45);
+  --ambient-sweep-color: rgba(240, 102, 63, 0.06);
+  --mx: -9999px;
+  --my: -9999px;
+  --cursor-grid-opacity: 0;
+}
+
+[data-testid="ambient-mesh"][data-theme-mesh="light"] {
+  --ambient-orb-coral-opacity: 0.12;
+  --ambient-orb-indigo-opacity: 0.10;
+  --ambient-orb-violet-opacity: 0.06;
+  --ambient-cursor-grid-color: rgba(224, 68, 34, 0.28);
+  --ambient-sweep-color: rgba(224, 68, 34, 0.035);
+}
+
+[data-testid="ambient-mesh"][data-streaming="true"] {
+  --ambient-orb-a-duration: 26s;
+  --ambient-orb-b-duration: 32s;
+  --ambient-orb-c-duration: 38s;
+  --ambient-orb-coral-opacity: 0.44;
+}
+
+[data-testid="ambient-mesh"][data-theme-mesh="light"][data-streaming="true"] {
+  --ambient-orb-coral-opacity: 0.16;
+}
+
+[data-testid="ambient-mesh"][data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+@keyframes studio-sweep-a {
   0% {
-    transform: translate3d(-3%, 4%, 0) scale(0.96);
-    opacity: 0.65;
+    transform: translate3d(-4%, -3%, 0) scale(0.98);
   }
   50% {
-    transform: translate3d(4%, -3%, 0) scale(1.08);
-    opacity: 1;
+    transform: translate3d(6%, 4%, 0) scale(1.04);
   }
   100% {
-    transform: translate3d(-2%, -4%, 0) scale(0.98);
-    opacity: 0.72;
+    transform: translate3d(-2%, 7%, 0) scale(0.96);
   }
 }
 
-@keyframes studio-grid-pulse {
-  0%,
-  100% {
-    opacity: 0.78;
+@keyframes studio-sweep-b {
+  0% {
+    transform: translate3d(5%, 4%, 0) scale(1);
   }
   50% {
-    opacity: 1;
+    transform: translate3d(-6%, -4%, 0) scale(1.05);
   }
+  100% {
+    transform: translate3d(4%, -6%, 0) scale(0.97);
+  }
+}
+
+@keyframes studio-sweep-c {
+  0% {
+    transform: translate3d(-4%, 5%, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(5%, -4%, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(-3%, -5%, 0) scale(0.99);
+  }
+}
+
+@keyframes ambient-scanner-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.ambient-orb {
+  border-radius: 9999px;
+  filter: blur(90px);
+  backface-visibility: hidden;
+  will-change: transform;
+  transition: opacity 600ms ease;
 }
 
 .studio-sweep-a {
-  animation: studio-sweep-a 16s ease-in-out infinite alternate;
-  will-change: transform;
+  animation: studio-sweep-a var(--ambient-orb-a-duration) ease-in-out infinite alternate;
 }
 
 .studio-sweep-b {
-  animation: studio-sweep-b 22s ease-in-out infinite alternate;
-  will-change: transform;
+  animation: studio-sweep-b var(--ambient-orb-b-duration) ease-in-out infinite alternate;
 }
 
 .studio-sweep-c {
-  animation: studio-sweep-c 20s ease-in-out infinite alternate;
-  will-change: transform, opacity;
-}
-
-.studio-grid-pulse {
-  animation: studio-grid-pulse 10s ease-in-out infinite;
-  will-change: opacity;
+  animation: studio-sweep-c var(--ambient-orb-c-duration) ease-in-out infinite alternate;
 }
 
 .studio-vignette-mask {
   -webkit-mask-image: radial-gradient(
-    ellipse 78% 68% at 50% 42%,
-    black 50%,
+    ellipse 78% 72% at 50% 48%,
+    #000 35%,
     transparent 100%
   );
   mask-image: radial-gradient(
-    ellipse 78% 68% at 50% 42%,
-    black 50%,
+    ellipse 78% 72% at 50% 48%,
+    #000 35%,
     transparent 100%
   );
+}
+
+.ambient-cursor-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      var(--ambient-cursor-grid-color) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      var(--ambient-cursor-grid-color) 1px,
+      transparent 1px
+    );
+  background-size: var(--ambient-grid-size) var(--ambient-grid-size);
+  background-position: 0 0;
+  -webkit-mask-image: radial-gradient(
+    240px circle at var(--mx) var(--my),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.45) 45%,
+    transparent 75%
+  );
+  mask-image: radial-gradient(
+    240px circle at var(--mx) var(--my),
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.45) 45%,
+    transparent 75%
+  );
+  opacity: var(--cursor-grid-opacity);
+  transition: opacity 250ms ease;
+}
+
+.ambient-scanner-sweep {
+  background-image: linear-gradient(
+    115deg,
+    transparent 42%,
+    var(--ambient-sweep-color) 50%,
+    transparent 58%
+  );
+  animation: ambient-scanner-sweep var(--ambient-sweep-duration) linear infinite;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-a,
+[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-b,
+[data-testid="ambient-mesh"][data-motion="reduced"] .studio-sweep-c {
+  animation: none !important;
+  transform: none !important;
+}
+
+[data-testid="ambient-mesh"][data-motion="reduced"] .ambient-scanner-sweep,
+[data-testid="ambient-mesh"][data-motion="reduced"] .ambient-cursor-grid {
+  animation: none !important;
+  display: none !important;
 }
 
 .studio-paper-grain {
@@ -1154,8 +1250,6 @@ html.theme-crossfade [data-theme-surface] {
   .loom-hero-ctas,
   .loom-hero-frame-in,
   .loom-scroll-deck-surface,
-  .studio-sweep-a,
-  .studio-sweep-b,
   .studio-voice-bar,
   .loom-studio-scanline,
   .loom-studio-reticle-pulse,
@@ -1201,6 +1295,19 @@ html.theme-crossfade [data-theme-surface] {
     display: none !important;
   }
 
+  .studio-sweep-a,
+  .studio-sweep-b,
+  .studio-sweep-c {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .ambient-scanner-sweep,
+  .ambient-cursor-grid {
+    animation: none !important;
+    display: none !important;
+  }
+
   *,
   *::before,
   *::after {
@@ -1218,8 +1325,6 @@ html[data-reduced-motion="true"] .loom-hero-subhead,
 html[data-reduced-motion="true"] .loom-hero-ctas,
 html[data-reduced-motion="true"] .loom-hero-frame-in,
 html[data-reduced-motion="true"] .loom-scroll-deck-surface,
-html[data-reduced-motion="true"] .studio-sweep-a,
-html[data-reduced-motion="true"] .studio-sweep-b,
 html[data-reduced-motion="true"] .studio-voice-bar,
 html[data-reduced-motion="true"] .loom-studio-scanline,
 html[data-reduced-motion="true"] .loom-studio-reticle-pulse,
@@ -1251,6 +1356,19 @@ html[data-reduced-motion="true"] .loom-divider {
 }
 
 html[data-reduced-motion="true"] .loom-deck-card::after {
+  display: none !important;
+}
+
+html[data-reduced-motion="true"] .studio-sweep-a,
+html[data-reduced-motion="true"] .studio-sweep-b,
+html[data-reduced-motion="true"] .studio-sweep-c {
+  animation: none !important;
+  transform: none !important;
+}
+
+html[data-reduced-motion="true"] .ambient-scanner-sweep,
+html[data-reduced-motion="true"] .ambient-cursor-grid {
+  animation: none !important;
   display: none !important;
 }
 

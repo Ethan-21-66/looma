@@ -8,7 +8,6 @@ export type AIProvider =
   | 'groq'
   | 'mistral'
   | 'cohere'
-  | 'kling'
   | 'custom';
 
 export type ProviderAvailabilityStatus =

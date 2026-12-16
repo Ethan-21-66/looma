@@ -80,7 +80,7 @@ export interface RawProviderUsage {
 }
 
 export interface ProviderAdapter {
-  readonly provider: Exclude<AIProvider, 'kling'>;
+  readonly provider: AIProvider;
   listModels(params: AdapterListModelsParams): Promise<LiveFetchedModel[]>;
   validateKey(params: AdapterValidateKeyParams): Promise<AdapterValidateKeyResult>;
   stream(params: AdapterStreamParams): AdapterStreamHandle;
@@ -256,7 +256,7 @@ export async function runAiSdkComplete(params: {
 
 export async function validateAiSdkStreamProbe(params: {
   model: LanguageModel;
-  provider: Exclude<AIProvider, 'kling'>;
+  provider: AIProvider;
   label: string;
   signal?: AbortSignal;
 }): Promise<AdapterValidateKeyResult> {

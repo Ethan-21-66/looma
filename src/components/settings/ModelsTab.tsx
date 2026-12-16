@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
+import { toUserFriendlyError } from '@/lib/ai/error-classify';
 import {
   DEFAULT_ORCHESTRATOR_MODEL_ID,
   getModelById,
@@ -162,7 +163,8 @@ export function ModelsTab({ nowMs }: ModelsTabProps) {
       await refreshModelsAndProviders();
       toast.success('Custom OpenAI-compatible provider saved');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Save failed');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setCreatingProvider(false);
     }
@@ -191,7 +193,8 @@ export function ModelsTab({ nowMs }: ModelsTabProps) {
       await refreshModelsAndProviders();
       toast.success(`Added model ${display}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Add model failed');
+      const friendly = toUserFriendlyError(err);
+      toast.error(friendly.title, { description: friendly.description });
     } finally {
       setAddingModelForProvider(null);
     }

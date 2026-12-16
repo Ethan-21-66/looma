@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { Columns2, Layers, MessageSquare, Settings, Video } from 'lucide-react';
+import { Columns2, Layers, MessageSquare, Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/useWorkspaceStore';
 
@@ -18,10 +18,10 @@ export function MobileBottomNav() {
       id: 'chat',
       label: 'Chat',
       icon: MessageSquare,
-      active: pathname !== '/studio' && pathname !== '/settings' && mode === 'chat',
+      active: pathname !== '/settings' && mode === 'chat',
       onClick: () => {
         setMode('chat');
-        if (pathname === '/studio' || pathname === '/settings') {
+        if (pathname === '/settings') {
           router.push('/workspace');
         }
       },
@@ -30,11 +30,10 @@ export function MobileBottomNav() {
       id: 'compare',
       label: 'Compare',
       icon: Columns2,
-      active:
-        pathname !== '/studio' && pathname !== '/settings' && mode === 'compare',
+      active: pathname !== '/settings' && mode === 'compare',
       onClick: () => {
         setMode('compare');
-        if (pathname === '/studio' || pathname === '/settings') {
+        if (pathname === '/settings') {
           router.push('/workspace');
         }
       },
@@ -45,16 +44,6 @@ export function MobileBottomNav() {
       icon: Layers,
       active: isCanvasOpen,
       onClick: () => toggleCanvas(),
-    },
-    {
-      id: 'studio',
-      label: 'Studio',
-      icon: Video,
-      active: pathname === '/studio' || mode === 'studio',
-      onClick: () => {
-        setMode('studio');
-        if (pathname !== '/studio') router.push('/studio');
-      },
     },
     {
       id: 'settings',
@@ -70,7 +59,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile workspace bar"
-      className="grid shrink-0 grid-cols-5 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-1 sm:hidden"
+      className="grid shrink-0 grid-cols-4 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-1 sm:hidden"
     >
       {navItems.map((item) => {
         const Icon = item.icon;

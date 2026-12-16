@@ -7,7 +7,6 @@ import {
   Columns2,
   KeyRound,
   Layers,
-  Video,
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -23,7 +22,6 @@ export function SetupChecklist() {
     compareVotes,
     messagesByThread,
     artifactsById,
-    studioItems,
     dismissSetupChecklist,
     setMode,
     setCanvasOpen,
@@ -36,7 +34,6 @@ export function SetupChecklist() {
       compareVotes: s.compareVotes,
       messagesByThread: s.messagesByThread,
       artifactsById: s.artifactsById,
-      studioItems: s.studioItems,
       dismissSetupChecklist: s.dismissSetupChecklist,
       setMode: s.setMode,
       setCanvasOpen: s.setCanvasOpen,
@@ -52,7 +49,6 @@ export function SetupChecklist() {
       list.some((m) => Boolean(m.compareGroupId))
     );
   const hasCanvas = Object.keys(artifactsById).length > 0;
-  const hasStudio = studioItems.length > 0;
 
   const steps = [
     {
@@ -75,13 +71,6 @@ export function SetupChecklist() {
       done: hasCanvas,
       onClick: () => setCanvasOpen(true),
       icon: Layers,
-    },
-    {
-      id: 'studio',
-      label: 'Try Kling Studio',
-      done: hasStudio,
-      href: '/studio',
-      icon: Video,
     },
   ];
 
@@ -125,7 +114,7 @@ export function SetupChecklist() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {steps.map((step) => {
           const inner = (
             <div
